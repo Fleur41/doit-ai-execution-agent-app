@@ -1,0 +1,305 @@
+"use client";
+
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { motion } from "framer-motion";
+import { ArrowUp, Loader2, Plus, Volume2, VolumeX } from "lucide-react";
+import Link from "next/link";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { toast } from "sonner";
+
+import { ExecutionCard } from "@/components/app/execution-card";
+import { LivePlan } from "@/components/app/plan-cards";
+import { SELECT_CLASS } from "@/components/app/task-dialog";
+import { VoiceOrb } from "@/components/app/voice-orb";
+import { Button } from "@/components/ui/button";
+import { Textarea } from "@/components/ui/textarea";
+import { useRecorder } from "@/hooks/use-recorder";
+import { useSpeaker } from "@/hooks/use-speaker";
+import { useUser } from "@/hooks/use-user";
+import { api, errorMessage, request } from "@/lib/api";
+import { takeHandOff } from "@/lib/handoff";
+import {
+  messagesKey,
+  useConversations,
+  useMessages,
+  usePlanDay,
+  useRefreshWork,
+  useSystemStatus,
+} from "@/services/queries";
+import type { Message } from "@/types/api";
+
+const EXAMPLES = [
+  "I have three hours. Prepare me for an interview, update my CV and learn Python.",
+  "What should I do first?",
+  "I'm falling behind. Rearrange my day.",
+];
+
+interface Outgoing {
+  content: string;
+  clientId: string;
+  /** Set when the message was spoken: the reply is then read out in the same language. */
+  spokenIn?: string;
+}
+
+export default function AssistantPage() {
+  const prefs = useUser().preferences;
+  const client = useQueryClient();
+  const refresh = useRefreshWork();
+  const [conversation, setConversation] = useState<string | null>(null);
+  const [draft, setDraft] = useState("");
+  const [transcribing, setTranscribing] = useState(false);
+  const { data: status } = useSystemStatus();
+  const { data: messages } = useMessages(conversation);
+  const { data: conversations } = useConversations();
+  const { data: plan } = usePlanDay();
+  const { state: speech, speak, stop: stopSpeaking } = useSpeaker();
+  const latest = useRef<HTMLLIElement>(null);
+
+  const send = useMutation({
+    mutationFn: (m: Outgoing) =>
+      api.post<Message>("/agent/messages", { content: m.content, conversation_id: conversation, client_id: m.clientId }),
+    onSuccess: (reply, m) => {
+      const mine: Message = {
+        id: m.clientId,
+        conversation_id: reply.conversation_id,
+        role: "user",
+        content: m.content,
+        engine: null,
+        executions: [],
+      };
+      client.setQueryData<Message[]>(messagesKey(reply.conversation_id), (all = []) => [...all, mine, reply]);
+      setConversation(reply.conversation_id);
+      void client.invalidateQueries({ queryKey: ["conversations"] });
+      void refresh();
+      if (m.spokenIn && prefs.voice_replies && reply.engine !== "error") {
+        speak(reply.content, m.spokenIn).catch(() => toast("Voice isn't available right now. The reply is on screen."));
+      }
+    },
+  });
+
+  const { mutate } = send;
+  const submit = useCallback(
+    (content: string, spokenIn?: string) => {
+      if (content.trim()) mutate({ content: content.trim(), clientId: crypto.randomUUID(), spokenIn });
+    },
+    [mutate],
+  );
+
+  const onAudio = useCallback(
+    async (audio: Blob) => {
+      setTranscribing(true);
+      try {
+        const body = new FormData();
+        body.append("audio", audio);
+        const res = await request("/voice/transcribe", { method: "POST", body });
+        const { text, language } = await res.json();
+        submit(text, language ?? prefs.language);
+      } catch (e) {
+        toast.error(errorMessage(e), { description: "You can type it instead." });
+      } finally {
+        setTranscribing(false);
+      }
+    },
+    [prefs.language, submit],
+  );
+  const recorder = useRecorder(onAudio, toast.error);
+
+  useEffect(() => {
+    const text = takeHandOff();
+    if (text) submit(text);
+  }, [submit]);
+
+  useEffect(() => {
+    // Bring the newest exchange to the top, so a long proposal is read from its beginning.
+    latest.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+  }, [messages?.length, send.isPending]);
+
+  const busy = send.isPending || transcribing;
+  const voiceReady = !!status?.ai_enabled;
+  const blank = !messages?.length && !send.variables;
+  const reset = (id: string | null) => {
+    stopSpeaking();
+    send.reset();
+    setConversation(id);
+  };
+  const toggleMic = () => {
+    stopSpeaking();
+    if (recorder.recording) recorder.stop();
+    else void recorder.start();
+  };
+
+  return (
+    <div className="grid gap-8 lg:grid-cols-[minmax(0,1fr)_20rem]">
+      <div className="flex min-h-[calc(100dvh-12rem)] min-w-0 flex-col lg:min-h-[calc(100dvh-7rem)]">
+        {!blank && (
+          <div className="flex items-center gap-2 pt-2 pb-6">
+            <h1 className="sr-only">Assistant</h1>
+            <select
+              aria-label="Conversation"
+              className={`${SELECT_CLASS} max-w-xs`}
+              value={conversation ?? ""}
+              onChange={(e) => reset(e.target.value || null)}
+            >
+              <option value="">New conversation</option>
+              {conversations?.items.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.title}
+                </option>
+              ))}
+            </select>
+            <Button variant="ghost" onClick={() => reset(null)} disabled={busy}>
+              <Plus /> New
+            </Button>
+          </div>
+        )}
+
+        {blank ? (
+          <div className="m-auto grid max-w-xl justify-items-center gap-6 py-8 text-center">
+            <VoiceOrb recording={recorder.recording} level={recorder.level} disabled={busy || !voiceReady} onClick={toggleMic} className="size-36" />
+            <div>
+              <h1 className="text-3xl font-semibold tracking-tight text-balance">
+                {recorder.recording ? "Listening…" : transcribing ? "Writing that down…" : "What do you want to get done?"}
+              </h1>
+              <p className="mt-2 text-muted-foreground">
+                {recorder.recording
+                  ? "Tap again when you're finished."
+                  : `${voiceReady ? "Tap to talk, or type below." : "Type it below."} Mention how much time you have.`}
+              </p>
+            </div>
+            <ul className="grid w-full gap-2">
+              {EXAMPLES.map((text) => (
+                <li key={text}>
+                  <button
+                    disabled={busy}
+                    onClick={() => submit(text)}
+                    className="w-full rounded-xl bg-secondary px-4 py-3 text-left hover:bg-accent disabled:opacity-50"
+                  >
+                    {text}
+                  </button>
+                </li>
+              ))}
+            </ul>
+            {!!conversations?.items.length && (
+              <button className="text-sm text-primary hover:underline" onClick={() => reset(conversations.items[0].id)}>
+                Continue your last conversation
+              </button>
+            )}
+          </div>
+        ) : (
+          <ol className="grid flex-1 content-start gap-8 pb-6" aria-live="polite">
+            {messages?.map((m, i) => (
+              <motion.li
+                key={m.id}
+                ref={i === messages.length - 2 && !send.isPending ? latest : undefined} initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }}
+                className="grid scroll-mt-20 gap-3"
+              >
+                {m.role === "user" ? (
+                  <Said>{m.content}</Said>
+                ) : (
+                  <>
+                    <div className="flex items-start gap-3">
+                      <span className="orb mt-0.5 size-6 shrink-0 rounded-full" aria-hidden />
+                      <p className="flex-1 whitespace-pre-wrap">{m.content}</p>
+                      {status?.ai_enabled && (
+                        <Button
+                          variant="ghost"
+                          size="icon-sm"
+                          aria-label={speech === "idle" ? "Read aloud" : "Stop reading"}
+                          onClick={() =>
+                            speech === "idle"
+                              ? speak(m.content, prefs.language).catch((e) => toast.error(errorMessage(e)))
+                              : stopSpeaking()
+                          }
+                        >
+                          {speech === "idle" ? <Volume2 /> : <VolumeX />}
+                        </Button>
+                      )}
+                    </div>
+                    {m.executions.map((e) => (
+                      <ExecutionCard key={e.id} execution={e} conversationId={m.conversation_id} />
+                    ))}
+                  </>
+                )}
+              </motion.li>
+            ))}
+            {(send.isPending || send.isError) && send.variables && (
+              <li ref={send.isPending ? latest : undefined} className="grid scroll-mt-20 gap-3">
+                <Said>{send.variables.content}</Said>
+                {send.isPending ? (
+                  <p className="flex items-center gap-3 text-muted-foreground">
+                    <span className="orb size-6 animate-pulse rounded-full" aria-hidden /> Working on it…
+                  </p>
+                ) : (
+                  <p role="alert" className="flex items-center gap-3 text-destructive">
+                    {errorMessage(send.error)}
+                    <Button variant="outline" size="sm" onClick={() => send.variables && mutate(send.variables)}>
+                      Try again
+                    </Button>
+                  </p>
+                )}
+              </li>
+            )}
+          </ol>
+        )}
+
+        <form
+          className="panel sticky bottom-24 flex items-end gap-2 p-2 shadow-lg lg:bottom-6"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (busy) return;
+            submit(draft);
+            setDraft("");
+          }}
+        >
+          <Textarea
+            aria-label="Message"
+            rows={1}
+            maxLength={4000}
+            value={recorder.recording ? "" : draft}
+            disabled={recorder.recording}
+            placeholder={recorder.recording ? "Listening…" : transcribing ? "Writing that down…" : "Tell DOIT what you need to do"}
+            className="max-h-40 min-h-10 resize-none border-0 bg-transparent! text-base shadow-none focus-visible:ring-0"
+            onChange={(e) => setDraft(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+                e.preventDefault();
+                e.currentTarget.form?.requestSubmit();
+              }
+            }}
+          />
+          {!blank && (
+            <VoiceOrb recording={recorder.recording} level={recorder.level} disabled={busy || !voiceReady} onClick={toggleMic} className="size-10" />
+          )}
+          <Button type="submit" size="icon" aria-label="Send" disabled={busy || !draft.trim()}>
+            {busy ? <Loader2 className="animate-spin" /> : <ArrowUp />}
+          </Button>
+        </form>
+        {status && !status.ai_enabled && (
+          <p className="pt-3 text-center text-sm text-muted-foreground lg:pb-2">
+            Sarvam AI isn&apos;t connected, so DOIT is using its basic planner and voice is off.
+          </p>
+        )}
+      </div>
+
+      <aside className="hidden pt-4 lg:block">
+        <div className="sticky top-20 grid grid-cols-[minmax(0,1fr)] content-start p-1 max-h-[calc(100dvh-6rem)] gap-4 overflow-y-auto">
+          <h2 className="font-semibold">Today&apos;s plan</h2>
+          {plan?.active ? (
+            <LivePlan plan={plan.active} compact />
+          ) : (
+            <p className="text-sm text-muted-foreground">
+              What you approve here lands in your day.{" "}
+              <Link href="/planner" className="text-primary hover:underline">
+                Open planner
+              </Link>
+            </p>
+          )}
+        </div>
+      </aside>
+    </div>
+  );
+}
+
+function Said({ children }: { children: React.ReactNode }) {
+  return <p className="border-l-2 border-primary pl-4 text-lg font-medium text-pretty whitespace-pre-wrap">{children}</p>;
+}

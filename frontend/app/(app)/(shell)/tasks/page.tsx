@@ -1,0 +1,206 @@
+"use client";
+
+import { cn } from "cn";
+import { ChevronDown, MoreHorizontal, Play, Plus, Search } from "lucide-react";
+import { useRouter } from "next/navigation";
+import { useDeferredValue, useState } from "react";
+
+import { PageHeader } from "@/components/app/page-header";
+import { TaskDialog } from "@/components/app/task-dialog";
+import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import { Input } from "@/components/ui/input";
+import { Skeleton } from "@/components/ui/skeleton";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { useNow } from "@/hooks/use-now";
+import { useUser } from "@/hooks/use-user";
+import { dueLabel, duration } from "@/lib/format";
+import { useDeleteTask, useSaveTask, useStartFocus, useTasks, useToggleStep } from "@/services/queries";
+import type { Task } from "@/types/api";
+
+export default function TasksPage() {
+  const [status, setStatus] = useState<"open" | "completed">("open");
+  const [search, setSearch] = useState("");
+  const [editing, setEditing] = useState<Task | "new" | null>(null);
+  const [deleting, setDeleting] = useState<Task | null>(null);
+  const { data, isPending, isError, refetch } = useTasks(status, useDeferredValue(search.trim()));
+  const remove = useDeleteTask();
+
+  return (
+    <>
+      <PageHeader title="Tasks">
+        <Button onClick={() => setEditing("new")}>
+          <Plus /> New task
+        </Button>
+      </PageHeader>
+      <div className="mb-4 flex flex-wrap items-center gap-3">
+        <Tabs value={status} onValueChange={(v) => setStatus(v as typeof status)}>
+          <TabsList>
+            <TabsTrigger value="open">To do</TabsTrigger>
+            <TabsTrigger value="completed">Done</TabsTrigger>
+          </TabsList>
+        </Tabs>
+        <div className="relative ml-auto w-full sm:w-64">
+          <Search className="absolute top-3 left-3 size-4 text-muted-foreground" />
+          <Input
+            aria-label="Search tasks"
+            placeholder="Search tasks"
+            className="pl-9"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+          />
+        </div>
+      </div>
+
+      {isPending && <Skeleton className="h-64 rounded-2xl" />}
+      {isError && (
+        <div className="panel p-8 text-center">
+          <p>Your tasks could not be loaded.</p>
+          <Button variant="outline" className="mt-3" onClick={() => refetch()}>
+            Try again
+          </Button>
+        </div>
+      )}
+      {data && !data.items.length && (
+        <p className="panel p-10 text-center text-muted-foreground">
+          {search
+            ? "No tasks match that search."
+            : status === "open"
+              ? "Nothing to do. Add a task, or tell the assistant what's on your mind."
+              : "Finished tasks will show up here."}
+        </p>
+      )}
+      {!!data?.items.length && (
+        <ul className="panel divide-y">
+          {data.items.map((t) => (
+            <TaskRow key={t.id} task={t} onEdit={() => setEditing(t)} onDelete={() => setDeleting(t)} />
+          ))}
+        </ul>
+      )}
+      {data && data.total > data.items.length && (
+        <p className="mt-3 text-sm text-muted-foreground">
+          Showing the first {data.items.length} of {data.total}. Search to find the rest.
+        </p>
+      )}
+
+      <TaskDialog task={editing === "new" ? undefined : (editing ?? undefined)} open={!!editing} onClose={() => setEditing(null)} />
+      <Dialog open={!!deleting} onOpenChange={(open) => !open && setDeleting(null)}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Delete this task?</DialogTitle>
+            <DialogDescription>“{deleting?.title}” will also disappear from your plan. This can&apos;t be undone.</DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button variant="ghost" onClick={() => setDeleting(null)}>
+              Keep it
+            </Button>
+            <Button
+              variant="destructive"
+              disabled={remove.isPending}
+              onClick={() => deleting && remove.mutate(deleting.id, { onSuccess: () => setDeleting(null) })}
+            >
+              Delete task
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </>
+  );
+}
+
+function TaskRow({ task, onEdit, onDelete }: { task: Task; onEdit: () => void; onDelete: () => void }) {
+  const [open, setOpen] = useState(false);
+  const save = useSaveTask();
+  const toggle = useToggleStep();
+  const start = useStartFocus();
+  const router = useRouter();
+  const now = useNow(60_000);
+  const { timezone } = useUser().preferences;
+  const done = task.status === "completed";
+  const overdue = !done && !!task.deadline && Date.parse(task.deadline) < now;
+  const stepsDone = task.steps.filter((s) => s.is_done).length;
+  return (
+    <li className="px-4 py-3">
+      <div className="flex items-center gap-3">
+        <Checkbox
+          className="size-5 rounded-full"
+          checked={done}
+          disabled={save.isPending}
+          onCheckedChange={(checked) => save.mutate({ id: task.id, data: { status: checked ? "completed" : "pending" } })}
+          aria-label={done ? `Reopen ${task.title}` : `Complete ${task.title}`}
+        />
+        <div className="min-w-0 flex-1">
+          <p className={cn("font-medium", done && "text-muted-foreground line-through")}>{task.title}</p>
+          <p className="flex flex-wrap gap-x-3 text-sm text-muted-foreground">
+            <span>{duration(task.estimated_minutes)}</span>
+            {(task.priority === "high" || task.priority === "urgent") && !done && (
+              <span className="text-warning">{task.priority === "urgent" ? "Urgent" : "High priority"}</span>
+            )}
+            {task.deadline && !done && (
+              <span className={cn(overdue && "text-destructive")}>
+                {overdue ? "Overdue: " : "Due "}
+                {dueLabel(task.deadline, timezone, now)}
+              </span>
+            )}
+          </p>
+        </div>
+        {task.steps.length > 0 && (
+          <Button variant="ghost" size="sm" onClick={() => setOpen(!open)} aria-expanded={open}>
+            {stepsDone}/{task.steps.length} <span className="hidden sm:inline">steps</span>
+            <ChevronDown className={cn("transition-transform", open && "rotate-180")} />
+          </Button>
+        )}
+        {!done && (
+          <Button
+            variant="ghost"
+            size="icon"
+            aria-label={`Focus on ${task.title}`}
+            onClick={() => start.mutate({ task_id: task.id }, { onSuccess: () => router.push("/focus") })}
+          >
+            <Play />
+          </Button>
+        )}
+        <DropdownMenu>
+          <DropdownMenuTrigger render={<Button variant="ghost" size="icon" aria-label={`More for ${task.title}`} />}>
+            <MoreHorizontal />
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end">
+            <DropdownMenuItem onClick={onEdit}>Edit</DropdownMenuItem>
+            <DropdownMenuItem variant="destructive" onClick={onDelete}>
+              Delete
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+      </div>
+      {open && (
+        <ul className="mt-2 grid gap-1 pl-8">
+          {task.steps.map((s) => (
+            <li key={s.id}>
+              <label className="flex items-center gap-3 rounded-md py-1.5">
+                <Checkbox
+                  checked={s.is_done}
+                  onCheckedChange={(checked) => toggle.mutate({ task: task.id, step: s.id, done: checked })}
+                />
+                <span className={cn("text-sm", s.is_done && "text-muted-foreground line-through")}>{s.title}</span>
+              </label>
+            </li>
+          ))}
+        </ul>
+      )}
+    </li>
+  );
+}

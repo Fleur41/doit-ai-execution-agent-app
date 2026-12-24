@@ -20,3 +20,164 @@ export interface User {
   full_name: string;
   preferences: Preferences;
 }
+
+export interface Step {
+  id: string;
+  title: string;
+  is_done: boolean;
+}
+
+export interface Task {
+  id: string;
+  title: string;
+  description: string;
+  category: string;
+  status: TaskStatus;
+  priority: Priority;
+  source: string;
+  estimated_minutes: number;
+  deadline: string | null;
+  completed_at: string | null;
+  created_at: string;
+  steps: Step[];
+  depends_on_ids: string[];
+}
+
+export interface Page<T> {
+  items: T[];
+  total: number;
+  limit: number;
+  offset: number;
+}
+
+export interface Block {
+  id: string | null;
+  task_id: string | null;
+  kind: "task" | "break";
+  status: "scheduled" | "completed" | "missed";
+  title: string;
+  starts_at: string;
+  ends_at: string;
+}
+
+export interface Plan {
+  id: string;
+  plan_date: string;
+  status: "proposed" | "active" | "superseded" | "rejected";
+  available_minutes: number;
+  reason: string;
+  warnings: string[];
+  blocks: Block[];
+}
+
+export interface PlanDay {
+  day: string;
+  active: Plan | null;
+  proposal: Plan | null;
+  missed: Block[];
+}
+
+export interface FocusSession {
+  id: string;
+  task_id: string | null;
+  task_title: string | null;
+  status: "active" | "completed" | "abandoned";
+  planned_minutes: number;
+  break_minutes: number;
+  started_at: string;
+  paused_at: string | null;
+  paused_seconds: number;
+  ended_at: string | null;
+  focused_seconds: number;
+  interruptions: { id: string; reason: string; created_at: string }[];
+}
+
+export interface DayPoint {
+  day: string;
+  tasks_completed: number;
+  tasks_planned: number;
+  completion_rate: number | null;
+  focus_minutes: number;
+  focus_sessions: number;
+  interruptions: number;
+}
+
+export interface Summary {
+  days: number;
+  today: DayPoint;
+  tasks_completed: number;
+  tasks_pending: number;
+  completion_rate: number | null;
+  focus_minutes: number;
+  focus_sessions: number;
+  interruptions: number;
+  streak_days: number;
+  trend: DayPoint[];
+  hours: { hour: number; focus_minutes: number }[];
+}
+
+export interface Reminder {
+  id: string;
+  kind: string;
+  title: string;
+  body: string;
+  created_at: string;
+  read_at: string | null;
+}
+
+export interface TaskDraft {
+  ref: string;
+  title: string;
+  description: string;
+  category: string;
+  priority: Priority;
+  estimated_minutes: number;
+  deadline: string | null;
+  steps: string[];
+  depends_on: string[];
+}
+
+export type Preview =
+  | {
+      type: "drafts";
+      tasks: TaskDraft[];
+      available_minutes: number;
+      blocks: Block[];
+      unscheduled: string[];
+      warnings: string[];
+    }
+  | { type: "plan"; plan: Plan }
+  | { type: "task"; task: TaskDraft }
+  | { type: "changes"; title: string; before: Record<string, unknown>; after: Record<string, unknown> }
+  | { type: "delete"; task: { title: string } };
+
+export interface Execution {
+  id: string;
+  tool: string;
+  summary: string;
+  destructive: boolean;
+  status: "proposed" | "executed" | "rejected" | "failed";
+  preview: Preview | null;
+  result: Record<string, unknown> | null;
+  error: string | null;
+}
+
+export interface Message {
+  id: string;
+  conversation_id: string;
+  role: "user" | "assistant";
+  content: string;
+  engine: string | null;
+  executions: Execution[];
+}
+
+export interface Conversation {
+  id: string;
+  title: string;
+  updated_at: string;
+}
+
+export interface SystemStatus {
+  ai_enabled: boolean;
+  models: { chat: string; stt: string; tts: string };
+}

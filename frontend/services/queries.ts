@@ -1,0 +1,170 @@
+"use client";
+
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { toast } from "sonner";
+
+import { USER_KEY } from "@/hooks/use-user";
+import { api, errorMessage } from "@/lib/api";
+import type {
+  Conversation,
+  Execution,
+  FocusSession,
+  Message,
+  Page,
+  Plan,
+  PlanDay,
+  Reminder,
+  Summary,
+  SystemStatus,
+  Task,
+  TaskDraft,
+  User,
+} from "@/types/api";
+
+export const useTasks = (status: "open" | "completed" | "all", q = "") =>
+  useQuery({
+    queryKey: ["tasks", status, q],
+    queryFn: () => api.get<Page<Task>>(`/tasks?${new URLSearchParams({ status, limit: "100", ...(q && { q }) })}`),
+    placeholderData: (previous) => previous,
+  });
+
+export const usePlanDay = (day?: string) =>
+  useQuery({
+    queryKey: ["plan", day ?? "today"],
+    queryFn: () => api.get<PlanDay>(`/planner/day${day ? `?day=${day}` : ""}`),
+    refetchInterval: 60_000,
+  });
+
+export const useActiveFocus = () =>
+  useQuery({
+    queryKey: ["focus", "active"],
+    queryFn: () => api.get<FocusSession | null>("/focus/active"),
+    refetchInterval: 60_000,
+  });
+
+export const useFocusHistory = () =>
+  useQuery({
+    queryKey: ["focus", "history"],
+    queryFn: () => api.get<Page<FocusSession>>("/focus/sessions?limit=10"),
+  });
+
+export const useSummary = (days: number) =>
+  useQuery({
+    queryKey: ["summary", days],
+    queryFn: () => api.get<Summary>(`/analytics/summary?days=${days}`),
+    placeholderData: (previous) => previous,
+  });
+
+export const useReminders = () =>
+  useQuery({
+    queryKey: ["reminders"],
+    queryFn: () => api.get<Page<Reminder> & { unread: number }>("/reminders"),
+    refetchInterval: 60_000,
+  });
+
+export const useConversations = () =>
+  useQuery({
+    queryKey: ["conversations"],
+    queryFn: () => api.get<Page<Conversation>>("/agent/conversations"),
+  });
+
+export const messagesKey = (id: string | null) => ["messages", id];
+export const useMessages = (id: string | null) =>
+  useQuery({
+    queryKey: messagesKey(id),
+    queryFn: () => api.get<Message[]>(`/agent/conversations/${id}/messages`),
+    enabled: id !== null,
+    staleTime: Infinity,
+  });
+
+export const useSystemStatus = () =>
+  useQuery({
+    queryKey: ["system"],
+    queryFn: () => api.get<SystemStatus>("/system/status"),
+    staleTime: Infinity,
+  });
+
+/** Tasks, plans, focus and statistics all influence each other, so one change refreshes them together. */
+export function useRefreshWork() {
+  const client = useQueryClient();
+  return () =>
+    client.invalidateQueries({
+      predicate: ({ queryKey }) => ["tasks", "plan", "focus", "summary", "reminders"].includes(String(queryKey[0])),
+    });
+}
+
+function useWork<V, R>(mutationFn: (variables: V) => Promise<R>) {
+  const refresh = useRefreshWork();
+  return useMutation({
+    mutationFn,
+    // Not awaited: the caller's onSuccess must run before refreshed data can unmount the calling component.
+    onSettled: () => void refresh(),
+    onError: (e) => toast.error(errorMessage(e)),
+  });
+}
+
+export type TaskInput = Partial<
+  Pick<Task, "title" | "description" | "category" | "priority" | "estimated_minutes" | "deadline" | "status">
+> & { steps?: string[] };
+
+export const useSaveTask = () =>
+  useWork(({ id, data }: { id?: string; data: TaskInput }) =>
+    id ? api.patch<Task>(`/tasks/${id}`, data) : api.post<Task>("/tasks", data),
+  );
+export const useDeleteTask = () => useWork((id: string) => api.delete<void>(`/tasks/${id}`));
+export const useToggleStep = () =>
+  useWork(({ task, step, done }: { task: string; step: string; done: boolean }) =>
+    api.patch<Task>(`/tasks/${task}/steps/${step}`, { is_done: done }),
+  );
+
+export const useProposePlan = () =>
+  useWork((body: { available_minutes?: number; start_at?: string }) => api.post<Plan>("/planner/proposals", body));
+export const useRecover = () =>
+  useWork((minutes?: number) => api.post<Plan>("/planner/recover", { available_minutes: minutes ?? null }));
+export const useDecidePlan = () =>
+  useWork(({ id, action }: { id: string; action: "approve" | "reject" }) =>
+    api.post<Plan>(`/planner/plans/${id}/${action}`),
+  );
+export const useMarkMissed = () => useWork((id: string) => api.post<void>(`/planner/blocks/${id}/missed`));
+
+export const useStartFocus = () =>
+  useWork((body: { task_id?: string | null; minutes?: number; break_minutes?: number }) =>
+    api.post<FocusSession>("/focus/sessions", body),
+  );
+export const useFocusAction = () =>
+  useWork(({ id, action, body }: { id: string; action: "pause" | "resume" | "interruptions" | "finish"; body?: object }) =>
+    api.post<FocusSession>(`/focus/sessions/${id}/${action}`, body),
+  );
+
+export const useMarkRemindersRead = () => useWork(() => api.post<void>("/reminders/read"));
+
+export function useSavePreferences() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (body: Partial<User["preferences"]>) => api.patch<User>("/users/me/preferences", body),
+    onSuccess: (user) => client.setQueryData(USER_KEY, user),
+  });
+}
+
+/** Approve, reject or edit a suggestion, then patch it into the cached conversation. */
+export function useExecution(conversationId: string) {
+  const client = useQueryClient();
+  const refresh = useRefreshWork();
+  return useMutation({
+    mutationFn: ({ id, ...change }: { id: string } & (
+      | { action: "approve" | "reject" }
+      | { action: "edit"; tasks: TaskDraft[]; available_minutes: number }
+    )) => {
+      const path = `/agent/executions/${id}`;
+      if (change.action !== "edit") return api.post<Execution>(`${path}/${change.action}`);
+      return api.patch<Execution>(path, { tasks: change.tasks, available_minutes: change.available_minutes });
+    },
+    onSuccess: (updated) => {
+      client.setQueryData<Message[]>(messagesKey(conversationId), (messages) =>
+        messages?.map((m) => ({ ...m, executions: m.executions.map((e) => (e.id === updated.id ? updated : e)) })),
+      );
+      void refresh();
+    },
+    onError: (e) => toast.error(errorMessage(e)),
+  });
+}

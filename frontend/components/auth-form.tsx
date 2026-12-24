@@ -43,7 +43,7 @@ export function AuthForm({ mode }: { mode: "login" | "register" }) {
         isRegister ? { email, password, full_name, timezone } : { email, password },
       );
       client.setQueryData(USER_KEY, user);
-      router.replace(user.preferences.onboarded ? "/dashboard" : "/dashboard");
+      router.replace(user.preferences.onboarded ? "/dashboard" : "/onboarding");
     } catch (e) {
       setError("root", { message: errorMessage(e) });
     }
@@ -59,11 +59,11 @@ export function AuthForm({ mode }: { mode: "login" | "register" }) {
       </div>
       {isRegister && (
         <Field id="full_name" label="Name" error={errors.full_name?.message}>
-          <Input id="full_name" autoComplete="name" className="h-11" {...register("full_name")} />
+          <Input id="full_name" autoComplete="name" {...register("full_name")} />
         </Field>
       )}
       <Field id="email" label="Email" error={errors.email?.message}>
-        <Input id="email" type="email" autoComplete="email" className="h-11" {...register("email")} />
+        <Input id="email" type="email" autoComplete="email" {...register("email")} />
       </Field>
       <Field
         id="password"
@@ -75,7 +75,7 @@ export function AuthForm({ mode }: { mode: "login" | "register" }) {
           id="password"
           type="password"
           autoComplete={isRegister ? "new-password" : "current-password"}
-          className="h-11"
+         
           {...register("password")}
         />
       </Field>
@@ -84,7 +84,7 @@ export function AuthForm({ mode }: { mode: "login" | "register" }) {
           {errors.root.message}
         </p>
       )}
-      <Button type="submit" className="h-11" disabled={isSubmitting}>
+      <Button type="submit" disabled={isSubmitting}>
         {isSubmitting ? "One moment…" : isRegister ? "Create account" : "Sign in"}
       </Button>
       <p className="text-center text-sm text-muted-foreground">

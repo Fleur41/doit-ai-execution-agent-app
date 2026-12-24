@@ -1,0 +1,254 @@
+"use client";
+
+import { Check, CircleAlert, Pencil, Trash2, X } from "lucide-react";
+import Link from "next/link";
+import { useState } from "react";
+
+import { Warnings } from "@/components/app/plan-cards";
+import { Timeline } from "@/components/app/timeline";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { useUser } from "@/hooks/use-user";
+import { dueLabel, duration } from "@/lib/format";
+import { useExecution } from "@/services/queries";
+import type { Execution, Preview, TaskDraft } from "@/types/api";
+
+const TOOL_LABELS: Record<string, string> = {
+  list_tasks: "Looked through your tasks",
+  prioritize_tasks: "Ranked your open tasks",
+  start_focus_session: "Started a focus session",
+  complete_task: "Marked a task as done",
+  get_productivity_summary: "Checked your progress",
+};
+
+export function ExecutionCard({ execution, conversationId }: { execution: Execution; conversationId: string }) {
+  const act = useExecution(conversationId);
+  const [editing, setEditing] = useState(false);
+  const { preview, status } = execution;
+
+  if (!preview) {
+    // Tools that ran immediately leave a one-line receipt.
+    const label = TOOL_LABELS[execution.tool] ?? execution.tool.replaceAll("_", " ");
+    return (
+      <p className="flex items-center gap-2 text-sm text-muted-foreground">
+        {status === "failed" ? <CircleAlert className="size-4 text-warning" /> : <Check className="size-4 text-success" />}
+        {status === "failed" ? `Couldn't do this: ${label.toLowerCase()}` : label}
+        {execution.tool === "start_focus_session" && status === "executed" && (
+          <Link href="/focus" className="font-medium text-primary hover:underline">
+            Open timer
+          </Link>
+        )}
+      </p>
+    );
+  }
+  if (status === "rejected") {
+    return (
+      <p className="flex items-center gap-2 text-sm text-muted-foreground">
+        <X className="size-4" /> Declined: {execution.summary}
+      </p>
+    );
+  }
+  if (status === "executed") {
+    return (
+      <p className="flex items-center gap-2">
+        <Check className="size-5 shrink-0 text-success" />
+        <span>Done: {execution.summary}</span>
+        <Link
+          href={execution.result?.plan ? "/planner" : "/tasks"}
+          className="shrink-0 text-sm font-medium text-primary hover:underline"
+        >
+          {execution.result?.plan ? "Open planner" : "Open tasks"}
+        </Link>
+      </p>
+    );
+  }
+  const open = status === "proposed" || status === "failed";
+  return (
+    <section className="panel grid gap-4 p-5" aria-label={execution.summary}>
+      <h3 className="font-semibold">{execution.summary}</h3>
+      {editing && preview.type === "drafts" ? (
+        <DraftEditor
+          preview={preview}
+          saving={act.isPending}
+          onCancel={() => setEditing(false)}
+          onSave={(tasks, available_minutes) =>
+            act.mutate({ id: execution.id, action: "edit", tasks, available_minutes }, { onSuccess: () => setEditing(false) })
+          }
+        />
+      ) : (
+        <>
+          <PreviewBody preview={preview} />
+          {status === "failed" && (
+            <p role="alert" className="text-sm text-destructive">
+              {execution.error}
+            </p>
+          )}
+          {open && (
+            <div className="flex flex-wrap gap-2">
+              <Button
+                variant={execution.destructive ? "destructive" : "default"}
+                disabled={act.isPending}
+                onClick={() => act.mutate({ id: execution.id, action: "approve" })}
+              >
+                {act.isPending ? "Working…" : status === "failed" ? "Try again" : execution.destructive ? "Delete" : "Approve"}
+              </Button>
+              {preview.type === "drafts" && (
+                <Button variant="outline" disabled={act.isPending} onClick={() => setEditing(true)}>
+                  <Pencil /> Edit
+                </Button>
+              )}
+              <Button
+                variant="ghost"
+                disabled={act.isPending}
+                onClick={() => act.mutate({ id: execution.id, action: "reject" })}
+              >
+                {execution.destructive ? "Keep it" : "No thanks"}
+              </Button>
+            </div>
+          )}
+        </>
+      )}
+    </section>
+  );
+}
+
+function PreviewBody({ preview }: { preview: Preview }) {
+  const { timezone } = useUser().preferences;
+  switch (preview.type) {
+    case "drafts":
+      return (
+        <>
+          <ul className="grid gap-3">
+            {preview.tasks.map((t) => (
+              <li key={t.ref}>
+                <p className="flex items-baseline justify-between gap-3">
+                  <span className="font-medium">{t.title}</span>
+                  <span className="shrink-0 text-sm text-muted-foreground">
+                    {duration(t.estimated_minutes)}
+                    {(t.priority === "high" || t.priority === "urgent") && ` · ${t.priority}`}
+                  </span>
+                </p>
+                {t.steps.length > 0 && <p className="text-sm text-muted-foreground">{t.steps.join(" · ")}</p>}
+                {t.deadline && <p className="text-sm text-warning">Due {dueLabel(t.deadline, timezone)}</p>}
+              </li>
+            ))}
+          </ul>
+          {preview.blocks.length > 0 && (
+            <div className="border-t pt-4">
+              <Timeline blocks={preview.blocks} />
+            </div>
+          )}
+          <Warnings items={preview.warnings} />
+        </>
+      );
+    case "plan":
+      return (
+        <>
+          <Timeline blocks={preview.plan.blocks} />
+          <Warnings items={preview.plan.warnings} />
+        </>
+      );
+    case "task":
+      return (
+        <p className="text-sm text-muted-foreground">
+          {duration(preview.task.estimated_minutes)}, {preview.task.priority} priority
+          {preview.task.deadline && `, due ${dueLabel(preview.task.deadline, timezone)}`}
+        </p>
+      );
+    case "changes":
+      return (
+        <dl className="grid gap-1 text-sm">
+          {Object.entries(preview.after).map(([key, value]) => (
+            <div key={key} className="flex flex-wrap gap-x-2">
+              <dt className="text-muted-foreground">{key.replaceAll("_", " ")}</dt>
+              <dd>
+                {preview.before[key] != null && typeof preview.before[key] !== "object" && (
+                  <s className="mr-2 text-muted-foreground">{show(key, preview.before[key], timezone)}</s>
+                )}
+                {show(key, value, timezone)}
+              </dd>
+            </div>
+          ))}
+        </dl>
+      );
+    case "delete":
+      return <p className="text-sm text-muted-foreground">This can&apos;t be undone.</p>;
+  }
+}
+
+function show(key: string, value: unknown, timezone: string): string {
+  if (value == null) return "none";
+  if (key === "deadline") return dueLabel(String(value), timezone);
+  return Array.isArray(value) ? value.join(", ") : String(value).replaceAll("_", " ");
+}
+
+interface EditorProps {
+  preview: Extract<Preview, { type: "drafts" }>;
+  saving: boolean;
+  onSave: (tasks: TaskDraft[], availableMinutes: number) => void;
+  onCancel: () => void;
+}
+
+function DraftEditor({ preview, saving, onSave, onCancel }: EditorProps) {
+  const [tasks, setTasks] = useState(preview.tasks);
+  const [available, setAvailable] = useState(preview.available_minutes);
+  const change = (ref: string, patch: Partial<TaskDraft>) =>
+    setTasks((all) => all.map((t) => (t.ref === ref ? { ...t, ...patch } : t)));
+  const valid =
+    tasks.length > 0 &&
+    available >= 10 &&
+    available <= 960 &&
+    tasks.every((t) => t.title.trim() && t.estimated_minutes >= 5 && t.estimated_minutes <= 480);
+  return (
+    <form
+      className="grid gap-3"
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (valid) onSave(tasks, available);
+      }}
+    >
+      {tasks.map((t) => (
+        <div key={t.ref} className="flex items-center gap-2">
+          <Input aria-label="Task name" value={t.title} onChange={(e) => change(t.ref, { title: e.target.value })} />
+          <Input
+            aria-label={`Minutes for ${t.title}`}
+            type="number"
+            min={5}
+            max={480}
+            className="w-20 shrink-0"
+            value={t.estimated_minutes || ""}
+            onChange={(e) => change(t.ref, { estimated_minutes: Number(e.target.value) })}
+          />
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            aria-label={`Remove ${t.title}`}
+            onClick={() => setTasks((all) => all.filter((x) => x.ref !== t.ref))}
+          >
+            <Trash2 />
+          </Button>
+        </div>
+      ))}
+      <label className="flex items-center gap-2 text-sm">
+        Minutes available
+        <Input
+          type="number"
+          min={10}
+          max={960}
+          className="w-24"
+          value={available || ""}
+          onChange={(e) => setAvailable(Number(e.target.value))}
+        />
+      </label>
+      <div className="flex gap-2">
+        <Button type="submit" disabled={!valid || saving}>
+          Update plan
+        </Button>
+        <Button type="button" variant="ghost" onClick={onCancel}>
+          Cancel
+        </Button>
+      </div>
+    </form>
+  );
+}
