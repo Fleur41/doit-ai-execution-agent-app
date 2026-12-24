@@ -1,0 +1,77 @@
+package com.fleur41.doit
+
+import com.fleur41.doit.data.Execution
+import com.fleur41.doit.data.FocusSession
+import com.fleur41.doit.data.Preview
+import com.fleur41.doit.data.Priority
+import com.fleur41.doit.data.TaskDraft
+import com.fleur41.doit.data.at
+import com.fleur41.doit.data.body
+import com.fleur41.doit.data.dueLabel
+import com.fleur41.doit.data.duration
+import com.fleur41.doit.data.json
+import com.fleur41.doit.data.remaining
+import com.fleur41.doit.data.timer
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+import java.util.Locale
+
+class DataTest {
+    private val nairobi = ZoneId.of("Africa/Nairobi")
+    private val now = Instant.parse("2026-12-24T11:00:00Z")
+
+    @Test
+    fun durationsAndTimersReadNaturally() {
+        assertEquals(listOf("45 min", "1h", "1h 30m"), listOf(45, 60, 90).map { duration(it) })
+        assertEquals("25:00", timer(1500.0))
+        assertEquals("00:00", timer(-3.0))
+    }
+
+    @Test
+    fun dueDatesUseTheUsersTimezone() {
+        fun due(at: String) = dueLabel(Instant.parse(at), nairobi, now, Locale.US).replace('\u202f', ' ')
+        assertEquals("Today 5:00 PM", due("2026-12-24T14:00:00Z"))
+        assertEquals("Tomorrow 12:30 AM", due("2026-12-24T21:30:00Z")) // still the 24th in UTC
+        assertEquals("28 Dec, 9:00 AM", due("2026-12-28T06:00:00Z"))
+        assertEquals(Instant.parse("2026-12-24T15:00:00Z"), LocalDate.parse("2026-12-24").at("18:00:00", nairobi))
+    }
+
+    private fun session(paused: Instant?) =
+        FocusSession("1", null, null, 25, 5, now.minusSeconds(600), paused, 60.0, emptyList())
+
+    @Test
+    fun pausedTimeDoesNotCount() {
+        assertEquals(960.0, session(null).remaining(now), 0.01)
+        assertEquals(1260.0, session(now.minusSeconds(300)).remaining(now.plusSeconds(9000)), 0.01)
+        assertEquals(0.0, session(null).remaining(now.plusSeconds(9000)), 0.01)
+    }
+
+    private fun execution(preview: String) = json.decodeFromString<Execution>(
+        """{"id":"e","tool":"t","summary":"s","destructive":false,"status":"proposed","result":null,"error":null,"new_field":1,"preview":$preview}""",
+    ).preview
+
+    @Test
+    fun everyKindOfSuggestionIsUnderstood() {
+        val task = """{"ref":"T1","title":"CV","description":"","category":"General","priority":"high","estimated_minutes":45,
+            "deadline":"2026-12-24T17:00:00.123456+03:00","steps":["a"],"depends_on":[]}"""
+        val drafts = execution("""{"type":"drafts","tasks":[$task],"available_minutes":60,"blocks":[],"unscheduled":[],"warnings":["w"]}""") as Preview.Drafts
+        assertEquals(Priority.High, drafts.tasks.single().priority)
+        assertEquals(Instant.parse("2026-12-24T14:00:00.123456Z"), drafts.tasks.single().deadline)
+        assertTrue(execution("""{"type":"task","task":$task}""") is Preview.NewTask)
+        assertTrue(execution("""{"type":"changes","title":"x","before":{},"after":{"deadline":null}}""") is Preview.Changes)
+        assertTrue(execution("""{"type":"delete","task":{"title":"x"}}""") is Preview.Delete)
+        assertEquals(null, execution("null"))
+    }
+
+    @Test
+    fun editedDraftsAreSentInTheBackendsFormat() {
+        val draft = TaskDraft("T1", "CV", "", "General", Priority.Urgent, 30, null, listOf("a"), emptyList())
+        val sent = json.encodeToString(draft)
+        assertTrue(sent, """"estimated_minutes":30""" in sent && """"priority":"urgent"""" in sent && """"deadline":null""" in sent)
+        assertEquals("""{"a":null,"b":[1,"x"],"c":true}""", body("a" to null, "b" to listOf(1, "x"), "c" to true).toString())
+    }
+}

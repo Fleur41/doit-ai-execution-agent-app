@@ -155,7 +155,7 @@ export default function AssistantPage() {
 
         {blank ? (
           <div className="m-auto grid max-w-xl justify-items-center gap-6 py-8 text-center">
-            <VoiceOrb recording={recorder.recording} level={recorder.level} disabled={busy || !voiceReady} onClick={toggleMic} className="size-36" />
+            <VoiceOrb recording={recorder.recording} level={recorder.level} disabled={busy || !voiceReady} onClick={toggleMic} large className="size-48" />
             <div>
               <h1 className="text-3xl font-semibold tracking-tight text-balance">
                 {recorder.recording ? "Listening…" : transcribing ? "Writing that down…" : "What do you want to get done?"}
@@ -198,7 +198,7 @@ export default function AssistantPage() {
                 ) : (
                   <>
                     <div className="flex items-start gap-3">
-                      <span className="orb mt-0.5 size-6 shrink-0 rounded-full" aria-hidden />
+                      <span className="fill-accent-gradient mt-0.5 size-6 shrink-0 rounded-full" aria-hidden />
                       <p className="flex-1 whitespace-pre-wrap">{m.content}</p>
                       {status?.ai_enabled && (
                         <Button
@@ -227,7 +227,7 @@ export default function AssistantPage() {
                 <Said>{send.variables.content}</Said>
                 {send.isPending ? (
                   <p className="flex items-center gap-3 text-muted-foreground">
-                    <span className="orb size-6 animate-pulse rounded-full" aria-hidden /> Working on it…
+                    <span className="fill-accent-gradient size-6 animate-pulse rounded-full" aria-hidden /> Working on it…
                   </p>
                 ) : (
                   <p role="alert" className="flex items-center gap-3 text-destructive">
@@ -243,7 +243,7 @@ export default function AssistantPage() {
         )}
 
         <form
-          className="panel sticky bottom-24 flex items-end gap-2 p-2 shadow-lg lg:bottom-6"
+          className="panel sticky bottom-28 flex items-end gap-2 p-2 shadow-lg lg:bottom-6"
           onSubmit={(e) => {
             e.preventDefault();
             if (busy) return;
@@ -301,5 +301,9 @@ export default function AssistantPage() {
 }
 
 function Said({ children }: { children: React.ReactNode }) {
-  return <p className="border-l-2 border-primary pl-4 text-lg font-medium text-pretty whitespace-pre-wrap">{children}</p>;
+  return (
+    <p className="fill-accent-gradient ml-auto max-w-[85%] rounded-3xl rounded-br-md px-5 py-3 font-medium text-pretty whitespace-pre-wrap text-white">
+      {children}
+    </p>
+  );
 }

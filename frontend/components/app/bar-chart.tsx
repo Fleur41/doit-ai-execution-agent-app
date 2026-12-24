@@ -1,6 +1,6 @@
 "use client";
 
-import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
+import { Bar, BarChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 
 interface Props {
   title: string;
@@ -22,8 +22,7 @@ export function DailyBars({ title, unit, data, tickEvery = 0 }: Props) {
           <div className="mt-4 h-52" aria-hidden>
             <ResponsiveContainer width="100%" height="100%">
               <BarChart data={data} margin={{ top: 4, right: 0, bottom: 0, left: -20 }} accessibilityLayer={false}>
-                <CartesianGrid vertical={false} stroke="var(--border)" />
-                <XAxis
+                                <XAxis
                   dataKey="label"
                   interval={tickEvery}
                   tickLine={false}
@@ -49,7 +48,7 @@ export function DailyBars({ title, unit, data, tickEvery = 0 }: Props) {
                     ) : null
                   }
                 />
-                <Bar dataKey="value" fill="var(--chart-1)" radius={[4, 4, 0, 0]} maxBarSize={24} isAnimationActive={false} />
+                <Bar dataKey="value" fill="var(--chart-1)" background={{ fill: "var(--muted)", radius: 10 }} radius={10} maxBarSize={20} isAnimationActive={false} />
               </BarChart>
             </ResponsiveContainer>
           </div>

@@ -1,0 +1,122 @@
+package com.fleur41.doit.ui
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import com.fleur41.doit.AppModel
+import com.fleur41.doit.Work
+import com.fleur41.doit.data.FocusSession
+import com.fleur41.doit.data.User
+import com.fleur41.doit.data.body
+import com.fleur41.doit.data.duration
+import com.fleur41.doit.data.remaining
+import com.fleur41.doit.data.timer
+import java.time.Duration
+import java.time.Instant
+
+private val REASONS = listOf("Phone", "Someone needed me", "Wandering mind", "Something urgent")
+private val Digits = TextStyle(fontFeatureSettings = "tnum")
+
+@Composable
+fun Focus(app: AppModel, user: User, work: Work, busy: Boolean, onBack: () -> Unit) {
+    val rest by app.breakUntil.collectAsState()
+    val session = work.focus
+    Page(if (session != null) "Focus timer" else if (rest != null) "Break" else "Focus", onBack) {
+        when {
+            session != null -> Running(app, session, busy)
+            rest != null -> Break(app, rest!!)
+            work.today == null -> LoadingOr(work.error, app::reload)
+            else -> Setup(app, user, work, busy)
+        }
+    }
+}
+
+@Composable
+private fun Centered(content: @Composable () -> Unit) =
+    Column(Modifier.fillMaxWidth().padding(top = 12.dp), Arrangement.spacedBy(22.dp), Alignment.CenterHorizontally) { content() }
+
+@Composable
+private fun Running(app: AppModel, s: FocusSession, busy: Boolean) = Centered {
+    val left = s.remaining(rememberNow(500))
+    val paused = s.pausedAt != null
+    val over = left <= 0
+    val haptics = LocalHapticFeedback.current
+    val view = LocalView.current
+    LaunchedEffect(over) { if (over) haptics.performHapticFeedback(HapticFeedbackType.LongPress) }
+    DisposableEffect(Unit) {
+        view.keepScreenOn = true
+        onDispose { view.keepScreenOn = false }
+    }
+    fun act(action: String, vararg fields: Pair<String, Any?>) = app.change({ send("POST", "/focus/sessions/${s.id}/$action", body(*fields)) })
+    fun finish(rest: Boolean, vararg fields: Pair<String, Any?>) = app.change({ send("POST", "/focus/sessions/${s.id}/finish", body(*fields)) }) {
+        app.breakUntil.value = if (rest && s.breakMinutes > 0) Instant.now().plusSeconds(s.breakMinutes * 60L) else null
+    }
+
+    Title(s.taskTitle ?: "Focus session", size = 24, align = TextAlign.Center)
+    Ring(280.dp, (1 - left / (s.plannedMinutes * 60)).toFloat(), 14.dp) {
+        Txt(timer(left), size = 58, weight = FontWeight.Bold, style = Digits)
+        Txt(if (over) "Time's up" else if (paused) "Paused" else "of ${duration(s.plannedMinutes)}", color = Palette.Lilac)
+    }
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        if (!over) Btn(if (paused) "Resume" else "Pause", { act(if (paused) "resume" else "pause") }, kind = Kind.Soft, icon = if (paused) Icons.Rounded.PlayArrow else Icons.Rounded.Pause, enabled = !busy)
+        if (s.taskId != null) Btn("Task finished", { finish(true, "complete_task" to true) }, icon = Icons.Rounded.Check, enabled = !busy)
+        if (over || s.taskId == null) Btn(if (s.taskId != null) "Not finished yet" else "End session", { finish(true) }, kind = if (s.taskId != null) Kind.Soft else Kind.Primary, enabled = !busy)
+    }
+    if (!over) {
+        val count = s.interruptions.size
+        Txt("Interrupted? Note it and carry on." + if (count > 0) " $count so far." else "", size = 14, color = Palette.Muted, align = TextAlign.Center)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            for (reason in REASONS) Btn(reason, { act("interruptions", "reason" to reason) }, kind = Kind.Soft, small = true, enabled = !busy)
+        }
+        Btn("Stop early", { finish(false, "abandon" to true) }, kind = Kind.Ghost, small = true, enabled = !busy)
+    }
+}
+
+@Composable
+private fun Break(app: AppModel, until: Instant) = Centered {
+    val left = Duration.between(rememberNow(500), until).toMillis() / 1000.0
+    Title(if (left > 0) "Take a break" else "Break's over", size = 26)
+    Txt(timer(left), size = 64, weight = FontWeight.Bold, style = Digits)
+    Txt("Stand up, look away from the screen, drink some water.", color = Palette.Muted, align = TextAlign.Center)
+    Btn(if (left > 0) "Skip break" else "Start the next one", { app.breakUntil.value = null })
+}
+
+@Composable
+private fun Setup(app: AppModel, user: User, work: Work, busy: Boolean) {
+    var task by rememberSaveable { mutableStateOf<String?>(null) }
+    var minutes by rememberSaveable { mutableIntStateOf(user.preferences.focusMinutes) }
+    Box(Modifier.fillMaxWidth(), Alignment.Center) {
+        Ring(240.dp, 1f, 12.dp) {
+            Txt(timer(minutes * 60.0), size = 50, weight = FontWeight.Bold, style = Digits)
+            Txt("One task, one timer", color = Palette.Lilac)
+        }
+    }
+    Labelled("Length") { Choice((listOf(15, 25, 50, 90) + user.preferences.focusMinutes).distinct().sorted().map { it to "$it min" }, minutes) { minutes = it } }
+    Labelled("Task") { Choice(listOf<Pair<String?, String>>(null to "No specific task") + work.open.orEmpty().take(8).map { it.id to it.title }, task) { task = it } }
+    Btn("Start focusing", { app.startFocus(task, minutes) }, Modifier.fillMaxWidth(), icon = Icons.Rounded.PlayArrow, working = busy)
+}

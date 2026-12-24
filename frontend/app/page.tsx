@@ -30,7 +30,7 @@ export default function LandingPage() {
         <section className="grid items-center gap-14 py-14 lg:grid-cols-[1.05fr_1fr] lg:py-24">
           <div>
             <h1 className="text-5xl leading-[1.05] font-semibold tracking-tight text-balance sm:text-6xl">
-              Stop planning. Start getting things done.
+              Stop planning. <span className="text-accent-gradient">Start getting things done.</span>
             </h1>
             <p className="mt-6 max-w-lg text-lg text-pretty text-muted-foreground">
               Tell DOIT what you need to finish and how long you have. It works out the steps, puts them on the clock,

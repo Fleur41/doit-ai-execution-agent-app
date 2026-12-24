@@ -57,8 +57,8 @@ function Planner() {
             aria-current={d === day ? "date" : undefined}
             aria-label={calendarDay(d, { weekday: "long", day: "numeric", month: "long" })}
             className={cn(
-              "grid min-w-14 justify-items-center rounded-xl px-3 py-2 text-muted-foreground hover:bg-muted",
-              d === day && "bg-primary text-primary-foreground hover:bg-primary",
+              "grid min-w-14 justify-items-center rounded-2xl px-3 py-2.5 text-muted-foreground hover:bg-muted",
+              d === day && "fill-accent-gradient text-primary-foreground hover:text-primary-foreground",
             )}
           >
             <span className="text-xs">{d === today ? "Today" : calendarDay(d, { weekday: "short" })}</span>

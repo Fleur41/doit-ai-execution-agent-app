@@ -1,0 +1,151 @@
+package com.fleur41.doit.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.ErrorOutline
+import androidx.compose.material3.Icon
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import com.fleur41.doit.Chat
+import com.fleur41.doit.data.Execution
+import com.fleur41.doit.data.ExecutionStatus
+import com.fleur41.doit.data.Preview
+import com.fleur41.doit.data.TaskDraft
+import com.fleur41.doit.data.dueLabel
+import com.fleur41.doit.data.duration
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonPrimitive
+import java.time.OffsetDateTime
+import java.time.ZoneId
+
+private val TOOLS = mapOf(
+    "list_tasks" to "Looked through your tasks",
+    "prioritize_tasks" to "Ranked your open tasks",
+    "start_focus_session" to "Started a focus session",
+    "complete_task" to "Marked a task as done",
+    "get_productivity_summary" to "Checked your progress",
+)
+
+@Composable
+private fun Receipt(status: ExecutionStatus, text: String, link: String? = null, onLink: () -> Unit = {}) =
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        val (icon, tint) = when (status) {
+            ExecutionStatus.Executed -> Icons.Rounded.Check to Palette.Green
+            ExecutionStatus.Rejected -> Icons.Rounded.Close to Palette.Muted
+            else -> Icons.Rounded.ErrorOutline to Palette.Orange
+        }
+        Icon(icon, null, Modifier.size(20.dp), tint)
+        Txt(text, Modifier.weight(1f), size = 14, color = Palette.Muted)
+        if (link != null) Btn(link, onLink, kind = Kind.Ghost, small = true)
+    }
+
+/** One thing the agent did, or wants to do. Anything that changes data waits here for approval. */
+@Composable
+fun ExecutionCard(e: Execution, chat: Chat, zone: ZoneId, busy: Boolean, open: (String) -> Unit) {
+    var editing by remember(e.id) { mutableStateOf(false) }
+    val preview = e.preview
+    if (preview == null) {
+        val label = TOOLS[e.tool] ?: e.tool.replace('_', ' ')
+        val timer = e.tool == "start_focus_session" && e.status == ExecutionStatus.Executed
+        return Receipt(e.status, if (e.status == ExecutionStatus.Failed) "Couldn't do this: ${label.lowercase()}" else label, if (timer) "Open timer" else null) { open("focus") }
+    }
+    if (e.status == ExecutionStatus.Rejected) return Receipt(e.status, "Declined: ${e.summary}")
+    if (e.status == ExecutionStatus.Executed) {
+        val planned = e.result?.get("plan").let { it != null && it != JsonNull }
+        return Receipt(e.status, "Done: ${e.summary}", if (planned) "Open planner" else "Open tasks") { open(if (planned) "planner" else "tasks") }
+    }
+    Panel(line = if (e.destructive) Palette.Red else Palette.Violet) {
+        Title(e.summary, size = 17)
+        if (editing && preview is Preview.Drafts) {
+            DraftEditor(preview, busy, { editing = false }) { tasks, minutes -> chat.edit(e, tasks, minutes) { editing = false } }
+            return@Panel
+        }
+        PreviewBody(preview, zone)
+        if (e.status == ExecutionStatus.Failed) Txt(e.error.orEmpty(), color = Palette.Red)
+        val approve = if (e.status == ExecutionStatus.Failed) "Try again" else if (e.destructive) "Delete" else "Approve"
+        Btn(approve, { chat.decide(e, true) }, Modifier.fillMaxWidth(), if (e.destructive) Kind.Danger else Kind.Primary, enabled = !busy)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (preview is Preview.Drafts) Btn("Edit", { editing = true }, Modifier.weight(1f), Kind.Soft, enabled = !busy, small = true)
+            Btn(if (e.destructive) "Keep it" else "No thanks", { chat.decide(e, false) }, Modifier.weight(1f), Kind.Ghost, enabled = !busy, small = true)
+        }
+    }
+}
+
+@Composable
+private fun PreviewBody(preview: Preview, zone: ZoneId) {
+    when (preview) {
+        is Preview.Drafts -> {
+            for (t in preview.tasks) DraftRow(t, zone)
+            Timeline(preview.blocks, zone)
+            Warnings(preview.warnings)
+        }
+        is Preview.DayPlan -> {
+            Timeline(preview.plan.blocks, zone)
+            Warnings(preview.plan.warnings)
+        }
+        is Preview.NewTask -> DraftRow(preview.task, zone)
+        is Preview.Changes -> for ((key, value) in preview.after) {
+            Txt("${key.replace('_', ' ')}: ${show(key, value, zone)}", color = Palette.Muted)
+        }
+        Preview.Delete -> Txt("This can't be undone.", color = Palette.Muted)
+    }
+}
+
+@Composable
+private fun DraftRow(t: TaskDraft, zone: ZoneId) = Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+    Box(Modifier.padding(top = 7.dp).size(8.dp).background(t.priority.color, CircleShape))
+    Column(Modifier.weight(1f)) {
+        Txt(t.title, weight = FontWeight.SemiBold)
+        Txt("${duration(t.estimatedMinutes)} · ${t.priority.name.lowercase()} priority", size = 13, color = Palette.Lilac)
+        for (step in t.steps) Txt("• $step", size = 13, color = Palette.Muted)
+        t.deadline?.let { Txt("Due ${dueLabel(it, zone)}", size = 13, color = Palette.Orange) }
+    }
+}
+
+private fun show(key: String, value: JsonElement, zone: ZoneId): String = when {
+    value is JsonNull -> "none"
+    value is JsonArray -> value.joinToString { show("", it, zone) }
+    value is JsonPrimitive && key == "deadline" -> dueLabel(OffsetDateTime.parse(value.content).toInstant(), zone)
+    value is JsonPrimitive -> value.content.replace('_', ' ')
+    else -> value.toString()
+}
+
+@Composable
+private fun DraftEditor(preview: Preview.Drafts, busy: Boolean, onCancel: () -> Unit, onSave: (List<TaskDraft>, Int) -> Unit) {
+    var tasks by remember { mutableStateOf(preview.tasks) }
+    var available by remember { mutableIntStateOf(preview.availableMinutes) }
+    fun change(ref: String, edit: TaskDraft.() -> TaskDraft) {
+        tasks = tasks.map { if (it.ref == ref) it.edit() else it }
+    }
+    for (t in tasks) Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Field("Task", t.title, { title -> change(t.ref) { copy(title = title.take(200)) } }, Modifier.weight(1f))
+            IconBtn(Icons.Rounded.Delete, "Remove ${t.title}", tint = Palette.Red) { tasks = tasks.filter { it.ref != t.ref } }
+        }
+        Stepper("Time", t.estimatedMinutes, 5..480, 5, ::duration) { change(t.ref) { copy(estimatedMinutes = it) } }
+    }
+    Stepper("Time I have", available, 15..960, 15, ::duration) { available = it }
+    Btn("Update plan", { onSave(tasks, available) }, Modifier.fillMaxWidth(), enabled = !busy && tasks.isNotEmpty() && tasks.all { it.title.isNotBlank() })
+    Btn("Cancel", onCancel, Modifier.fillMaxWidth(), Kind.Ghost, small = true)
+}

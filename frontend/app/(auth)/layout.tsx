@@ -11,8 +11,8 @@ export default function AuthLayout({ children }: { children: React.ReactNode }) 
         </Link>
         <div className="m-auto w-full max-w-sm py-12">{children}</div>
       </main>
-      <aside className="hidden flex-col justify-end bg-[oklch(0.2_0.07_280)] p-14 text-white lg:flex">
-        <div className="orb mb-auto size-40 rounded-full" aria-hidden />
+      <aside className="hidden flex-col justify-end bg-[linear-gradient(160deg,oklch(0.17_0.05_298)_20%,oklch(0.36_0.2_292))] p-14 text-white lg:flex">
+        <div className="orb mb-auto size-56 rounded-full" aria-hidden />
         <p className="max-w-md text-4xl leading-tight font-semibold tracking-tight text-balance">
           Stop planning. Start getting things done.
         </p>

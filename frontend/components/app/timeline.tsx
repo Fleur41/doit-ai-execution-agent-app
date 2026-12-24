@@ -41,8 +41,9 @@ export function Timeline({ blocks, onFocus, onSkip }: TimelineProps) {
             <div
               style={{ minHeight: Math.min(120, 36 + minutes * 0.8) }}
               className={cn(
-                "flex min-w-0 flex-1 items-center gap-3 rounded-xl bg-secondary px-4 py-2.5",
-                current && "bg-accent ring-2 ring-primary",
+                "relative flex min-w-0 flex-1 items-center gap-3 overflow-hidden rounded-2xl bg-secondary px-5 py-2.5",
+                b.status === "scheduled" && !current && "before:absolute before:inset-y-3 before:left-0 before:w-1 before:rounded-r-full before:bg-primary",
+                current && "fill-accent-gradient text-white [&_.text-muted-foreground]:text-white/80",
                 b.status === "missed" && "border border-dashed border-warning/60 bg-transparent",
               )}
             >
@@ -72,7 +73,7 @@ export function Timeline({ blocks, onFocus, onSkip }: TimelineProps) {
               )}
               {b.status === "scheduled" && onFocus && (
                 <Button
-                  variant={current ? "default" : "outline"}
+                  variant={current ? "secondary" : "outline"}
                   size="icon-sm"
                   onClick={() => onFocus(b)}
                   aria-label={`Focus on ${b.title}`}

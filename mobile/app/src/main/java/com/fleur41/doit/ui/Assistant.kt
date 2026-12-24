@@ -1,0 +1,217 @@
+package com.fleur41.doit.ui
+
+import android.Manifest
+import android.content.pm.PackageManager
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.VolumeOff
+import androidx.compose.material.icons.automirrored.rounded.VolumeUp
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.ArrowUpward
+import androidx.compose.material.icons.rounded.Mic
+import androidx.compose.material.icons.rounded.Stop
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.fleur41.doit.AppModel
+import com.fleur41.doit.ChatState
+import com.fleur41.doit.data.Message
+import com.fleur41.doit.data.User
+
+private val EXAMPLES = listOf(
+    "I have three hours. Prepare me for an interview, update my CV and learn Python.",
+    "What should I do first?",
+    "I'm falling behind. Rearrange my day.",
+)
+
+@Composable
+fun Assistant(app: AppModel, user: User, busy: Boolean, onBack: () -> Unit, open: (String) -> Unit) {
+    val chat = app.chat
+    val state by chat.state.collectAsState()
+    val level by chat.recorder.level.collectAsState()
+    val voiceReady by app.voiceReady.collectAsState()
+    val recording = level != null
+    val context = LocalContext.current
+
+    fun listen() {
+        app.speaker.stop()
+        if (!chat.recorder.start()) app.notify("The microphone is busy. Try again, or type instead.")
+    }
+    val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) listen() else app.notify("Microphone access is off. Allow it in your phone's settings, or type instead.")
+    }
+    fun toggleMic() = when {
+        recording -> chat.recorder.stop()
+        context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED -> listen()
+        else -> permission.launch(Manifest.permission.RECORD_AUDIO)
+    }
+    LaunchedEffect(Unit) { if (state.blank && !state.waiting) chat.open(null) }
+    DisposableEffect(Unit) {
+        onDispose {
+            chat.recorder.stop(discard = true)
+            app.speaker.stop()
+        }
+    }
+
+    Backdrop {
+        Column(Modifier.fillMaxSize().safeDrawingPadding().imePadding().padding(top = 12.dp)) {
+            Box(Modifier.padding(horizontal = 20.dp)) {
+                TopBar("DOIT", onBack) {
+                    if (!state.blank && !recording) IconBtn(Icons.Rounded.Add, "New conversation", enabled = !state.waiting) { chat.open(null) }
+                }
+            }
+            Box(Modifier.weight(1f)) {
+                if (state.blank || recording) Ready(state, level, voiceReady, ::toggleMic, chat::send, chat::open)
+                else Conversation(app, user, state, busy, voiceReady, open)
+            }
+            if (recording) Row(Modifier.fillMaxWidth().padding(20.dp), Arrangement.spacedBy(12.dp)) {
+                Btn("Cancel", { chat.recorder.stop(discard = true) }, kind = Kind.Soft)
+                Btn("Done talking", chat.recorder::stop, Modifier.weight(1f), icon = Icons.Rounded.Stop)
+            } else Composer(state, voiceReady, ::toggleMic, chat::send)
+        }
+    }
+}
+
+@Composable
+private fun Ready(state: ChatState, level: Float?, voiceReady: Boolean, toggleMic: () -> Unit, send: (String) -> Unit, resume: (String) -> Unit) = Column(
+    Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp), Arrangement.spacedBy(18.dp, Alignment.CenterVertically), Alignment.CenterHorizontally,
+) {
+    val recording = level != null
+    VoiceRing(250.dp, level, if (recording) "Stop and send" else "Speak to DOIT", voiceReady && !state.waiting, toggleMic)
+    val title = if (recording) "Listening…" else if (state.transcribing) "Writing that down…" else if (voiceReady) "Ready to listen" else "What do you want to get done?"
+    Title(title, size = 26, align = TextAlign.Center)
+    Txt(
+        if (recording) "Tap again when you're finished." else (if (voiceReady) "Tap the ring to talk, or type below." else "Voice is off, so type it below.") + " Mention how much time you have.",
+        color = Palette.Muted, align = TextAlign.Center,
+    )
+    if (recording) return@Column
+    for (example in EXAMPLES) Box(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Palette.Card).border(1.dp, Palette.Line, RoundedCornerShape(16.dp))
+            .clickable(!state.waiting, role = Role.Button) { send(example) }.padding(14.dp),
+    ) { Txt(example, size = 14) }
+    state.previous?.let { Btn("Continue your last conversation", { resume(it.id) }, kind = Kind.Ghost, small = true) }
+}
+
+@Composable
+private fun Conversation(app: AppModel, user: User, state: ChatState, busy: Boolean, voiceReady: Boolean, open: (String) -> Unit) {
+    val list = rememberLazyListState()
+    val speaking by app.speaker.speaking.collectAsState()
+    LaunchedEffect(state.messages.size, state.sending) {
+        // Bring the newest exchange to the top, so a long proposal is read from its beginning.
+        val newest = if (state.sending != null) state.messages.size else state.messages.indexOfLast { it.role == "user" }
+        if (newest >= 0) list.animateScrollToItem(newest)
+    }
+    LazyColumn(state = list, contentPadding = PaddingValues(20.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        items(state.messages, Message::id) { m ->
+            if (m.role == "user") Said(m.content) else Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Txt(m.content, Modifier.weight(1f), size = 16)
+                    if (voiceReady) IconBtn(
+                        if (speaking) Icons.AutoMirrored.Rounded.VolumeOff else Icons.AutoMirrored.Rounded.VolumeUp,
+                        if (speaking) "Stop reading" else "Read aloud", tint = Palette.Lilac, fill = Color.Transparent,
+                    ) { if (speaking) app.speaker.stop() else app.speaker.speak(m.content, user.preferences.language) }
+                }
+                for (e in m.executions) ExecutionCard(e, app.chat, app.zone(user), busy, open)
+            }
+        }
+        state.sending?.let { sending ->
+            item("sending") {
+                Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                    Said(sending.text)
+                    if (state.error == null) Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                        CircularProgressIndicator(Modifier.size(20.dp), Palette.Pink, 2.dp)
+                        Txt("Working on it…", color = Palette.Muted)
+                    } else {
+                        Txt(state.error, color = Palette.Red)
+                        Btn("Try again", app.chat::retry, kind = Kind.Soft, small = true)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun Said(text: String) = Box(Modifier.fillMaxWidth(), Alignment.CenterEnd) {
+    Txt(
+        text, Modifier.widthIn(max = 310.dp).clip(RoundedCornerShape(22.dp, 22.dp, 6.dp, 22.dp)).background(Palette.Accent).padding(horizontal = 16.dp, vertical = 12.dp),
+        weight = FontWeight.Medium,
+    )
+}
+
+@Composable
+private fun Composer(state: ChatState, voiceReady: Boolean, toggleMic: () -> Unit, send: (String) -> Unit) = Row(
+    Modifier.padding(horizontal = 16.dp, vertical = 12.dp).fillMaxWidth().clip(RoundedCornerShape(30.dp)).background(Palette.Raised)
+        .border(1.dp, Palette.Line, RoundedCornerShape(30.dp)).padding(start = 18.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
+    Arrangement.spacedBy(8.dp), Alignment.Bottom,
+) {
+    var draft by rememberSaveable { mutableStateOf("") }
+    val typed = draft.isNotBlank()
+    BasicTextField(
+        draft, { draft = it.take(4000) },
+        Modifier.weight(1f).heightIn(min = 46.dp, max = 140.dp).padding(vertical = 12.dp).semantics { contentDescription = "Message" },
+        textStyle = TextStyle(fontFamily = Jakarta, fontSize = 16.sp, color = Palette.Text), cursorBrush = SolidColor(Palette.Pink),
+        decorationBox = { field ->
+            if (draft.isEmpty()) Txt(if (state.transcribing) "Writing that down…" else "Tell DOIT what you need to do", color = Palette.Muted)
+            field()
+        },
+    )
+    Box(
+        Modifier.size(46.dp).clip(CircleShape).background(Palette.Accent).clickable(!state.waiting && (typed || voiceReady), role = Role.Button) {
+            if (typed) {
+                send(draft)
+                draft = ""
+            } else toggleMic()
+        },
+        Alignment.Center,
+    ) {
+        if (state.waiting) CircularProgressIndicator(Modifier.size(20.dp), Palette.Text, 2.dp)
+        else if (typed) Icon(Icons.Rounded.ArrowUpward, "Send") else Icon(Icons.Rounded.Mic, "Speak")
+    }
+}

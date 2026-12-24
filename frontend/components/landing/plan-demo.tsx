@@ -15,7 +15,7 @@ const BLOCKS = [
 export function PlanDemo() {
   return (
     <figure className="panel relative p-5 sm:p-7">
-      <div className="orb absolute -top-8 -right-5 size-24 rounded-full sm:-right-8" aria-hidden />
+      <div className="orb absolute -top-10 -right-3 size-28 rounded-full sm:-right-8" aria-hidden />
       <figcaption className="text-sm text-muted-foreground">For example, you say</figcaption>
       <p className="mt-1 max-w-[80%] text-lg text-pretty">
         “I have three hours. Prepare me for an interview, update my CV and learn Python.”

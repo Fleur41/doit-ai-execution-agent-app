@@ -18,6 +18,19 @@ make up               # http://localhost:3000, API docs at http://localhost:8000
 
 Without a Sarvam key the app still runs, with a rule-based planner and no voice. The UI says so.
 
+## Android app
+
+A native Kotlin app (Jetpack Compose) in [`mobile/`](mobile), for Android 8 and later. It uses the same backend and
+accounts as the web app. Install Android Studio, connect a phone with USB debugging on or start an emulator, then:
+
+```sh
+make up
+make mobile           # installs and opens DOIT; the phone reaches the backend through the USB connection
+```
+
+To use a hosted backend, build with `./gradlew assembleDebug -PdoitServer=https://your-server`. Plain `http` works
+only in debug builds. There is no iPhone app; the web app fits phone screens.
+
 ## The demo
 
 1. **Assistant:** tap the orb and say *"I have three hours today. I need to prepare for an interview, update my CV
@@ -42,6 +55,7 @@ All calls go through [`services/sarvam/client.py`](backend/app/services/sarvam/c
 ```sh
 make test             # backend tests in an isolated, throwaway PostgreSQL + Redis
 make lint
+make mobile-test
 make migration m="add something"
 cd frontend && npm install && npm run dev      # expects the API on localhost:8000
 ```
@@ -52,6 +66,7 @@ cd frontend && npm install && npm run dev      # expects the API on localhost:80
 |---|---|
 | `backend/` | FastAPI, SQLAlchemy, Celery, agent and Sarvam services |
 | `frontend/` | Next.js App Router, TypeScript, Tailwind, shadcn/ui |
+| `mobile/` | Android app: Kotlin, Jetpack Compose |
 | `docs/` | [Architecture](docs/architecture/README.md), [API](docs/api/README.md), [deployment](docs/deployment.md) |
 
 ## Contributors

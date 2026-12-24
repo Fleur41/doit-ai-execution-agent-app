@@ -1,0 +1,126 @@
+package com.fleur41.doit
+
+import android.content.Context
+import com.fleur41.doit.data.ApiException
+import com.fleur41.doit.data.Conversation
+import com.fleur41.doit.data.Execution
+import com.fleur41.doit.data.Message
+import com.fleur41.doit.data.Page
+import com.fleur41.doit.data.TaskDraft
+import com.fleur41.doit.data.body
+import com.fleur41.doit.data.json
+import com.fleur41.doit.voice.Recorder
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.serialization.json.encodeToJsonElement
+import java.io.File
+import java.util.UUID
+
+/** `spokenIn` is set when the message was spoken: the reply is then read out in the same language. */
+data class Outgoing(val text: String, val spokenIn: String?, val id: String = UUID.randomUUID().toString())
+
+data class ChatState(
+    val conversation: String? = null,
+    val messages: List<Message> = emptyList(),
+    val sending: Outgoing? = null,
+    val error: String? = null,
+    val transcribing: Boolean = false,
+    val previous: Conversation? = null,
+) {
+    val waiting get() = transcribing || (sending != null && error == null)
+    val blank get() = messages.isEmpty() && sending == null
+}
+
+/** The conversation with the agent. It lives in the app model, so leaving the screen does not lose a reply. */
+class Chat(context: Context, private val app: AppModel, private val scope: CoroutineScope) {
+    private val _state = MutableStateFlow(ChatState())
+    val state: StateFlow<ChatState> = _state.asStateFlow()
+    val recorder = Recorder(context, scope, ::transcribe) { app.notify("That was too short to hear. Please try again.") }
+    private var work: Job? = null
+
+    private val user get() = (app.session.value as? SessionState.SignedIn)?.user
+
+    /** Opens a conversation, or a blank one when `id` is null. */
+    fun open(id: String?) {
+        work?.cancel()
+        recorder.stop(discard = true)
+        app.speaker.stop()
+        _state.value = ChatState(conversation = id)
+        if (user == null) return
+        work = scope.launch {
+            try {
+                if (id == null) {
+                    val latest = app.api.get<Page<Conversation>>("/agent/conversations").items.firstOrNull()
+                    _state.update { it.copy(previous = latest) }
+                } else {
+                    val messages = app.api.get<List<Message>>("/agent/conversations/$id/messages")
+                    _state.update { it.copy(messages = messages) }
+                }
+            } catch (e: ApiException) {
+                app.notify(e.message.orEmpty())
+            }
+        }
+    }
+
+    fun send(text: String, spokenIn: String? = null) {
+        if (text.isNotBlank() && !_state.value.waiting) deliver(Outgoing(text.trim(), spokenIn))
+    }
+
+    /** Sends the same message again. Its id lets the server recognise it, so nothing runs twice. */
+    fun retry() {
+        _state.value.sending?.let(::deliver)
+    }
+
+    private fun deliver(message: Outgoing) {
+        _state.update { it.copy(sending = message, error = null) }
+        work = scope.launch {
+            try {
+                val fields = body("content" to message.text, "conversation_id" to _state.value.conversation, "client_id" to message.id)
+                val reply = app.api.post<Message>("/agent/messages", fields)
+                val mine = Message(message.id, reply.conversationId, "user", message.text, null, emptyList())
+                _state.update { it.copy(conversation = reply.conversationId, messages = it.messages + mine + reply, sending = null) }
+                app.reload()
+                if (message.spokenIn != null && reply.engine != "error" && user?.preferences?.voiceReplies == true) {
+                    app.speaker.speak(reply.content, message.spokenIn)
+                }
+            } catch (e: ApiException) {
+                _state.update { it.copy(error = e.message) }
+            }
+        }
+    }
+
+    private fun transcribe(audio: File) {
+        _state.update { it.copy(transcribing = true) }
+        work = scope.launch {
+            try {
+                val heard = app.api.transcribe(audio)
+                _state.update { it.copy(transcribing = false) }
+                send(heard.text, heard.language ?: user?.preferences?.language)
+            } catch (e: ApiException) {
+                app.notify(e.message.orEmpty())
+            } finally {
+                audio.delete()
+                _state.update { it.copy(transcribing = false) }
+            }
+        }
+    }
+
+    fun decide(execution: Execution, approve: Boolean) =
+        app.change({ post<Execution>("/agent/executions/${execution.id}/${if (approve) "approve" else "reject"}") }, ::replace)
+
+    fun edit(execution: Execution, tasks: List<TaskDraft>, minutes: Int, then: () -> Unit) = app.change({
+        patch<Execution>("/agent/executions/${execution.id}", body("tasks" to json.encodeToJsonElement(tasks), "available_minutes" to minutes))
+    }) {
+        replace(it)
+        then()
+    }
+
+    private fun replace(updated: Execution) = _state.update { s ->
+        s.copy(messages = s.messages.map { m -> m.copy(executions = m.executions.map { if (it.id == updated.id) updated else it }) })
+    }
+}

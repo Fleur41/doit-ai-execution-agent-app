@@ -1,6 +1,21 @@
 "use client";
 
-import { ArrowRight, Loader2, Play, Plus, Volume2, VolumeX } from "lucide-react";
+import { cn } from "cn";
+import {
+  ArrowRight,
+  Bell,
+  CalendarClock,
+  CalendarDays,
+  ListTodo,
+  Loader2,
+  type LucideIcon,
+  Plus,
+  Sparkles,
+  Target,
+  Timer,
+  Volume2,
+  VolumeX,
+} from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
@@ -10,6 +25,7 @@ import { LivePlan, ProposalCard, RecoveryBanner } from "@/components/app/plan-ca
 import { Ring } from "@/components/app/ring";
 import { TaskDialog } from "@/components/app/task-dialog";
 import { Button, buttonVariants } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useNow } from "@/hooks/use-now";
@@ -17,9 +33,18 @@ import { fetchBriefing, useSpeaker } from "@/hooks/use-speaker";
 import { useUser } from "@/hooks/use-user";
 import { errorMessage } from "@/lib/api";
 import { focusRemaining } from "@/lib/focus";
-import { clock, dueLabel, duration } from "@/lib/format";
+import { calendarDay, clock, dayKey, dueLabel, duration, shiftDay, time } from "@/lib/format";
 import { handOff } from "@/lib/handoff";
-import { useActiveFocus, usePlanDay, useStartFocus, useSummary, useTasks } from "@/services/queries";
+import {
+  useActiveFocus,
+  usePlanDay,
+  useReminders,
+  useSaveTask,
+  useStartFocus,
+  useSummary,
+  useTasks,
+} from "@/services/queries";
+import type { Task } from "@/types/api";
 
 export default function DashboardPage() {
   const user = useUser();
@@ -30,34 +55,61 @@ export default function DashboardPage() {
   const { data: summary } = useSummary(7);
   const { data: open } = useTasks("open");
   const { data: focus } = useActiveFocus();
+  const { data: reminders } = useReminders();
   const start = useStartFocus();
   const [ask, setAsk] = useState("");
   const [adding, setAdding] = useState(false);
 
-  const hour = Number(new Intl.DateTimeFormat("en-GB", { hour: "2-digit", hourCycle: "h23", timeZone: timezone }).format(now));
-  const greeting = hour < 5 ? "Still up" : hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : "Good evening";
   const today = summary?.today;
+  const day = dayKey(new Date(now), timezone);
   const next = plan?.active?.blocks.find((b) => b.kind === "task" && b.status === "scheduled" && Date.parse(b.ends_at) > now);
-  const deadlines = open?.items.filter((t) => t.deadline).slice(0, 4) ?? [];
+  const goals = open?.items.filter((t) => t.steps.length > 0).slice(0, 4) ?? [];
 
   return (
-    <div className="grid gap-6 pt-4">
-      <div className="flex flex-wrap items-end justify-between gap-4">
-        <h1 className="text-3xl font-semibold tracking-tight">
-          {greeting}, {user.full_name.split(" ")[0]}
+    <div className="grid grid-cols-[minmax(0,1fr)] gap-6 pt-2">
+      <div>
+        <p className="text-sm font-medium text-muted-foreground">
+          {calendarDay(day, { weekday: "long", day: "numeric", month: "long" })}
+        </p>
+        <h1 className="mt-2 text-3xl font-semibold tracking-tight sm:text-4xl">
+          Hello, {user.full_name.split(" ")[0]}
+          <span className="text-accent-gradient block w-fit pb-1">How can I help you today?</span>
         </h1>
-        <Briefing />
+        <div className="mt-4 flex flex-wrap items-center gap-2">
+          <Link href="/assistant" className={buttonVariants({ className: "rounded-full px-5" })}>
+            <Sparkles /> Ask DOIT
+          </Link>
+          <Briefing />
+          <Button
+            variant="outline"
+            className="rounded-full"
+            disabled={start.isPending}
+            onClick={() =>
+              focus ? router.push("/focus") : start.mutate({ task_id: next?.task_id }, { onSuccess: () => router.push("/focus") })
+            }
+          >
+            <Timer />
+            {focus ? (
+              <span className="font-mono tabular-nums">{clock(focusRemaining(focus, now))}</span>
+            ) : (
+              `Focus for ${user.preferences.focus_minutes} min`
+            )}
+          </Button>
+          <Button variant="outline" className="rounded-full" onClick={() => setAdding(true)}>
+            <Plus /> Add task
+          </Button>
+        </div>
       </div>
 
       <form
-        className="panel flex items-center gap-3 p-3"
+        className="panel flex items-center gap-3 rounded-full p-2 pl-3"
         onSubmit={(e) => {
           e.preventDefault();
           handOff(ask);
           router.push("/assistant");
         }}
       >
-        <span className="orb size-10 shrink-0 rounded-full" aria-hidden />
+        <Sparkles className="ml-2 size-5 shrink-0 text-primary" aria-hidden />
         <Input
           aria-label="What do you want to get done?"
           placeholder="What do you want to get done, and how long do you have?"
@@ -66,99 +118,202 @@ export default function DashboardPage() {
           value={ask}
           onChange={(e) => setAsk(e.target.value)}
         />
-        <Button type="submit" size="icon" aria-label="Ask the assistant">
+        <Button type="submit" size="icon" className="rounded-full" aria-label="Ask the assistant">
           <ArrowRight />
         </Button>
       </form>
 
       {plan && !plan.proposal && <RecoveryBanner missed={plan.missed} />}
 
-      <div className="grid items-start gap-6 lg:grid-cols-[1fr_20rem]">
-        <section className="grid min-w-0 gap-4">
-          <div className="flex items-center justify-between">
-            <h2 className="text-lg font-semibold">Today&apos;s plan</h2>
-            <Button variant="ghost" size="sm" onClick={() => setAdding(true)}>
-              <Plus /> Add task
-            </Button>
-          </div>
-          {isPending && <Skeleton className="h-64 rounded-2xl" />}
-          {plan?.proposal && <ProposalCard key={plan.proposal.id} plan={plan.proposal} />}
-          {plan?.active && <LivePlan plan={plan.active} />}
-          {plan && !plan.active && !plan.proposal && (
-            <div className="panel p-8 text-center">
-              <p className="font-medium">Your day is open</p>
-              <p className="mt-1 text-muted-foreground">
-                {open?.total
-                  ? `You have ${open.total} open ${open.total === 1 ? "task" : "tasks"} to fit in.`
-                  : "Tell DOIT what's on your mind and it will build a plan."}
-              </p>
-              <Link href={open?.total ? "/planner" : "/assistant"} className={buttonVariants({ className: "mt-4" })}>
-                {open?.total ? "Plan my tasks" : "Talk to DOIT"}
-              </Link>
-            </div>
+      <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-6 xl:grid-cols-[minmax(0,1fr)_22rem]">
+        <div className="grid min-w-0 gap-6">
+          <Card icon={CalendarClock} title="Today's plan" href="/planner" link="Open planner">
+            {isPending && <Skeleton className="h-64 rounded-2xl" />}
+            {plan?.proposal && <ProposalCard key={plan.proposal.id} plan={plan.proposal} />}
+            {plan?.active && <LivePlan plan={plan.active} />}
+            {plan && !plan.active && !plan.proposal && (
+              <div className="rounded-2xl bg-secondary p-8 text-center">
+                <p className="font-medium">Your day is open</p>
+                <p className="mt-1 text-muted-foreground">
+                  {open?.total
+                    ? `You have ${open.total} open ${open.total === 1 ? "task" : "tasks"} to fit in.`
+                    : "Tell DOIT what's on your mind and it will build a plan."}
+                </p>
+                <Link href={open?.total ? "/planner" : "/assistant"} className={buttonVariants({ className: "mt-4" })}>
+                  {open?.total ? "Plan my tasks" : "Talk to DOIT"}
+                </Link>
+              </div>
+            )}
+          </Card>
+          <Card icon={ListTodo} title="My tasks" href="/tasks" link="See all">
+            <TaskGroups tasks={open?.items ?? []} now={now} timezone={timezone} />
+          </Card>
+          {goals.length > 0 && (
+            <Card icon={Target} title="My goals">
+              <ul className="grid gap-4">
+                {goals.map((t) => {
+                  const done = t.steps.filter((s) => s.is_done).length;
+                  return (
+                    <li key={t.id} className="flex items-center gap-4">
+                      <span className="min-w-0 flex-1">
+                        <span className="block truncate font-medium">{t.title}</span>
+                        <span className="text-sm text-muted-foreground">
+                          {done} of {t.steps.length} steps
+                        </span>
+                      </span>
+                      <span className="h-2 w-24 overflow-hidden rounded-full bg-muted sm:w-36" aria-hidden>
+                        <span className="fill-accent-gradient block h-full rounded-full" style={{ width: `${(done / t.steps.length) * 100}%` }} />
+                      </span>
+                      <span className="w-10 text-right text-sm font-medium tabular-nums">{Math.round((done / t.steps.length) * 100)}%</span>
+                    </li>
+                  );
+                })}
+              </ul>
+            </Card>
           )}
-        </section>
+        </div>
 
-        <aside className="grid gap-6">
-          <section className="panel flex items-center gap-5 p-5">
-            <Ring value={today?.completion_rate ?? 0} className="size-24 shrink-0">
-              <span className="text-xl font-semibold">{today ? `${today.tasks_completed}/${today.tasks_planned}` : "–"}</span>
+        <aside className="grid min-w-0 gap-6">
+          <section className="flex items-center gap-5 rounded-3xl bg-[linear-gradient(135deg,oklch(0.29_0.13_298),oklch(0.18_0.05_298))] p-5 text-white">
+            <Ring value={today?.completion_rate ?? 0} className="size-28 shrink-0 [&_circle:first-of-type]:stroke-white/12">
+              <span className="text-2xl font-semibold">{today ? `${today.tasks_completed}/${today.tasks_planned}` : "–"}</span>
             </Ring>
             <div>
-              <h2 className="font-semibold">Done today</h2>
-              <p className="text-sm text-muted-foreground">
-                {today ? Math.max(0, today.tasks_planned - today.tasks_completed) : "–"} left in the plan
-                <br />
+              <h2 className="text-lg font-semibold">Done today</h2>
+              <p className="mt-1 text-sm text-white/80">
                 {duration(today?.focus_minutes ?? 0)} focused
                 <br />
                 {summary?.streak_days ?? 0}-day streak
+                <br />
+                {summary?.tasks_completed ?? 0} done this week
               </p>
             </div>
           </section>
 
-          <section className="panel p-5">
-            <h2 className="font-semibold">Focus</h2>
-            {focus ? (
-              <Link href="/focus" className="mt-2 block">
-                <span className="font-mono text-4xl tabular-nums">{clock(focusRemaining(focus, now))}</span>
-                <span className="block text-sm text-muted-foreground">{focus.task_title ?? "Focus session"}</span>
-              </Link>
-            ) : (
-              <>
-                <p className="mt-1 text-sm text-muted-foreground">{next ? `Next up: ${next.title}` : "No task scheduled right now."}</p>
-                <Button
-                  className="mt-4 w-full"
-                  disabled={start.isPending}
-                  onClick={() => start.mutate({ task_id: next?.task_id }, { onSuccess: () => router.push("/focus") })}
+          <Card icon={CalendarDays} title="Calendar">
+            <nav aria-label="This week" className="grid grid-cols-7 gap-1">
+              {Array.from({ length: 7 }, (_, i) => shiftDay(day, i - 3)).map((d) => (
+                <Link
+                  key={d}
+                  href={`/planner?day=${d}`}
+                  aria-label={calendarDay(d, { weekday: "long", day: "numeric", month: "long" })}
+                  aria-current={d === day ? "date" : undefined}
+                  className={cn("grid justify-items-center rounded-xl py-2 hover:bg-muted", d === day && "fill-accent-gradient text-white")}
                 >
-                  <Play /> Start {user.preferences.focus_minutes} minutes
-                </Button>
-              </>
-            )}
-          </section>
+                  <span className={cn("text-xs", d !== day && "text-muted-foreground")}>{calendarDay(d, { weekday: "short" })}</span>
+                  <span className="font-semibold">{calendarDay(d, { day: "numeric" })}</span>
+                </Link>
+              ))}
+            </nav>
+            <div className="rounded-2xl bg-secondary p-4">
+              {next ? (
+                <>
+                  <p className="font-medium">{next.title}</p>
+                  <p className="text-sm text-muted-foreground">
+                    Today, {time(next.starts_at, timezone)} to {time(next.ends_at, timezone)}
+                  </p>
+                </>
+              ) : (
+                <p className="text-sm text-muted-foreground">Nothing else scheduled today.</p>
+              )}
+            </div>
+          </Card>
 
-          <section className="panel p-5">
-            <h2 className="font-semibold">Deadlines</h2>
-            {deadlines.length ? (
-              <ul className="mt-2 grid gap-2">
-                {deadlines.map((t) => (
-                  <li key={t.id} className="text-sm">
-                    <span className="block font-medium">{t.title}</span>
-                    <span className={Date.parse(t.deadline!) < now ? "text-destructive" : "text-muted-foreground"}>
-                      {dueLabel(t.deadline!, timezone, now)}
-                    </span>
+          <Card icon={Bell} title="Reminders">
+            {reminders?.items.length ? (
+              <ul className="grid gap-3">
+                {reminders.items.slice(0, 3).map((r) => (
+                  <li key={r.id} className="text-sm">
+                    <span className="block font-medium">{r.title}</span>
+                    <span className="text-muted-foreground">{r.body}</span>
                   </li>
                 ))}
               </ul>
             ) : (
-              <p className="mt-1 text-sm text-muted-foreground">None coming up.</p>
+              <p className="text-sm text-muted-foreground">Nothing yet. Reminders about your plan appear here.</p>
             )}
-          </section>
+          </Card>
         </aside>
       </div>
       <TaskDialog open={adding} onClose={() => setAdding(false)} />
     </div>
   );
+}
+
+interface CardProps {
+  icon: LucideIcon;
+  title: string;
+  href?: string;
+  link?: string;
+  children: React.ReactNode;
+}
+function Card({ icon: Icon, title, href, link, children }: CardProps) {
+  return (
+    <section className="panel grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4 p-5">
+      <div className="flex items-center gap-2">
+        <Icon className="size-5 text-primary" />
+        <h2 className="text-lg font-semibold">{title}</h2>
+        {href && (
+          <Link href={href} className="ml-auto text-sm font-medium text-primary hover:underline">
+            {link}
+          </Link>
+        )}
+      </div>
+      {children}
+    </section>
+  );
+}
+
+const PRIORITY = {
+  urgent: "bg-destructive/12 text-destructive",
+  high: "bg-destructive/12 text-destructive",
+  medium: "bg-warning/15 text-warning",
+  low: "bg-success/12 text-success",
+};
+
+/** Open tasks in three groups: started, due within two days, and everything else. */
+function TaskGroups({ tasks, now, timezone }: { tasks: Task[]; now: number; timezone: string }) {
+  const save = useSaveTask();
+  const soon = (t: Task) => !!t.deadline && Date.parse(t.deadline) < now + 2 * 86_400_000;
+  const started = tasks.filter((t) => t.status === "in_progress");
+  const waiting = tasks.filter((t) => t.status !== "in_progress");
+  const groups = [
+    { name: "In progress", tone: "bg-[oklch(0.9_0.06_185)] text-[oklch(0.35_0.08_190)]", items: started },
+    { name: "Due soon", tone: "bg-[oklch(0.92_0.07_75)] text-[oklch(0.4_0.09_60)]", items: waiting.filter(soon) },
+    { name: "To do", tone: "bg-muted text-foreground", items: waiting.filter((t) => !soon(t)) },
+  ].filter((g) => g.items.length);
+  if (!groups.length) return <p className="text-sm text-muted-foreground">Nothing to do. Add a task, or tell DOIT what&apos;s on your mind.</p>;
+  return groups.map((g) => (
+    <div key={g.name}>
+      <h3 className="flex items-center gap-2 text-sm text-muted-foreground">
+        <span className={cn("rounded-md px-2 py-0.5 font-medium", g.tone)}>{g.name}</span>
+        {g.items.length} {g.items.length === 1 ? "task" : "tasks"}
+      </h3>
+      <ul className="mt-1 divide-y">
+        {g.items.slice(0, 5).map((t) => (
+          <li key={t.id} className="flex items-center gap-3 py-3">
+            <Checkbox
+              className="size-5 rounded-full"
+              checked={false}
+              disabled={save.isPending}
+              onCheckedChange={() => save.mutate({ id: t.id, data: { status: "completed" } })}
+              aria-label={`Complete ${t.title}`}
+            />
+            <span className="min-w-0 flex-1">
+              <span className="block truncate font-medium">{t.title}</span>
+              {t.deadline && (
+                <span className={cn("text-sm", Date.parse(t.deadline) < now ? "text-destructive" : "text-muted-foreground")}>
+                  {dueLabel(t.deadline, timezone, now)}
+                </span>
+              )}
+            </span>
+            <span className={cn("rounded-md px-2 py-0.5 text-xs font-medium capitalize", PRIORITY[t.priority])}>{t.priority}</span>
+            <span className="w-14 text-right text-sm text-muted-foreground">{duration(t.estimated_minutes)}</span>
+          </li>
+        ))}
+      </ul>
+    </div>
+  ));
 }
 
 /** A progress update that is always shown as text, and spoken when voice is available. */
@@ -181,16 +336,16 @@ function Briefing() {
   };
   const waiting = loading || state === "loading";
   return (
-    <div className="flex flex-wrap items-center justify-end gap-3">
-      {text && (
-        <p role="status" className="max-w-md text-sm text-muted-foreground">
-          {text}
-        </p>
-      )}
-      <Button variant="outline" onClick={state === "playing" ? stop : play} disabled={waiting}>
+    <>
+      <Button variant="outline" className="rounded-full" onClick={state === "playing" ? stop : play} disabled={waiting}>
         {waiting ? <Loader2 className="animate-spin" /> : state === "playing" ? <VolumeX /> : <Volume2 />}
         {state === "playing" ? "Stop" : "How am I doing?"}
       </Button>
-    </div>
+      {text && (
+        <p role="status" className="order-last w-full max-w-2xl pt-1 text-sm text-muted-foreground">
+          {text}
+        </p>
+      )}
+    </>
   );
 }

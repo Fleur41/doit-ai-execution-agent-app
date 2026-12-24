@@ -46,11 +46,20 @@ export function Shell({ children }: { children: React.ReactNode }) {
   const { data: focus } = useActiveFocus();
   return (
     <div className="flex min-h-dvh flex-1">
-      <aside className="sticky top-0 hidden h-dvh w-60 shrink-0 flex-col border-r p-4 lg:flex">
+      <aside className="sticky top-0 hidden h-dvh w-64 shrink-0 flex-col overflow-y-auto border-r bg-card p-4 lg:flex">
         <Link href="/dashboard" className="px-2 py-2">
           <Logo />
         </Link>
-        <nav aria-label="Main" className="mt-6 grid gap-1">
+        <Link href="/settings" className="mt-3 flex items-center gap-3 rounded-2xl border p-2.5 hover:bg-muted">
+          <span className="fill-accent-gradient grid size-9 shrink-0 place-items-center rounded-full font-semibold text-white" aria-hidden>
+            {user.full_name.trim()[0].toUpperCase()}
+          </span>
+          <span className="min-w-0">
+            <span className="block truncate text-sm font-medium">{user.full_name}</span>
+            <span className="block truncate text-xs text-muted-foreground">{user.email}</span>
+          </span>
+        </Link>
+        <nav aria-label="Main" className="mt-5 grid gap-1">
           {NAV.map((item) => (
             <SideLink key={item.href} {...item} active={path === item.href} />
           ))}
@@ -63,7 +72,15 @@ export function Shell({ children }: { children: React.ReactNode }) {
           >
             <LogOut className="size-5" /> Sign out
           </button>
-          <p className="truncate px-3 pt-3 text-sm text-muted-foreground">{user.email}</p>
+          {path !== "/assistant" && (
+            <div className="fill-accent-gradient mt-3 rounded-2xl p-4 text-white [@media(max-height:760px)]:hidden">
+              <p className="font-semibold">Talk to DOIT</p>
+              <p className="mt-1 text-sm text-white/85">Say what you need to finish and get a plan.</p>
+              <Link href="/assistant" className="mt-3 inline-flex items-center gap-2 rounded-full bg-white px-4 py-2 text-sm font-medium text-[oklch(0.4_0.2_292)]">
+                <AudioLines className="size-4" /> Start talking
+              </Link>
+            </div>
+          )}
         </div>
       </aside>
 
@@ -91,22 +108,34 @@ export function Shell({ children }: { children: React.ReactNode }) {
 
       <nav
         aria-label="Main"
-        className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-6 border-t bg-card pb-[env(safe-area-inset-bottom)] lg:hidden"
+        className="fixed inset-x-4 bottom-[max(1rem,env(safe-area-inset-bottom))] z-30 mx-auto flex h-17 max-w-md items-center justify-between rounded-full border bg-card px-3 shadow-xl lg:hidden"
       >
-        {NAV.map(({ href, label, icon: Icon }) => (
-          <Link
-            key={href}
-            href={href}
-            aria-current={path === href ? "page" : undefined}
-            className={cn(
-              "flex flex-col items-center gap-1 pt-2.5 pb-2 text-xs text-muted-foreground",
-              path === href && "font-medium text-primary",
-            )}
-          >
-            <Icon className="size-5" />
-            {label}
-          </Link>
-        ))}
+        {[NAV[0], NAV[1], NAV[2], NAV[3], NAV[5]].map(({ href, label, icon: Icon }) =>
+          href === "/assistant" ? (
+            <Link
+              key={href}
+              href={href}
+              aria-label={label}
+              aria-current={path === href ? "page" : undefined}
+              className="fill-accent-gradient -mt-8 grid size-17 place-items-center rounded-full text-white shadow-[0_0_28px_oklch(0.6_0.25_305/60%)]"
+            >
+              <Icon className="size-7" />
+            </Link>
+          ) : (
+            <Link
+              key={href}
+              href={href}
+              aria-current={path === href ? "page" : undefined}
+              className={cn(
+                "flex w-14 flex-col items-center gap-0.5 rounded-2xl py-1.5 text-[0.6875rem] text-muted-foreground",
+                path === href && "bg-accent font-medium text-accent-foreground",
+              )}
+            >
+              <Icon className="size-5" />
+              {label}
+            </Link>
+          ),
+        )}
       </nav>
     </div>
   );
@@ -118,7 +147,7 @@ function SideLink({ href, label, icon: Icon, active }: (typeof NAV)[number] & { 
       href={href}
       aria-current={active ? "page" : undefined}
       className={cn(
-        "flex items-center gap-3 rounded-lg px-3 py-2.5 text-muted-foreground hover:bg-muted hover:text-foreground",
+        "flex items-center gap-3 rounded-xl px-3 py-2.5 text-muted-foreground hover:bg-muted hover:text-foreground",
         active && "bg-accent font-medium text-accent-foreground hover:bg-accent",
       )}
     >

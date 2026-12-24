@@ -1,0 +1,53 @@
+package com.fleur41.doit.data
+
+import java.time.Duration
+import java.time.Instant
+import java.time.LocalDate
+import java.time.LocalTime
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.time.format.FormatStyle
+import java.util.Locale
+import kotlin.math.ceil
+import kotlin.math.max
+import kotlin.math.roundToInt
+
+fun duration(minutes: Int): String {
+    val (h, m) = minutes / 60 to minutes % 60
+    return if (h == 0) "$m min" else if (m == 0) "${h}h" else "${h}h ${m}m"
+}
+
+fun duration(minutes: Double) = duration(minutes.roundToInt())
+
+fun Block.minutes() = Duration.between(startsAt, endsAt).toMinutes().toInt()
+
+fun clockTime(at: Instant, zone: ZoneId, locale: Locale = Locale.getDefault()): String =
+    DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT).withLocale(locale).format(at.atZone(zone))
+
+fun LocalDate.show(pattern: String, locale: Locale = Locale.getDefault()): String =
+    format(DateTimeFormatter.ofPattern(pattern, locale))
+
+/** "Today 5:00 PM", "Tomorrow 9:00 AM" or "12 Jan, 9:00 AM". */
+fun dueLabel(at: Instant, zone: ZoneId, now: Instant = Instant.now(), locale: Locale = Locale.getDefault()): String {
+    val day = at.atZone(zone).toLocalDate()
+    val today = now.atZone(zone).toLocalDate()
+    val time = clockTime(at, zone, locale)
+    return when (day) {
+        today -> "Today $time"
+        today.plusDays(1) -> "Tomorrow $time"
+        else -> "${day.show("d MMM", locale)}, $time"
+    }
+}
+
+fun timer(seconds: Double): String {
+    val s = max(0, ceil(seconds).toInt())
+    return "%02d:%02d".format(Locale.ROOT, s / 60, s % 60)
+}
+
+/** Seconds left, always derived from server timestamps so a sleeping phone cannot drift. */
+fun FocusSession.remaining(now: Instant): Double {
+    val elapsed = Duration.between(startedAt, pausedAt ?: now).toMillis() / 1000.0 - pausedSeconds
+    return max(0.0, plannedMinutes * 60 - max(0.0, elapsed))
+}
+
+fun LocalDate.at(time: String, zone: ZoneId): Instant = atTime(LocalTime.parse(time)).atZone(zone).toInstant()

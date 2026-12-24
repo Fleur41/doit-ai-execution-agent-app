@@ -1,0 +1,208 @@
+package com.fleur41.doit
+
+import android.app.Application
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import com.fleur41.doit.data.Api
+import com.fleur41.doit.data.ApiException
+import com.fleur41.doit.data.Briefing
+import com.fleur41.doit.data.FocusSession
+import com.fleur41.doit.data.Page
+import com.fleur41.doit.data.PlanDay
+import com.fleur41.doit.data.Reminders
+import com.fleur41.doit.data.Summary
+import com.fleur41.doit.data.SystemStatus
+import com.fleur41.doit.data.Task
+import com.fleur41.doit.data.User
+import com.fleur41.doit.data.body
+import com.fleur41.doit.voice.Speaker
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.serialization.json.JsonObject
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+
+sealed interface SessionState {
+    data object Loading : SessionState
+    data object SignedOut : SessionState
+    data class Offline(val reason: String) : SessionState
+    data class SignedIn(val user: User) : SessionState
+}
+
+/** Everything the screens show. Tasks, plans, focus and statistics affect each other, so they load together. */
+data class Work(
+    val today: PlanDay? = null,
+    val day: PlanDay? = null,
+    val open: List<Task>? = null,
+    val done: List<Task>? = null,
+    val week: Summary? = null,
+    val summary: Summary? = null,
+    val focus: FocusSession? = null,
+    val reminders: Reminders? = null,
+    val error: String? = null,
+)
+
+class AppModel(app: Application) : AndroidViewModel(app) {
+    val api = Api(app)
+
+    private val _session = MutableStateFlow<SessionState>(SessionState.Loading)
+    val session: StateFlow<SessionState> = _session.asStateFlow()
+    private val _work = MutableStateFlow(Work())
+    val work: StateFlow<Work> = _work.asStateFlow()
+    private val _voiceReady = MutableStateFlow(false)
+    val voiceReady: StateFlow<Boolean> = _voiceReady.asStateFlow()
+    private val _notice = MutableStateFlow<String?>(null)
+    val notice: StateFlow<String?> = _notice.asStateFlow()
+
+    /** True while a change is being saved. Buttons that change data are disabled meanwhile. */
+    private val _busy = MutableStateFlow(false)
+    val busy: StateFlow<Boolean> = _busy.asStateFlow()
+
+    /** The day open in the planner. Null follows today, also past midnight. */
+    val plannerDay = MutableStateFlow<LocalDate?>(null)
+    val progressDays = MutableStateFlow(7)
+    val breakUntil = MutableStateFlow<Instant?>(null)
+    val briefing = MutableStateFlow<Briefing?>(null)
+
+    val speaker = Speaker(app, viewModelScope, api, ::notify)
+    val chat = Chat(app, this, viewModelScope)
+
+    init {
+        restore()
+    }
+
+    fun notify(text: String) {
+        _notice.value = text
+        viewModelScope.launch {
+            delay(4000)
+            _notice.compareAndSet(text, null)
+        }
+    }
+
+    fun restore() {
+        viewModelScope.launch {
+            _busy.value = true
+            _session.value = try {
+                api.restore()?.let(SessionState::SignedIn) ?: SessionState.SignedOut
+            } catch (e: ApiException) {
+                SessionState.Offline(e.message.orEmpty())
+            }
+            _busy.value = false
+        }
+    }
+
+    fun useAnotherServer() {
+        _session.value = SessionState.SignedOut
+    }
+
+    /** Returns an error message, or null when signed in. */
+    suspend fun signIn(path: String, fields: JsonObject): String? = try {
+        _session.value = SessionState.SignedIn(api.signIn(path, fields))
+        null
+    } catch (e: ApiException) {
+        e.message
+    }
+
+    fun signOut() {
+        viewModelScope.launch {
+            api.signOut()
+            forget()
+        }
+    }
+
+    private fun forget() {
+        speaker.stop()
+        chat.open(null)
+        _work.value = Work()
+        plannerDay.value = null
+        breakUntil.value = null
+        briefing.value = null
+        _session.value = SessionState.SignedOut
+    }
+
+    suspend fun refresh() {
+        try {
+            coroutineScope {
+                val day = plannerDay.value
+                val days = progressDays.value
+                val today = async { api.get<PlanDay>("/planner/day") }
+                val other = day?.let { async { api.get<PlanDay>("/planner/day?day=$it") } }
+                val open = async { api.get<Page<Task>>("/tasks?status=open&limit=100") }
+                val done = async { api.get<Page<Task>>("/tasks?status=completed&limit=100") }
+                val week = async { api.get<Summary>("/analytics/summary?days=7") }
+                val summary = if (days == 7) week else async { api.get<Summary>("/analytics/summary?days=$days") }
+                val focus = async { api.get<FocusSession?>("/focus/active") }
+                val reminders = async { api.get<Reminders>("/reminders") }
+                if (!_voiceReady.value) _voiceReady.value = api.get<SystemStatus>("/system/status").aiEnabled
+                _work.value = Work(
+                    today.await(), (other ?: today).await(), open.await().items, done.await().items,
+                    week.await(), summary.await(), focus.await(), reminders.await(),
+                )
+            }
+        } catch (e: ApiException) {
+            if (e.status == 401) forget() else _work.update { it.copy(error = e.message) }
+        }
+    }
+
+    fun reload() {
+        viewModelScope.launch { refresh() }
+    }
+
+    /** Runs one change, then refreshes everything it may have affected. */
+    fun <T> change(request: suspend Api.() -> T, then: (T) -> Unit = {}) {
+        if (!_busy.compareAndSet(expect = false, update = true)) return
+        viewModelScope.launch {
+            try {
+                then(api.request())
+            } catch (e: ApiException) {
+                notify(e.message.orEmpty())
+            }
+            refresh()
+            _busy.value = false
+        }
+    }
+
+    fun savePreferences(fields: JsonObject, then: () -> Unit = {}) = change({ patch<User>("/users/me/preferences", fields) }) {
+        _session.value = SessionState.SignedIn(it)
+        then()
+    }
+
+    fun openDay(day: LocalDate?) {
+        plannerDay.value = day
+        _work.update { it.copy(day = it.today?.takeIf { t -> day == null || t.day == day }) }
+        reload()
+    }
+
+    fun openPeriod(days: Int) {
+        progressDays.value = days
+        reload()
+    }
+
+    fun startFocus(taskId: String?, minutes: Int? = null, then: () -> Unit = {}) {
+        val fields = if (minutes == null) body("task_id" to taskId) else body("task_id" to taskId, "minutes" to minutes)
+        change({ post<FocusSession>("/focus/sessions", fields) }) { session ->
+            breakUntil.value = null
+            _work.update { it.copy(focus = session) }
+            then()
+        }
+    }
+
+    fun tellMeHowIAmDoing() = change({ get<Briefing>("/voice/briefing") }) {
+        briefing.value = it
+        if (voiceReady.value) speaker.speak(it.text, it.language)
+    }
+
+    fun zone(user: User): ZoneId = ZoneId.of(user.preferences.timezone)
+
+    override fun onCleared() {
+        speaker.stop()
+        chat.recorder.stop(discard = true)
+    }
+}
