@@ -3,7 +3,7 @@ import type { NextRequest } from "next/server";
 // Same-origin gateway to FastAPI. Read at request time, so one image works in every environment.
 const BACKEND = process.env.BACKEND_INTERNAL_URL ?? "http://localhost:8000";
 const FORWARD = ["authorization", "content-type", "cookie", "x-request-id", "accept"];
-const RETURN = ["content-type", "x-request-id", "cache-control"];
+const RETURN = ["content-type", "x-request-id", "cache-control", "location"];
 
 async function proxy(request: NextRequest) {
   const headers = new Headers();

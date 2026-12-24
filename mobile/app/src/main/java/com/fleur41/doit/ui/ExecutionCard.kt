@@ -80,7 +80,10 @@ fun ExecutionCard(e: Execution, app: AppModel, zone: ZoneId, busy: Boolean, open
     }
     if (e.status == ExecutionStatus.Rejected) return Receipt(e.status, "Declined: ${e.summary}")
     val onPhone = preview is Preview.Text || preview is Preview.Email || preview is Preview.Meeting
-    if (onPhone && e.status == ExecutionStatus.Executed) return Receipt(e.status, if (preview is Preview.Email) "Opened in your email app: ${e.summary}" else "Done: ${e.summary}")
+    if (onPhone && e.status == ExecutionStatus.Executed) {
+        val sentTo = (e.result?.get("to") as? JsonPrimitive)?.content
+        return Receipt(e.status, if (sentTo != null) "Sent to $sentTo: ${e.summary}" else if (preview is Preview.Email) "Opened in your email app: ${e.summary}" else "Done: ${e.summary}")
+    }
     if (onPhone) return DeviceAction(app, e, zone, busy)
     if (e.status == ExecutionStatus.Executed) {
         val planned = e.result?.get("plan").let { it != null && it != JsonNull }

@@ -6,6 +6,7 @@ import { useState } from "react";
 import { toast } from "sonner";
 
 import { PageHeader } from "@/components/app/page-header";
+import { GoogleSection } from "@/components/app/google";
 import { PreferencesForm } from "@/components/app/preferences-form";
 import { Field } from "@/components/field";
 import { Button } from "@/components/ui/button";
@@ -51,6 +52,7 @@ export default function SettingsPage() {
           <h2 className="mb-4 text-lg font-semibold">Planning, voice and reminders</h2>
           <PreferencesForm submitLabel="Save settings" />
         </section>
+        <GoogleSection />
         <section className="panel flex flex-wrap items-center justify-between gap-4 p-6">
           <h2 className="text-lg font-semibold">Appearance</h2>
           <Tabs value={theme} onValueChange={setTheme}>

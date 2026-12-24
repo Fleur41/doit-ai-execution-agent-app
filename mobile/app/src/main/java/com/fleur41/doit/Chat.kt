@@ -134,6 +134,10 @@ class Chat(context: Context, private val app: AppModel, private val scope: Corou
         post<Execution>("/agent/executions/${e.id}/approve")
     }, ::replace)
 
+    /** The server sends the email or adds the meeting, using the connected Google account. */
+    fun withGoogle(e: Execution, to: String = "") =
+        app.change({ post<Execution>("/agent/executions/${e.id}/approve", body("google" to true, "to" to to)) }, ::replace)
+
     fun edit(execution: Execution, tasks: List<TaskDraft>, minutes: Int, then: () -> Unit) = app.change({
         patch<Execution>("/agent/executions/${execution.id}", body("tasks" to json.encodeToJsonElement(tasks), "available_minutes" to minutes))
     }) {

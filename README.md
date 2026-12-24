@@ -37,16 +37,17 @@ Say or type it, check the card, tap the button:
 
 | You say | DOIT does |
 |---|---|
-| "Do I have meetings today?" | Reads your phone's calendar and answers |
+| "Do I have meetings today?" | Reads your calendar and answers |
 | "Text Mum I'll be home by eight" | Finds Mum in your contacts and sends the text from your phone |
-| "Email Sam that I'll be late" | Writes the email and opens it, filled in, in your email app |
+| "Email Sam that I'll be late" | Writes the email. **Send email** sends it from your Gmail, or it opens filled in, in your email app |
 | "Plan 30 minutes with Sam tomorrow about the launch" | Finds free time, warns about clashes, adds it to your calendar with an agenda, writes the invitation |
 | "Write interview questions for a Python job" | Writes them and saves them on the task (also the **Do it for me** button) |
 | "I have three hours: CV, interview, Python" | Breaks it down and schedules it around your meetings |
 
-Nothing is sent or added until you tap the button. Calendar, contacts and texting are part of the Android app. In the web
-app, texts, emails and meetings open filled in, in your own apps, and the calendar is not connected. When the calendar is
-connected, the titles, times and places of your next two weeks go to the AI with each message. Contacts stay on the phone.
+Nothing is sent or added until you tap the button. Contacts and texting are part of the Android app, which can also use the phone's
+calendar. **Connect Google** in the website's Settings to send email from Gmail and use Google Calendar in both apps; the
+server needs a [one-time setup](docs/google.md) first. Without it, emails and meetings open filled in, in your own apps. When a
+calendar is connected, the titles, times and places of your next two weeks go to the AI with each message. Contacts stay on the phone.
 
 ## The demo
 
@@ -84,7 +85,7 @@ cd frontend && npm install && npm run dev      # expects the API on localhost:80
 | `backend/` | FastAPI, SQLAlchemy, Celery, agent and Sarvam services |
 | `frontend/` | Next.js App Router, TypeScript, Tailwind, shadcn/ui |
 | `mobile/` | Android app: Kotlin, Jetpack Compose |
-| `docs/` | [Architecture](docs/architecture/README.md), [API](docs/api/README.md), [deployment](docs/deployment.md) |
+| `docs/` | [Architecture](docs/architecture/README.md), [API](docs/api/README.md), [Google setup](docs/google.md), [deployment](docs/deployment.md) |
 
 ## Contributors
 

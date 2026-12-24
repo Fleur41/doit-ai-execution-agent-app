@@ -152,7 +152,7 @@ export type Preview =
   | { type: "task"; task: TaskDraft }
   | { type: "changes"; title: string; before: Record<string, unknown>; after: Record<string, unknown> }
   | { type: "text"; to: string; message: string }
-  | { type: "email"; to: string; subject: string; body: string; blanks: string[] }
+  | { type: "email"; to: string; subject: string; body: string; blanks: string[]; google?: boolean }
   | {
       type: "meeting";
       title: string;
@@ -162,6 +162,8 @@ export type Preview =
       place: string;
       agenda: string;
       conflicts: string[];
+      google?: boolean; // DOIT can add it itself
+      guests?: string[]; // invited by Google
     }
   | { type: "delete"; task: { title: string } };
 
@@ -189,6 +191,21 @@ export interface Conversation {
   id: string;
   title: string;
   updated_at: string;
+}
+
+export interface GoogleStatus {
+  available: boolean;
+  email: string | null;
+  can_send: boolean;
+  can_schedule: boolean;
+}
+
+export interface CalendarEvent {
+  title: string;
+  place: string;
+  all_day: boolean;
+  starts_at: string;
+  ends_at: string;
 }
 
 export interface SystemStatus {

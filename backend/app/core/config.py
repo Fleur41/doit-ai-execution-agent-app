@@ -28,6 +28,10 @@ class Settings(BaseSettings):
     sarvam_timeout_seconds: int = 60
     sarvam_max_retries: int = 2
 
+    # Google (Gmail and Calendar). Empty: the option to connect Google is not offered.
+    google_client_id: str = ""
+    google_client_secret: str = ""
+
     agent_max_tool_calls: int = 6
     agent_history_messages: int = 12
 

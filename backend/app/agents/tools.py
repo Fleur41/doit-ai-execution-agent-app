@@ -7,8 +7,9 @@
 import re
 import uuid
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date, timedelta
+from functools import cached_property
 from typing import Any, Literal
 
 from pydantic import BaseModel, Field
@@ -18,7 +19,7 @@ from app.core.clock import local_day, utcnow
 from app.core.errors import AppError
 from app.models import DailyPlan, User
 from app.models.enums import OPEN_STATUSES, TaskSource, TaskStatus
-from app.schemas.agent import CalendarEvent
+from app.schemas.agent import ApproveIn, CalendarEvent
 from app.schemas.common import AwareDatetime, StrictInput, Title
 from app.schemas.focus import FocusStart
 from app.schemas.planner import BlockOut, Busy, BusyTime, PlanOut, TaskDraft
@@ -26,6 +27,7 @@ from app.schemas.tasks import TaskCreate, TaskOut, TaskUpdate
 from app.services.ai.doer import TaskDoer
 from app.services.ai.goal_planner import GoalPlanner, tidy
 from app.services.focus.service import FocusService
+from app.services.google.client import GoogleService, is_email
 from app.services.planner.engine import Schedule
 from app.services.planner.service import PlannerService
 from app.services.productivity.service import ProductivityService
@@ -39,7 +41,13 @@ class Context:
     user: User
     sarvam: SarvamService
     calendar: list[CalendarEvent] | None = None  # None: the user has not connected a calendar
+    approval: ApproveIn = field(default_factory=ApproveIn)
+    execution_id: uuid.UUID | None = None
     last_work: str = ""  # the latest text written in this conversation, so that it can be revised
+
+    @cached_property
+    def google(self) -> GoogleService:
+        return GoogleService(self.db, self.user)
 
     def busy(self) -> list[BusyTime]:
         return [BusyTime(starts_at=e.starts_at, ends_at=e.ends_at) for e in self.calendar or [] if not e.all_day]
@@ -121,7 +129,7 @@ class MeetingArgs(StrictInput):
     title: Title
     starts_at: AwareDatetime = Field(description="ISO 8601 with offset")
     minutes: int = Field(30, ge=5, le=720)
-    people: list[Title] = Field([], max_length=20, description="Who else takes part")
+    people: list[Title] = Field([], max_length=20, description="Who else takes part: email address if given, else name")
     place: str = Field("", max_length=200, description="Only if they said where, or gave a link")
     agenda: str = Field("", max_length=2000, description="Two to four short lines that fit the purpose")
 
@@ -280,7 +288,10 @@ def _propose_email(ctx: Context, a: SendEmailArgs) -> Proposal:
         first, _, body = body.partition("\n")
         subject = subject or first.removeprefix("Subject:").strip()
     args = SendEmailArgs(to=a.to, subject=subject[:200], body=body.strip()[:8000])
-    preview = {"type": "email", **args.model_dump(), "blanks": _blanks(body)}
+    blanks = _blanks(f"{subject} {body}")
+    # With blanks left, it opens in their email app, where they can fill them in.
+    google = ctx.google.can_send and not blanks
+    preview = {"type": "email", **args.model_dump(), "blanks": blanks, "google": google}
     return Proposal(f"Email to {a.to}" if a.to else "Email", args.model_dump(), preview)
 
 
@@ -295,11 +306,35 @@ def _propose_meeting(ctx: Context, a: MeetingArgs) -> Proposal:
     conflicts = list(dict.fromkeys(t for t, start, end in taken if start < ends_at and end > a.starts_at))
     data = a.model_dump(mode="json")
     end = CalendarEvent(starts_at=a.starts_at, ends_at=ends_at).model_dump(mode="json")["ends_at"]
-    return Proposal(f"Meeting: {a.title}", data, {"type": "meeting", **data, "ends_at": end, "conflicts": conflicts})
+    preview = {"type": "meeting", **data, "ends_at": end, "conflicts": conflicts, "google": ctx.google.can_schedule}
+    return Proposal(f"Meeting: {a.title}", data, preview | {"guests": [p for p in a.people if is_email(p)]})
 
 
 def _on_device(ctx: Context, a: BaseModel) -> dict[str, Any]:
     return {"on_device": True}
+
+
+def _run_email(ctx: Context, a: SendEmailArgs) -> dict[str, Any]:
+    if not ctx.approval.google:
+        return {"on_device": True}
+    if blanks := _blanks(f"{a.subject} {a.body}"):
+        raise AppError(f"Fill in {', '.join(blanks)} first.")
+    to = (ctx.approval.to or a.to).strip()
+    ctx.google.send_email(to, a.subject, a.body or "")
+    return {"google": True, "to": to}
+
+
+def _run_meeting(ctx: Context, a: MeetingArgs) -> dict[str, Any]:
+    if not ctx.approval.google:
+        return {"on_device": True}
+    guests = [p for p in a.people if is_email(p)]
+    others = [p for p in a.people if p not in guests]
+    notes = "\n\n".join(filter(None, [a.agenda, f"With: {', '.join(others)}" if others else ""]))
+    key = ctx.execution_id.hex  # type: ignore[union-attr]
+    link = ctx.google.add_meeting(
+        key, a.title, a.starts_at, a.starts_at + timedelta(minutes=a.minutes), a.place, notes, guests
+    )
+    return {"google": True, "link": link}
 
 
 # --- auto tools ------------------------------------------------------------------------------------------------
@@ -362,7 +397,7 @@ class Tool:
 
     @property
     def on_device(self) -> bool:
-        return self.execute is _on_device
+        return self.execute in (_on_device, _run_email, _run_meeting)
 
     @property
     def needs_approval(self) -> bool:
@@ -399,12 +434,12 @@ TOOLS: dict[str, Tool] = {
              DoWorkArgs, _do_work, feedback=_work_feedback),
         Tool("send_text", "Text someone (SMS). They see the message and tap Send.",
              SendTextArgs, _propose_text, _on_device, SendTextArgs),
-        Tool("send_email", "Email someone. It opens in their email app, filled in, and they tap send there.",
-             SendEmailArgs, _propose_email, _on_device, SendEmailArgs),
+        Tool("send_email", "Email someone. They see the email and tap the button to send it.",
+             SendEmailArgs, _propose_email, _run_email, SendEmailArgs),
         Tool("find_free_time", "Free times in their work hours on a day, around meetings and planned work.",
              FreeTimeArgs, _free_time),
         Tool("plan_meeting", "Put a meeting in their calendar, with an agenda. Needs approval.",
-             MeetingArgs, _propose_meeting, _on_device, MeetingArgs),
+             MeetingArgs, _propose_meeting, _run_meeting, MeetingArgs),
         Tool("get_productivity_summary", "Completed tasks, focus time and streak.", SummaryArgs, _summary),
     ]
 }

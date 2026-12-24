@@ -13,6 +13,7 @@ import com.fleur41.doit.data.json
 import com.fleur41.doit.data.remaining
 import com.fleur41.doit.data.timer
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.Instant
@@ -63,6 +64,9 @@ class DataTest {
         assertEquals(Instant.parse("2026-12-24T14:00:00.123456Z"), drafts.tasks.single().deadline)
         assertTrue(execution("""{"type":"task","task":$task}""") is Preview.NewTask)
         assertTrue(execution("""{"type":"changes","title":"x","before":{},"after":{"deadline":null}}""") is Preview.Changes)
+        val email = """{"type":"email","to":"a@b.co","subject":"s","body":"b","blanks":[]"""
+        assertFalse((execution("$email}") as Preview.Email).google) // cards made before Google was connected
+        assertTrue((execution("""$email,"google":true}""") as Preview.Email).google)
         assertTrue(execution("""{"type":"delete","task":{"title":"x"}}""") is Preview.Delete)
         assertEquals(null, execution("null"))
     }

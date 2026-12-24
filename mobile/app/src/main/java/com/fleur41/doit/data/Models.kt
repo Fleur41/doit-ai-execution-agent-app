@@ -210,7 +210,7 @@ sealed interface Preview {
 
     @Serializable
     @SerialName("email")
-    data class Email(val to: String, val subject: String, val body: String, val blanks: List<String>) : Preview
+    data class Email(val to: String, val subject: String, val body: String, val blanks: List<String>, val google: Boolean = false) : Preview
 
     @Serializable
     @SerialName("meeting")
@@ -222,6 +222,8 @@ sealed interface Preview {
         val place: String,
         val agenda: String,
         val conflicts: List<String>,
+        val google: Boolean = false,
+        val guests: List<String> = emptyList(),
     ) : Preview
 
     @Serializable
@@ -264,6 +266,10 @@ data class Conversation(val id: String, val title: String)
 
 @Serializable
 data class SystemStatus(val aiEnabled: Boolean)
+
+/** The Google account connected on the website. The server sends and schedules with it. */
+@Serializable
+data class GoogleStatus(val available: Boolean, val email: String?, val canSend: Boolean, val canSchedule: Boolean)
 
 @Serializable
 data class Transcript(val text: String, val language: String?)

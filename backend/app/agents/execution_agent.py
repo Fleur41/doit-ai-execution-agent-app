@@ -30,9 +30,10 @@ from app.models import AgentExecution, Conversation, DailyPlan, Message, User
 from app.models.enums import ExecutionStatus, MessageRole, PlanStatus
 from app.repositories.base import get_owned
 from app.repositories.tasks import TaskRepository
-from app.schemas.agent import DraftEdit, MessageIn
+from app.schemas.agent import ApproveIn, DraftEdit, MessageIn
 from app.services.ai.basic_planner import basic_drafts, parse_minutes
 from app.services.ai.goal_planner import tidy
+from app.services.google.client import merge
 from app.services.planner.service import PlannerService
 from app.services.sarvam.client import AIUnavailable, ChatResult, SarvamService, ToolCall
 
@@ -48,7 +49,7 @@ class ExecutionAgent:
     # --- conversation ---------------------------------------------------------------------------------------
 
     def handle(self, data: MessageIn) -> Message:
-        self.ctx.calendar = data.calendar
+        self.ctx.calendar = merge(data.calendar, self.ctx.google.events())
         if data.conversation_id:
             conversation = get_owned(self.db, Conversation, self.user.id, data.conversation_id)
         else:
@@ -135,6 +136,7 @@ class ExecutionAgent:
                     feedback["user_must_fill_in"] = outcome.preview.get("blanks", [])
                 else:
                     feedback["preview"] = outcome.preview
+                    feedback["note"] = "Nothing has changed yet. Say it is ready to approve, not that it is done."
             else:
                 execution.status, execution.result = ExecutionStatus.executed, outcome
                 execution.resolved_at = utcnow()
@@ -242,7 +244,8 @@ class ExecutionAgent:
         self.db.commit()
         return execution
 
-    def approve(self, execution_id: uuid.UUID) -> AgentExecution:
+    def approve(self, execution_id: uuid.UUID, data: ApproveIn | None = None) -> AgentExecution:
+        self.ctx.approval, self.ctx.execution_id = data or ApproveIn(), execution_id
         execution = get_owned(self.db, AgentExecution, self.user.id, execution_id, lock=True)
         if execution.status == ExecutionStatus.executed:
             return execution  # double click or retry: same outcome, nothing runs twice

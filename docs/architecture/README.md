@@ -35,11 +35,17 @@ refresh token can be an `HttpOnly; SameSite=Strict` cookie, and the Sarvam key n
 5. Approving locks the row, runs the tool once and stores the result. Approving again returns that same result.
 6. The loop stops at `AGENT_MAX_TOOL_CALLS`.
 
-Texts, emails and meetings are carried out **on the user's device**. The agent only proposes them; the phone app finds
+Without a Google connection, texts, emails and meetings are carried out **on the user's device**. The agent only proposes them; the phone app finds
 the contact, sends the text or adds the event after the tap, and then records it through the same approve endpoint. The
 phone remembers finished actions, so a lost connection cannot send a text twice. A corrected message retires the earlier
 one. Calendar events arrive with each chat message and are not stored as a calendar. Free time and clashes are computed
 in code.
+
+With Google connected (`services/google/client.py`), the approve request can carry `google: true`. Only the button that says
+so sends it. The server then sends the email or adds the event inside the same row lock, and the event's id is derived from the
+suggestion, so a repeat changes nothing. If Gmail does not answer, the card asks the user to check their Sent folder rather
+than trying again by itself. The sign-in uses PKCE and a state value tied to the browser by an `HttpOnly` cookie, and the
+refresh token is stored encrypted.
 
 Tool results and task titles are untrusted text. The worst a prompt injection can do is *propose* something, because
 the model has no way to approve, no `user_id` parameter, and no tool that runs code or SQL.

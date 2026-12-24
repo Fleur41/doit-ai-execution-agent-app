@@ -5,10 +5,16 @@ from fastapi import APIRouter
 
 from app.api.deps import CurrentUser, Db
 from app.core.clock import local_day
-from app.schemas.planner import PlanDay, PlanOut, PlanRequest, RecoverRequest
+from app.schemas.planner import BusyTime, PlanDay, PlanOut, PlanRequest, RecoverRequest
+from app.services.google.client import GoogleService
 from app.services.planner.service import PlannerService
 
 router = APIRouter(prefix="/planner", tags=["planner"])
+
+
+def _busy(db: Db, user: CurrentUser, from_phone: list[BusyTime]) -> list[BusyTime]:
+    events = GoogleService(db, user).events() or []
+    return from_phone + [BusyTime(starts_at=e.starts_at, ends_at=e.ends_at) for e in events if not e.all_day]
 
 
 @router.get("/day", response_model=PlanDay)
@@ -18,12 +24,13 @@ def get_day(db: Db, user: CurrentUser, day: date | None = None):
 
 @router.post("/proposals", response_model=PlanOut, status_code=201)
 def propose(data: PlanRequest, db: Db, user: CurrentUser):
-    return PlannerService(db, user, data.busy).propose(data.task_ids, data.available_minutes, data.start_at)
+    planner = PlannerService(db, user, _busy(db, user, data.busy))
+    return planner.propose(data.task_ids, data.available_minutes, data.start_at)
 
 
 @router.post("/recover", response_model=PlanOut, status_code=201)
 def recover(data: RecoverRequest, db: Db, user: CurrentUser):
-    return PlannerService(db, user, data.busy).recover(data.available_minutes)
+    return PlannerService(db, user, _busy(db, user, data.busy)).recover(data.available_minutes)
 
 
 @router.post("/plans/{plan_id}/approve", response_model=PlanOut)

@@ -30,6 +30,7 @@ const TOOL_LABELS: Record<string, string> = {
 export function ExecutionCard({ execution, conversationId }: { execution: Execution; conversationId: string }) {
   const act = useExecution(conversationId);
   const [editing, setEditing] = useState(false);
+  const [to, setTo] = useState(execution.preview?.type === "email" && isEmail(execution.preview.to) ? execution.preview.to : "");
   const { preview, status } = execution;
 
   if (execution.tool === "do_work" && status === "executed" && typeof execution.result?.text === "string") {
@@ -58,6 +59,22 @@ export function ExecutionCard({ execution, conversationId }: { execution: Execut
     );
   }
   const link = handOff(preview);
+  const google = (preview.type === "email" || preview.type === "meeting") && !!preview.google;
+  const invites = preview.type === "meeting" && !!preview.guests?.length;
+  if (status === "executed" && execution.result?.google) {
+    const { to, link: event } = execution.result;
+    return (
+      <p className="flex items-center gap-2">
+        <Check className="size-5 shrink-0 text-success" />
+        <span>{to ? `Sent to ${to}: ${execution.summary}` : `Added to Google Calendar: ${execution.summary}`}</span>
+        {typeof event === "string" && event.startsWith("https://") && (
+          <a href={event} target="_blank" rel="noreferrer" className="shrink-0 text-sm font-medium text-primary hover:underline">
+            Open
+          </a>
+        )}
+      </p>
+    );
+  }
   if (status === "executed" && link) {
     return (
       <p className="flex items-center gap-2">
@@ -103,11 +120,33 @@ export function ExecutionCard({ execution, conversationId }: { execution: Execut
               {execution.error}
             </p>
           )}
+          {open && google && preview.type === "email" && (
+            <label className="grid gap-1.5 text-sm font-medium">
+              To
+              <Input
+                type="email"
+                maxLength={254}
+                placeholder={isEmail(preview.to) ? undefined : `Email address of ${preview.to}`}
+                value={to}
+                onChange={(e) => setTo(e.target.value.trim())}
+              />
+            </label>
+          )}
           {open && (
             <div className="flex flex-wrap gap-2">
+              {google && (
+                <Button
+                  disabled={act.isPending || (preview.type === "email" && !isEmail(to))}
+                  onClick={() => act.mutate({ id: execution.id, action: "approve", google: true, to })}
+                >
+                  {preview.type === "email"
+                    ? act.isPending ? "Sending…" : "Send email"
+                    : act.isPending ? "Adding…" : invites ? "Add and send invitations" : "Add to Google Calendar"}
+                </Button>
+              )}
               {link && (
                 <a
-                  className={buttonVariants()}
+                  className={buttonVariants({ variant: google ? "outline" : "default" })}
                   href={link.href}
                   target={link.href.startsWith("https:") ? "_blank" : undefined}
                   rel="noreferrer"
@@ -228,6 +267,9 @@ function PreviewBody({ preview }: { preview: Preview }) {
             {dueLabel(preview.starts_at, timezone)} to {time(preview.ends_at, timezone)}
           </p>
           {preview.people.length > 0 && <p className="text-sm text-muted-foreground">With {preview.people.join(", ")}</p>}
+          {preview.google && !!preview.guests?.length && (
+            <p className="text-sm text-muted-foreground">Google will email an invitation to {preview.guests.join(", ")}.</p>
+          )}
           {preview.place && <p className="text-sm text-muted-foreground">{preview.place}</p>}
           {preview.agenda && <Quote>{preview.agenda}</Quote>}
           {preview.conflicts.length > 0 && <p className="text-sm text-warning">Overlaps with {preview.conflicts.join(", ")}</p>}
@@ -241,6 +283,7 @@ function PreviewBody({ preview }: { preview: Preview }) {
 const Quote = ({ children }: { children: string }) => (
   <p className="rounded-2xl bg-secondary p-4 text-sm whitespace-pre-wrap">{children}</p>
 );
+const isEmail = (to: string) => /^[^@\s,;<>"]+@[^@\s,;<>"]+\.[^@\s,;<>"]+$/.test(to);
 const isPhone = (to: string) => /^[+\d][\d\s()-]{2,}$/.test(to);
 
 /** Texts, emails and meetings are finished in the user's own apps, with everything filled in. */

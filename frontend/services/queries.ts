@@ -6,9 +6,11 @@ import { toast } from "sonner";
 import { USER_KEY } from "@/hooks/use-user";
 import { api, errorMessage } from "@/lib/api";
 import type {
+  CalendarEvent,
   Conversation,
   Execution,
   FocusSession,
+  GoogleStatus,
   Message,
   Page,
   Plan,
@@ -84,6 +86,39 @@ export const useSystemStatus = () =>
     staleTime: Infinity,
   });
 
+export const useGoogle = () =>
+  useQuery({ queryKey: ["google", "status"], queryFn: () => api.get<GoogleStatus>("/google") });
+
+export const useMeetings = () => {
+  const connected = useGoogle().data?.can_schedule ?? false;
+  return useQuery({
+    queryKey: ["google", "events"],
+    queryFn: () => api.get<CalendarEvent[]>("/google/events"),
+    enabled: connected,
+    refetchInterval: 5 * 60_000,
+  });
+};
+
+/** Leaves for Google's own page, which returns to Settings. */
+export const useConnectGoogle = () =>
+  useMutation({
+    mutationFn: () => api.post<{ url: string }>("/google/connect"),
+    onSuccess: ({ url }) => window.location.assign(url),
+    onError: (e) => toast.error(errorMessage(e)),
+  });
+
+export function useDisconnectGoogle() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: () => api.delete<void>("/google"),
+    onSuccess: () => {
+      client.removeQueries({ queryKey: ["google", "events"] });
+      return client.invalidateQueries({ queryKey: ["google"] });
+    },
+    onError: (e) => toast.error(errorMessage(e)),
+  });
+}
+
 /** Tasks, plans, focus and statistics all influence each other, so one change refreshes them together. */
 export function useRefreshWork() {
   const client = useQueryClient();
@@ -156,11 +191,15 @@ export function useExecution(conversationId: string) {
   const refresh = useRefreshWork();
   return useMutation({
     mutationFn: ({ id, ...change }: { id: string } & (
-      | { action: "approve" | "reject" }
+      | { action: "approve"; google?: boolean; to?: string }
+      | { action: "reject" }
       | { action: "edit"; tasks: TaskDraft[]; available_minutes: number }
     )) => {
       const path = `/agent/executions/${id}`;
-      if (change.action !== "edit") return api.post<Execution>(`${path}/${change.action}`);
+      if (change.action === "reject") return api.post<Execution>(`${path}/reject`);
+      if (change.action === "approve") {
+        return api.post<Execution>(`${path}/approve`, change.google ? { google: true, to: change.to ?? "" } : undefined);
+      }
       return api.patch<Execution>(path, { tasks: change.tasks, available_minutes: change.available_minutes });
     },
     onSuccess: (updated) => {
@@ -168,6 +207,7 @@ export function useExecution(conversationId: string) {
         messages?.map((m) => ({ ...m, executions: m.executions.map((e) => (e.id === updated.id ? updated : e)) })),
       );
       void refresh();
+      void client.invalidateQueries({ queryKey: ["google"] });
     },
     onError: (e) => toast.error(errorMessage(e)),
   });

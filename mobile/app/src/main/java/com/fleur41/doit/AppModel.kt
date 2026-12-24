@@ -8,6 +8,7 @@ import com.fleur41.doit.data.ApiException
 import com.fleur41.doit.data.Briefing
 import com.fleur41.doit.data.CalendarEvent
 import com.fleur41.doit.data.FocusSession
+import com.fleur41.doit.data.GoogleStatus
 import com.fleur41.doit.data.Page
 import com.fleur41.doit.data.PlanDay
 import com.fleur41.doit.data.Reminders
@@ -74,8 +75,10 @@ class AppModel(app: Application) : AndroidViewModel(app) {
 
     val phone = Phone(app)
 
-    /** The phone's calendar, or null when it is not connected. */
+    /** The phone's calendar and the connected Google calendar, or null when there is neither. */
     val meetings = MutableStateFlow<List<CalendarEvent>?>(null)
+
+    val google = MutableStateFlow<GoogleStatus?>(null)
 
     val speaker = Speaker(app, viewModelScope, api, ::notify)
     val chat = Chat(app, this, viewModelScope)
@@ -130,11 +133,15 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         plannerDay.value = null
         breakUntil.value = null
         briefing.value = null
+        google.value = null
+        meetings.value = null
         _session.value = SessionState.SignedOut
     }
 
     suspend fun refresh() {
-        meetings.value = phone.meetings()
+        val onPhone = phone.meetings()
+        if (google.value?.canSchedule != true) meetings.value = onPhone
+        viewModelScope.launch { loadGoogle(onPhone) } // on its own, so that a slow Google does not hold up the screens
         try {
             coroutineScope {
                 val day = plannerDay.value
@@ -155,6 +162,18 @@ class AppModel(app: Application) : AndroidViewModel(app) {
             }
         } catch (e: ApiException) {
             if (e.status == 401) forget() else _work.update { it.copy(error = e.message) }
+        }
+    }
+
+    private suspend fun loadGoogle(onPhone: List<CalendarEvent>?) {
+        try {
+            val status = api.get<GoogleStatus>("/google")
+            google.value = status
+            // Both usually show the same calendar, so a meeting can be in each.
+            meetings.value = if (!status.canSchedule) onPhone
+            else (onPhone.orEmpty() + api.get<List<CalendarEvent>>("/google/events")).distinctBy { Triple(it.title, it.startsAt, it.endsAt) }.sortedBy { it.startsAt }
+        } catch (_: ApiException) {
+            meetings.value = onPhone // refresh() reports connection problems
         }
     }
 
@@ -208,7 +227,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
 
     /** Meeting times for the planner, so that tasks are not scheduled over them. */
     fun busyTimes() = meetings.value.orEmpty().filterNot { it.allDay }
-        .map { body("starts_at" to it.startsAt, "ends_at" to it.endsAt) }
+        .take(200).map { body("starts_at" to it.startsAt, "ends_at" to it.endsAt) }
 
     fun zone(user: User): ZoneId = ZoneId.of(user.preferences.timezone)
 

@@ -9,7 +9,7 @@ from app.api.deps import CurrentUser, Db, Limit, Offset
 from app.core.rate_limit import hit
 from app.models import Conversation, Message
 from app.repositories.base import get_owned
-from app.schemas.agent import ConversationOut, DraftEdit, ExecutionOut, MessageIn, MessageOut
+from app.schemas.agent import ApproveIn, ConversationOut, DraftEdit, ExecutionOut, MessageIn, MessageOut
 from app.schemas.common import Page
 from app.services.sarvam.client import SarvamService, get_sarvam
 
@@ -51,8 +51,8 @@ def edit(execution_id: uuid.UUID, data: DraftEdit, agent: Agent):
 
 
 @router.post("/executions/{execution_id}/approve", response_model=ExecutionOut)
-def approve(execution_id: uuid.UUID, agent: Agent):
-    return agent.approve(execution_id)
+def approve(execution_id: uuid.UUID, agent: Agent, data: ApproveIn | None = None):
+    return agent.approve(execution_id, data)
 
 
 @router.post("/executions/{execution_id}/reject", response_model=ExecutionOut)

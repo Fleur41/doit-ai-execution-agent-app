@@ -13,6 +13,7 @@ import {
   Sparkles,
   Target,
   Timer,
+  Users,
   Volume2,
   VolumeX,
 } from "lucide-react";
@@ -38,6 +39,7 @@ import { calendarDay, clock, dayKey, dueLabel, duration, shiftDay, time } from "
 import { handOff } from "@/lib/handoff";
 import {
   useActiveFocus,
+  useMeetings,
   usePlanDay,
   useReminders,
   useSaveTask,
@@ -220,6 +222,8 @@ export default function DashboardPage() {
             </div>
           </Card>
 
+          <MeetingsToday now={now} timezone={timezone} />
+
           <Card icon={Bell} title="Reminders">
             {reminders?.items.length ? (
               <ul className="grid gap-3">
@@ -238,6 +242,31 @@ export default function DashboardPage() {
       </div>
       <TaskDialog open={adding} onClose={() => setAdding(false)} />
     </div>
+  );
+}
+
+/** Shown once Google Calendar is connected. */
+function MeetingsToday({ now, timezone }: { now: number; timezone: string }) {
+  const { data: events } = useMeetings();
+  if (!events) return null;
+  const day = dayKey(new Date(now), timezone);
+  const last = (end: string) => dayKey(new Date(Date.parse(end) - 1), timezone); // ending at midnight is still the day before
+  const today = events.filter((e) => dayKey(new Date(e.starts_at), timezone) <= day && last(e.ends_at) >= day);
+  return (
+    <Card icon={Users} title="Meetings today">
+      {today.length ? (
+        <ul className="grid gap-3">
+          {today.map((e) => (
+            <li key={e.title + e.starts_at} className="flex gap-3 text-sm">
+              <span className="w-20 shrink-0 text-muted-foreground">{e.all_day ? "All day" : time(e.starts_at, timezone)}</span>
+              <span className={cn("min-w-0 font-medium", Date.parse(e.ends_at) < now && "text-muted-foreground")}>{e.title}</span>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="text-sm text-muted-foreground">No meetings today.</p>
+      )}
+    </Card>
   );
 }
 

@@ -7,6 +7,7 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -31,6 +32,13 @@ fun Settings(app: AppModel, user: User, busy: Boolean, onBack: () -> Unit) = Pag
     Panel {
         Toggle("Read replies aloud when I speak", prefs.voiceReplies) { prefs = prefs.copy(voiceReplies = it) }
         Toggle("Send me reminders", prefs.remindersEnabled) { prefs = prefs.copy(remindersEnabled = it) }
+    }
+    val google by app.google.collectAsState()
+    google?.takeIf { it.available }?.let {
+        Panel {
+            Txt("Gmail and Google Calendar", weight = FontWeight.SemiBold)
+            Txt(it.email?.let { email -> "Connected as $email" } ?: "Connect Google in Settings on the DOIT website. It then works here too.", size = 14, color = Palette.Muted)
+        }
     }
     Btn("Save settings", { app.savePreferences(prefs.fields()) { app.notify("Settings saved.") } }, Modifier.fillMaxWidth(), working = busy)
     Btn("Sign out", app::signOut, Modifier.fillMaxWidth(), Kind.Soft)

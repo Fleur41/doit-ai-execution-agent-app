@@ -2,9 +2,11 @@ TEST = docker compose -f docker-compose.test.yml
 
 ADB ?= $(or $(shell command -v adb),$(HOME)/Library/Android/sdk/platform-tools/adb)
 
-.PHONY: setup up down logs test lint migration mobile mobile-test
+.PHONY: setup up down logs test lint migration google mobile mobile-test
 setup: ; ./scripts/setup-env.sh
 up: setup ; docker compose up --build -d
+# make google FILE=~/Downloads/client_secret_….json   (see docs/google.md)
+google: ; ./scripts/setup-google.sh "$(FILE)" && docker compose up -d backend worker beat
 down: ; docker compose down
 logs: ; docker compose logs -f backend worker beat
 

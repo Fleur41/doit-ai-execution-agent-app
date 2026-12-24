@@ -50,6 +50,14 @@ class ConversationOut(ApiModel):
     updated_at: datetime
 
 
+class ApproveIn(StrictInput):
+    """`google` is sent only by the button that says so: DOIT then sends the email or adds the meeting itself.
+    Otherwise the user's own app has already done it, and approving records that."""
+
+    google: bool = False
+    to: str = Field("", max_length=254)
+
+
 class DraftEdit(StrictInput):
     tasks: list[TaskDraft] = Field(min_length=1, max_length=12)
     available_minutes: int = Field(ge=10, le=960)

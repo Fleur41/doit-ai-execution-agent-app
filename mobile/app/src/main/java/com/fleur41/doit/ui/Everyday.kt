@@ -61,7 +61,8 @@ fun DeviceAction(app: AppModel, e: Execution, zone: ZoneId, busy: Boolean) = Pan
             Txt(p.subject, weight = FontWeight.SemiBold)
             Quote(p.body)
             if (p.blanks.isNotEmpty()) Txt("Fill in before you send: ${p.blanks.joinToString()}", size = 13, color = Palette.Orange)
-            Btn("Open in email", { app.chat.openEmail(e, to, p.subject, p.body) }, Modifier.fillMaxWidth(), icon = Icons.Rounded.Email, working = busy)
+            if (p.google) Btn("Send email", { app.chat.withGoogle(e, to) }, Modifier.fillMaxWidth(), icon = Icons.AutoMirrored.Rounded.Send, enabled = '@' in to, working = busy)
+            Btn("Open in email", { app.chat.openEmail(e, to, p.subject, p.body) }, Modifier.fillMaxWidth(), if (p.google) Kind.Soft else Kind.Primary, Icons.Rounded.Email, enabled = !busy, working = busy && !p.google)
         }
         is Preview.Meeting -> {
             Txt("${dueLabel(p.startsAt, zone)} to ${clockTime(p.endsAt, zone)}", weight = FontWeight.SemiBold)
@@ -70,10 +71,14 @@ fun DeviceAction(app: AppModel, e: Execution, zone: ZoneId, busy: Boolean) = Pan
             if (p.agenda.isNotEmpty()) Quote(p.agenda)
             if (p.conflicts.isNotEmpty()) Txt("Overlaps with ${p.conflicts.joinToString()}", size = 13, color = Palette.Orange)
             val add = rememberPermissions(app, Manifest.permission.READ_CALENDAR, Manifest.permission.WRITE_CALENDAR) { app.chat.addMeeting(e, p) }
-            Btn("Add to calendar", add, Modifier.fillMaxWidth(), icon = Icons.Rounded.CalendarMonth, working = busy)
+            if (p.google && p.guests.isNotEmpty()) Txt("Google will email an invitation to ${p.guests.joinToString()}.", size = 13, color = Palette.Muted)
+            // One button at a time: the phone usually shows the same Google calendar, and using both would add it twice.
+            if (p.google) Btn(if (p.guests.isEmpty()) "Add to Google Calendar" else "Add and send invitations", { app.chat.withGoogle(e) }, Modifier.fillMaxWidth(), icon = Icons.Rounded.CalendarMonth, working = busy)
+            if (!p.google || e.status == ExecutionStatus.Failed) Btn("Add to calendar", add, Modifier.fillMaxWidth(), icon = Icons.Rounded.CalendarMonth, working = busy)
         }
         else -> Unit
     }
+    if (e.status == ExecutionStatus.Failed) Txt(e.error.orEmpty(), color = Palette.Red)
     if (e.status == ExecutionStatus.Proposed) Btn("No thanks", { app.chat.decide(e, false) }, Modifier.fillMaxWidth(), Kind.Ghost, enabled = !busy, small = true)
 }
 
