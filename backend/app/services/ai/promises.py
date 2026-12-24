@@ -6,6 +6,7 @@ import re
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, time, timedelta
+from itertools import pairwise
 from time import monotonic
 from typing import Any
 from zoneinfo import ZoneInfo
@@ -99,7 +100,7 @@ def find_promises(sarvam: SarvamService, user: User, recording: Recording) -> Pr
     tz = zone(user)
     first = recording.started_at.astimezone(tz).date()
     days = [first + timedelta(days=n) for n in range(AHEAD)]
-    transcript = _with_names(sarvam, recording.transcript[:60_000])
+    transcript = _with_names(sarvam, recording.transcript[:60_000], user)
     sentences = _sentences(transcript)
     context = {
         "user": user.full_name,
@@ -144,13 +145,15 @@ def _ask_twice[T: BaseModel](sarvam: SarvamService, messages: list, schema: dict
         return [a for a in pool.map(ask, range(2)) if a]
 
 
-def _with_names(sarvam: SarvamService, transcript: str) -> str:
+def _with_names(sarvam: SarvamService, transcript: str, user: User) -> str:
     """Puts names in place of "Speaker 2" where the meeting shows them. The model only finds who is spoken to, which it
     does well. Who that must be, from the lines before and after, is worked out here, which it does badly."""
     lines = [LINE.match(x) for x in transcript.splitlines() if LINE.match(x)]
     numbered = "\n".join(f"{n}. {x[0]}" for n, x in enumerate(lines, 1))
-    messages = [{"role": "system", "content": NAMES_PROMPT}, {"role": "user", "content": numbered}]
-    found = [f for answer in _ask_twice(sarvam, messages, NAMES_SCHEMA, _Names) for f in answer.found]
+    messages = [{"role": "system", "content": NAMES_PROMPT.format(user=user.full_name)}]
+    messages.append({"role": "user", "content": numbered})
+    answers = _ask_twice(sarvam, messages, NAMES_SCHEMA, _Names)
+    found = _run_together([f for answer in answers for f in answer.found], [x[0] for x in lines], user)
     votes: dict[str, Counter[str]] = {}
     for f in found:
         step = {"reply": -1, "question": 1}.get(f.kind)
@@ -170,6 +173,28 @@ def _with_names(sarvam: SarvamService, transcript: str) -> str:
     twice = {n for n, times in Counter(names.values()).items() if times > 1}
     names = {speaker: n for speaker, n in names.items() if n not in twice}
     return re.sub(r"(?m)^Speaker \d+(?=:)", lambda m: names.get(m[0], m[0]), transcript)
+
+
+def _run_together(found: list[_Name], lines: list[str], user: User) -> list[_Name]:
+    """ "Thank you Daniel. Asha, can you…" is often written down as "Thank you, Daniel Asha. Can you…". Two known names
+    with only a space between them are therefore two people: the first is thanked, the second is asked."""
+    own = user.full_name.split()
+    known = {own[0].casefold()}
+    for f in found:
+        words = f.name.casefold().split()
+        if len(words) == 2 and words[1] == own[0].casefold():
+            known.add(words[0])
+        elif len(words) == 1:
+            known.add(words[0])
+    for n, line in enumerate(lines, 1):
+        words = re.sub(r"([^\w\s])", r" \1 ", line).split()
+        for first, second in pairwise(words):
+            a, b = first.casefold(), second.casefold()
+            if a == b or not {a, b} <= known or a in map(str.casefold, own):
+                continue
+            found = [f for f in found if f.line != n or not {*f.name.casefold().split()} & {a, b}]
+            found += [_Name(line=n, name=first, kind="reply"), _Name(line=n, name=second, kind="question")]
+    return found
 
 
 def _nobody(who: str) -> bool:

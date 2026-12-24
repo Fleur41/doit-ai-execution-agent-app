@@ -234,3 +234,17 @@ def test_names_replace_speaker_numbers(client, sarvam, speech):
     seen = json.loads(json.loads(sarvam.requests[-1].content)["messages"][1]["content"])["transcript"]
     assert seen[1:4] == ["2. Daniel: I will fix it.", "3. Daniel: Speaker 1: is not a line.", "4. Speaker 1: Thanks."]
     assert seen[-1] == "8. Speaker 3: Thank you Paul." and "Speaker 4: Yes." in seen[-2]
+
+
+@pytest.mark.parametrize("heard", [["Daniel Asha"], ["Daniel"], ["Daniel", "Asha"]])
+def test_two_names_heard_as_one(client, sarvam, speech, heard):
+    speech.said = (
+        "Speaker 1: Hi.\nSpeaker 2: I will fix it.\n"
+        "Speaker 1: Thank you, Daniel Asha. Can you write?\nSpeaker 3: Yes."
+    )
+    rec = ready(client, sarvam, speech)
+    found = [{"line": 3, "words": "", "name": name, "kind": "question"} for name in heard]
+    sarvam.replies = [text(json.dumps({"found": found}))] * 2 + promises()[2:]
+    client.post(f"{URL}/{rec['id']}/follow-up")
+    seen = json.loads(json.loads(sarvam.requests[-1].content)["messages"][1]["content"])["transcript"]
+    assert "2. Daniel: I will fix it." in seen and seen[-1] == "5. Asha: Yes."

@@ -1,118 +1,172 @@
 # DOIT: your AI execution assistant
 
-> Stop planning. Start getting things done.
+[![CI](https://github.com/Fleur41/doit-ai-execution-agent-app/actions/workflows/ci.yml/badge.svg)](https://github.com/Fleur41/doit-ai-execution-agent-app/actions/workflows/ci.yml)
 
-Say what you want to achieve. DOIT breaks it down with **Sarvam 105B**, builds a schedule that fits the time you
-have, creates the tasks once you approve, keeps you focused, and re-plans when you fall behind. Speak to it with
-**Saaras**; it answers with **Bulbul**.
+**Stop planning. Start getting things done.**
 
-## From a meeting to finished work
+DOIT is a personal agent that finishes everyday tasks instead of only listing them. Tell it what you need, by voice or text. It
+plans the work around your day, writes the emails and messages, takes the minutes of your meetings and follows up on what was
+promised. Every action waits for your approval.
 
-Record a meeting, read the minutes, then tap **Get it done**. DOIT works out who the speakers are from how they address
-each other and finds every promise:
+It runs as a web app and a native Android app, and is built on [Sarvam AI](https://www.sarvam.ai).
+
+<p align="center">
+  <img src="docs/screenshots/get-it-done.png" width="250" alt="A meeting turned into three tasks, each with the sentence where it was promised">
+  <img src="docs/screenshots/today.png" width="250" alt="The Today screen in the light theme">
+  <img src="docs/screenshots/today-dark.png" width="250" alt="The Today screen in the dark theme">
+</p>
+
+**Contents:** [Why DOIT](#why-doit) · [From meeting to done](#from-meeting-to-done) · [What you can ask](#what-you-can-ask) ·
+[Getting started](#getting-started) · [Android app](#android-app) · [How it works](#how-it-works) ·
+[Privacy and safety](#privacy-and-safety) · [Limits](#limits) · [Development](#development)
+
+## Why DOIT
+
+To-do apps are good at collecting tasks. The hard part comes after that: deciding what to do first, finding the time, starting,
+and remembering what you promised other people. DOIT works on that part.
+
+| The problem | What DOIT does |
+|---|---|
+| Big goals are hard to start | Breaks them into small steps with realistic times |
+| The day is already full | Schedules around your meetings and says what does not fit |
+| Plans fall apart by noon | Finds a new time for what you missed, and asks before changing anything |
+| Promises made in meetings are forgotten | Finds each one, plans yours and writes to the others |
+| Small tasks pile up | Writes the email, message or document for you to check |
+
+## From meeting to done
+
+Record a meeting, read the minutes, then tap **Get it done**. DOIT works out who is speaking from the way people address each
+other, and sorts every promise:
 
 - **Yours** become tasks with deadlines, planned around your other work. Each one quotes the sentence where you agreed to it.
-- **Other people's** become a WhatsApp message to each of them, written for you.
-- **Nobody's** ("somebody has to test this") are pointed out, so that they are not forgotten.
+- **Other people's** become a WhatsApp message to each of them, ready to check and send.
+- **Nobody's**, such as "somebody has to test this", are pointed out so that someone takes them on.
 
-Nothing is saved or sent until you approve it. [docs/demo.md](docs/demo.md) shows it in three minutes.
+If a speaker's name was never said, DOIT tells you so instead of guessing. [Try it with the three-minute demo](docs/demo.md).
 
-## Quick start
-
-Requires Docker.
-
-```sh
-make setup            # creates .env with generated secrets
-$EDITOR .env          # add SARVAM_API_KEY (https://dashboard.sarvam.ai)
-make up               # http://localhost:3000, API docs at http://localhost:8000/docs
-```
-
-Without a Sarvam key the app still runs, with a rule-based planner and no voice. The UI says so.
-
-## Android app
-
-A native Kotlin app (Jetpack Compose) in [`mobile/`](mobile), for Android 8 and later. It uses the same backend and
-accounts as the web app. Install Android Studio, connect a phone with USB debugging on or start an emulator, then:
-
-```sh
-make up
-make mobile           # installs and opens DOIT; the phone reaches the backend through the USB connection
-```
-
-An emulator hears only silence until you run `make mic`, which connects your computer's microphone to it. Run it again
-after restarting the emulator; `make mic-off` disconnects it.
-
-To use a hosted backend, build with `./gradlew assembleDebug -PdoitServer=https://your-server`. Plain `http` works
-only in debug builds. There is no iPhone app; the web app fits phone screens.
-
-## What it does for you
-
-Say or type it, check the card, tap the button:
+## What you can ask
 
 | You say | DOIT does |
 |---|---|
-| "Do I have meetings today?" | Reads your calendar and answers |
-| "Text Mum I'll be home by eight" | Finds Mum in your contacts and sends the text from your phone |
-| "Email Sam that I'll be late" | Writes the email. **Send email** sends it from your Gmail, or it opens filled in, in your email app |
-| "Plan 30 minutes with Sam tomorrow about the launch" | Finds free time, warns about clashes, adds it to your calendar with an agenda, writes the invitation |
-| "Plan my work for the next 3 days" | Spreads your open tasks over three days; approve once and each day shows its own plan |
-| "Tell Kudez on WhatsApp I'm running late" | Opens the chat with Kudez with the message filled in; you tap Send in WhatsApp |
-| "Open YouTube" | Opens any app on your phone |
-| "Take minutes of this meeting" | Records it, tells the speakers apart, writes the summary, decisions and to-dos |
-| "Send the minutes to the WhatsApp group officeworkers" | Opens WhatsApp with the minutes; you pick the group and tap Send |
-| "Write interview questions for a Python job" | Writes them and saves them on the task (also the **Do it for me** button) |
 | "I have three hours: CV, interview, Python" | Breaks it down and schedules it around your meetings |
+| "Plan my work for the next 3 days" | Spreads your open tasks over three days |
+| "Do I have meetings today?" | Reads your calendar and answers |
+| "Plan 30 minutes with Sam tomorrow about the launch" | Finds free time, warns about clashes and writes the invitation |
+| "Email Sam that I'll be late" | Writes the email and sends it from your Gmail when you tap **Send email** |
+| "Text Mum I'll be home by eight" | Finds Mum in your contacts and sends the text (Android) |
+| "Tell Kudez on WhatsApp I'm running late" | Opens WhatsApp with the message filled in |
+| "Send the minutes to my WhatsApp group" | Opens WhatsApp with the minutes; you pick the group |
+| "Write interview questions for a Python job" | Writes them and saves them on the task |
+| "Open YouTube" | Opens any app on your phone (Android) |
 
-Nothing is sent or added until you tap the button. "Do it for me" on a task writes the finished text, using your real tasks and plan. If it lacks something important, it asks you
-up to three short questions first.
+There is also a focus timer with breaks, a **Do it for me** button that drafts the work of a task, spoken progress updates in 11
+languages, statistics, reminders, and light and dark themes.
 
-WhatsApp lets other apps fill in a message, but not send it or choose a group. For minutes, the phone records a meeting in the room
-or on a laptop next to it (Android gives no app the sound of a call on the same phone). The website records an online meeting from
-its browser tab, in Chrome or Edge on a computer. Tell everyone that you are recording. Sarvam AI gets the audio; DOIT stores only
-the text. Recordings can be up to two hours, in English and the Indian languages Sarvam supports.
+## Getting started
 
-Contacts and texting are part of the Android app, which can also use the phone's
-calendar. **Connect Google** in Settings, on the website or in the app, to send email from Gmail and use Google Calendar in both apps; the
-server needs a [one-time setup](docs/google.md) first. Without it, emails and meetings open filled in, in your own apps. When a
-calendar is connected, the titles, times and places of your next two weeks go to the AI with each message. Contacts stay on the phone.
+You need [Docker](https://docs.docker.com/get-docker/) and a [Sarvam API key](https://dashboard.sarvam.ai).
 
-## The demo
+```sh
+git clone https://github.com/Fleur41/doit-ai-execution-agent-app.git
+cd doit-ai-execution-agent-app
+make setup            # creates .env with generated secrets
+$EDITOR .env          # add SARVAM_API_KEY
+make up
+```
 
-1. **Assistant:** tap the orb and say *"I have three hours today. I need to prepare for an interview, update my CV
-   and learn Python."* Saaras transcribes it; Sarvam 105B breaks it down.
-2. Review the tasks and the schedule. Edit anything, then **Approve**: the tasks are now in PostgreSQL.
-3. Press play on the first block to start a **focus session**. Log an interruption, then finish the task.
-4. In **Planner**, press **Can't do it** on a block (or let its time pass), then **Find a new time**, and approve.
-5. On **Today**, press **How am I doing?** to hear a progress update from Bulbul.
+Open <http://localhost:3000> and create an account. The API documentation is at <http://localhost:8000/docs>.
 
-## Sarvam AI
+- **Without a Sarvam key** the app still runs with a simple rule-based planner, but without voice, and says so.
+- **Gmail and Google Calendar** need a [one-time setup](docs/google.md) of about ten minutes. Without it, emails and meetings
+  open filled in, in your own apps.
+- **On a public server**, follow the [deployment guide](docs/deployment.md).
 
-| Model | Used for |
+## Android app
+
+The app in [`mobile/`](mobile) is written in Kotlin with Jetpack Compose, for Android 8 and later. It shares the account and data
+of the web app. Install Android Studio, connect a phone with USB debugging or start an emulator, then run:
+
+```sh
+make mobile           # builds, installs and opens DOIT
+make mic              # emulator only: lets it hear your computer's microphone
+```
+
+Run `make mic` again after restarting the emulator. For a hosted backend, build with
+`./gradlew assembleDebug -PdoitServer=https://your-server`. There is no iPhone app; the web app fits phone screens.
+
+## How it works
+
+```mermaid
+flowchart LR
+  Web[Web app<br>Next.js] --> API
+  Phone[Android app<br>Kotlin] --> API
+  API[FastAPI<br>agent, planner, services] --> DB[(PostgreSQL)]
+  API --> Redis[(Redis)]
+  Redis --> Worker[Celery worker<br>minutes, reminders]
+  Worker --> DB
+  API --> Sarvam[Sarvam AI]
+  Worker --> Sarvam
+  API --> Google[Gmail and<br>Google Calendar]
+```
+
+1. **Understand.** Sarvam 105B reads the request and chooses from a fixed set of tools. The server checks every argument.
+2. **Propose.** A tool that would change or send something only creates a card.
+3. **Approve.** You edit, approve or decline it. Approving twice never does it twice.
+4. **Carry out.** The server or your phone does it and records the result.
+
+The model decides what needs doing. Ordinary code decides when: the scheduler, the dates and the check for clashes do not depend
+on the model, so the same facts always give the same plan.
+
+| Sarvam model | Used for |
 |---|---|
-| `sarvam-105b` | Tool-calling agent, goal decomposition with a JSON schema, translating spoken updates |
-| `saaras:v4` | Speech to text with language detection |
-| `bulbul:v4-flash` | Spoken replies and progress updates in 11 languages |
+| `sarvam-105b` | Understanding requests, breaking down goals, minutes, promises, drafting and translation |
+| `saaras:v4` | Turning speech into text, and telling the speakers of a meeting apart |
+| `bulbul:v4-flash` | Speaking replies and progress updates |
 
-All calls go through [`services/sarvam/client.py`](backend/app/services/sarvam/client.py).
+**Built with** Python, FastAPI, SQLAlchemy, PostgreSQL, Redis and Celery; Next.js, TypeScript, Tailwind CSS and shadcn/ui; Kotlin
+and Jetpack Compose; Docker and GitHub Actions. The [architecture notes](docs/architecture/README.md) explain the decisions.
+
+## Privacy and safety
+
+- **You approve everything.** Nothing is sent, added or changed until you tap the button. The server enforces this, not the
+  prompt.
+- **The model has no direct access.** It cannot run code or SQL, approve its own suggestions or reach another user's data.
+- **Google access is narrow.** DOIT can send email and use calendar events. It cannot read your email. The access token is stored
+  encrypted.
+- **Recordings are not kept.** Sarvam AI receives the audio to write it down, and DOIT stores only the text.
+- **Your contact list stays on the phone.** The app looks a person up there and never uploads the list.
+- **What the AI sees.** Your messages, tasks and plans go to Sarvam AI. If a calendar is connected, so do the titles, times and
+  places of your next two weeks.
+
+Always tell people that you are recording them.
+
+## Limits
+
+- WhatsApp does not let other apps press Send or choose a group, so you do that last step.
+- Android does not let apps record a call on the same phone. Record a meeting in the room, or on a laptop next to the phone. The
+  website can record a meeting from a browser tab, in Chrome or Edge on a computer.
+- Recordings can be up to two hours, in English and the Indian languages that Sarvam supports.
+- The AI can mishear or misunderstand. Check a card before you approve it.
 
 ## Development
 
 ```sh
-make test             # backend tests in an isolated, throwaway PostgreSQL + Redis
+make test             # backend tests, in a throwaway PostgreSQL and Redis
 make lint
 make mobile-test
 make migration m="add something"
+make logs
 cd frontend && npm install && npm run dev      # expects the API on localhost:8000
 ```
 
-## Layout
+GitHub Actions checks the backend, the web app and the Android app on every push.
 
 | Path | Contents |
 |---|---|
-| `backend/` | FastAPI, SQLAlchemy, Celery, agent and Sarvam services |
-| `frontend/` | Next.js App Router, TypeScript, Tailwind, shadcn/ui |
-| `mobile/` | Android app: Kotlin, Jetpack Compose |
-| `docs/` | [Architecture](docs/architecture/README.md), [API](docs/api/README.md), [Google setup](docs/google.md), [deployment](docs/deployment.md) |
+| `backend/` | API, agent, planner, background jobs and their tests |
+| `frontend/` | Web app |
+| `mobile/` | Android app |
+| `docs/` | [Architecture](docs/architecture/README.md) · [API](docs/api/README.md) · [Demo](docs/demo.md) · [Google setup](docs/google.md) · [Deployment](docs/deployment.md) |
 
 ## Contributors
 

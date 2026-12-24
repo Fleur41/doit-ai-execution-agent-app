@@ -56,6 +56,12 @@ the job's id is stored. Every ten seconds the worker collects finished transcrip
 work starts, so two workers cannot do it twice, and trouble at Sarvam is retried for three hours. The phone keeps its recording
 until the server has accepted it, and a repeated upload is recognised by its `client_id`.
 
+**From minutes to finished work** (`services/ai/promises.py`): the model only answers small questions, each asked twice at once. First,
+where is somebody spoken to by name? The server works out from the lines before and after who that must be. Then, which numbered
+sentences hold a promise, who made it and which day was said? The server looks up the quote, computes the deadline and decides what
+belongs to the user. The result is ordinary proposals in a new conversation. Speech recognition guesses punctuation, so two known
+names with only a space between them ("Thank you, Daniel Asha. Can you…") are read as two people.
+
 Tool results and task titles are untrusted text. The worst a prompt injection can do is *propose* something, because
 the model has no way to approve, no `user_id` parameter, and no tool that runs code or SQL.
 
