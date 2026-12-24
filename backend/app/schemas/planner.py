@@ -22,13 +22,25 @@ class TaskDraft(StrictInput):
     depends_on: list[str] = Field([], max_length=10)
 
 
+class BusyTime(StrictInput):
+    """Time that is taken, from the calendar on the user's phone."""
+
+    starts_at: AwareDatetime
+    ends_at: AwareDatetime
+
+
+Busy = Annotated[list[BusyTime], Field(max_length=200)]
+
+
 class PlanRequest(StrictInput):
+    busy: Busy = []
     task_ids: list[uuid.UUID] | None = Field(None, max_length=50)
     available_minutes: int | None = Field(None, ge=10, le=960)
     start_at: AwareDatetime | None = None
 
 
 class RecoverRequest(StrictInput):
+    busy: Busy = []
     available_minutes: int | None = Field(None, ge=10, le=960)
 
 

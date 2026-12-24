@@ -31,6 +31,23 @@ make mobile           # installs and opens DOIT; the phone reaches the backend t
 To use a hosted backend, build with `./gradlew assembleDebug -PdoitServer=https://your-server`. Plain `http` works
 only in debug builds. There is no iPhone app; the web app fits phone screens.
 
+## What it does for you
+
+Say or type it, check the card, tap the button:
+
+| You say | DOIT does |
+|---|---|
+| "Do I have meetings today?" | Reads your phone's calendar and answers |
+| "Text Mum I'll be home by eight" | Finds Mum in your contacts and sends the text from your phone |
+| "Email Sam that I'll be late" | Writes the email and opens it, filled in, in your email app |
+| "Plan 30 minutes with Sam tomorrow about the launch" | Finds free time, warns about clashes, adds it to your calendar with an agenda, writes the invitation |
+| "Write interview questions for a Python job" | Writes them and saves them on the task (also the **Do it for me** button) |
+| "I have three hours: CV, interview, Python" | Breaks it down and schedules it around your meetings |
+
+Nothing is sent or added until you tap the button. Calendar, contacts and texting are part of the Android app. In the web
+app, texts, emails and meetings open filled in, in your own apps, and the calendar is not connected. When the calendar is
+connected, the titles, times and places of your next two weeks go to the AI with each message. Contacts stay on the phone.
+
 ## The demo
 
 1. **Assistant:** tap the orb and say *"I have three hours today. I need to prepare for an interview, update my CV

@@ -1,11 +1,13 @@
 package com.fleur41.doit
 
+import android.Manifest
 import android.content.Context
 import com.fleur41.doit.data.ApiException
 import com.fleur41.doit.data.Conversation
 import com.fleur41.doit.data.Execution
 import com.fleur41.doit.data.Message
 import com.fleur41.doit.data.Page
+import com.fleur41.doit.data.Preview
 import com.fleur41.doit.data.TaskDraft
 import com.fleur41.doit.data.body
 import com.fleur41.doit.data.json
@@ -80,7 +82,8 @@ class Chat(context: Context, private val app: AppModel, private val scope: Corou
         _state.update { it.copy(sending = message, error = null) }
         work = scope.launch {
             try {
-                val fields = body("content" to message.text, "conversation_id" to _state.value.conversation, "client_id" to message.id)
+                val fields = body("content" to message.text, "conversation_id" to _state.value.conversation, "client_id" to message.id,
+                    "calendar" to app.phone.meetings()?.let { json.encodeToJsonElement(it) })
                 val reply = app.api.post<Message>("/agent/messages", fields)
                 val mine = Message(message.id, reply.conversationId, "user", message.text, null, emptyList())
                 _state.update { it.copy(conversation = reply.conversationId, messages = it.messages + mine + reply, sending = null) }
@@ -112,6 +115,24 @@ class Chat(context: Context, private val app: AppModel, private val scope: Corou
 
     fun decide(execution: Execution, approve: Boolean) =
         app.change({ post<Execution>("/agent/executions/${execution.id}/${if (approve) "approve" else "reject"}") }, ::replace)
+
+    fun sendText(e: Execution, number: String, message: String) = act(e) {
+        if (app.phone.canText && app.phone.may(Manifest.permission.SEND_SMS)) app.phone.sendText(number, message)
+        else app.phone.openText(number, message)
+    }
+
+    fun openEmail(e: Execution, address: String, subject: String, text: String) = act(e) { app.phone.openEmail(address, subject, text) }
+
+    fun addMeeting(e: Execution, meeting: Preview.Meeting) = act(e) { app.phone.addMeeting(meeting) }
+
+    /** Does something on the phone once, then records it with the server. */
+    private fun act(e: Execution, action: suspend () -> Unit) = app.change({
+        if (!app.phone.hasFinished(e.id)) {
+            action()
+            app.phone.setFinished(e.id)
+        }
+        post<Execution>("/agent/executions/${e.id}/approve")
+    }, ::replace)
 
     fun edit(execution: Execution, tasks: List<TaskDraft>, minutes: Int, then: () -> Unit) = app.change({
         patch<Execution>("/agent/executions/${execution.id}", body("tasks" to json.encodeToJsonElement(tasks), "available_minutes" to minutes))

@@ -81,7 +81,7 @@ fun Planner(app: AppModel, user: User, work: Work, busy: Boolean, openFocus: () 
             for (minutes in row) Btn(duration(minutes), {
                 asking = false
                 val start = if (day == today) Instant.now() else day.at(user.preferences.workStart, zone)
-                app.change({ send("POST", "/planner/proposals", body("available_minutes" to minutes, "start_at" to start)) })
+                app.change({ send("POST", "/planner/proposals", body("available_minutes" to minutes, "start_at" to start, "busy" to app.busyTimes())) })
             }, Modifier.weight(1f), Kind.Soft)
         }
     }

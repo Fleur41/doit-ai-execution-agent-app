@@ -34,7 +34,7 @@ from app.schemas.agent import DraftEdit, MessageIn
 from app.services.ai.basic_planner import basic_drafts, parse_minutes
 from app.services.ai.goal_planner import tidy
 from app.services.planner.service import PlannerService
-from app.services.sarvam.client import AIUnavailable, SarvamService, ToolCall
+from app.services.sarvam.client import AIUnavailable, ChatResult, SarvamService, ToolCall
 
 log = logging.getLogger("doit.agent")
 
@@ -48,6 +48,7 @@ class ExecutionAgent:
     # --- conversation ---------------------------------------------------------------------------------------
 
     def handle(self, data: MessageIn) -> Message:
+        self.ctx.calendar = data.calendar
         if data.conversation_id:
             conversation = get_owned(self.db, Conversation, self.user.id, data.conversation_id)
         else:
@@ -126,11 +127,18 @@ class ExecutionAgent:
                 self._fill(execution, outcome, destructive=tool.destructive)
                 if tool.execute_args is PlanRef:
                     self._retire_replaced_plans(message_id)
-                feedback = {"status": "awaiting_approval", "summary": outcome.summary, "preview": outcome.preview}
+                if tool.on_device:
+                    self._retire_earlier_versions(message_id, tool.name, outcome.summary)
+                feedback = {"status": "awaiting_approval", "summary": outcome.summary}
+                if tool.name in ("send_text", "send_email"):  # given the whole message, the model repeats it
+                    feedback["note"] = "The message is on the card. Do not repeat it."
+                    feedback["user_must_fill_in"] = outcome.preview.get("blanks", [])
+                else:
+                    feedback["preview"] = outcome.preview
             else:
                 execution.status, execution.result = ExecutionStatus.executed, outcome
                 execution.resolved_at = utcnow()
-                feedback = outcome
+                feedback = tool.feedback(outcome) if tool.feedback else outcome
         except AIUnavailable:
             raise
         except (AppError, ValidationError) as exc:
@@ -166,6 +174,18 @@ class ExecutionAgent:
                 self.db.delete(old)  # the model changed its mind within one reply; show only the final version
             else:
                 old.status, old.resolved_at = ExecutionStatus.rejected, utcnow()
+
+    def _retire_earlier_versions(self, message_id: uuid.UUID, tool: str, summary: str) -> None:
+        """After "make it half past eight", the text that says eight must not be sendable any more."""
+        conversation = select(Message.conversation_id).where(Message.id == message_id).scalar_subquery()
+        earlier = self.db.scalars(
+            select(AgentExecution).join(Message).where(
+                Message.conversation_id == conversation, AgentExecution.tool == tool,
+                AgentExecution.status == ExecutionStatus.proposed, AgentExecution.summary == summary[:300],
+            )
+        )
+        for old in earlier:
+            old.status, old.resolved_at = ExecutionStatus.rejected, utcnow()
 
     def _already_waiting(self, message_id: uuid.UUID, tool: str, proposal: Proposal) -> bool:
         """The model sometimes repeats a suggestion the user has not answered yet."""
@@ -214,8 +234,9 @@ class ExecutionAgent:
         execution = self._pending(execution_id)
         if execution.tool != "plan_goals":
             raise AppError("This suggestion cannot be edited.", code="not_editable")
-        args = PlanDrafts(tasks=tidy(data.tasks), available_minutes=data.available_minutes)
-        schedule = PlannerService(self.db, self.user).preview(args.tasks, args.available_minutes)
+        busy = PlanDrafts.model_validate(execution.arguments).busy
+        args = PlanDrafts(tasks=tidy(data.tasks), available_minutes=data.available_minutes, busy=busy)
+        schedule = PlannerService(self.db, self.user, busy).preview(args.tasks, args.available_minutes)
         execution.arguments = args.model_dump(mode="json")
         execution.preview = drafts_preview(args, schedule)
         self.db.commit()
@@ -271,15 +292,38 @@ class ExecutionAgent:
         )
         snapshot = {
             "open_tasks": [brief(t) for t in TaskRepository(self.db, self.user.id).open(limit=25)],
-            "missed": [b.title for b in PlannerService(self.db, self.user).unrecovered()],
+            "missed": [b.title for b in self.ctx.planner().unrecovered()],
+            "calendar": self._calendar(),
             "earlier_suggestions": [{"what": e.summary, "outcome": e.status} for e in recent],
         }
+        self.ctx.last_work = self._last_work(conversation_id)
+        if self.ctx.last_work:
+            snapshot["last_text_you_wrote"] = f"{self.ctx.last_work[:80]}… (use do_work to change it)"
         return AGENT_PROMPT.format(
             name=json.dumps(self.user.full_name, ensure_ascii=False), now=now.isoformat(timespec="minutes"),
             weekday=now.strftime("%A"), timezone=prefs.timezone,
             work_hours=f"{prefs.work_start:%H:%M} to {prefs.work_end:%H:%M}",
             snapshot=json.dumps(localize(snapshot, zone(self.user)), ensure_ascii=False),
         )
+
+    def _calendar(self) -> list[dict[str, Any]] | None:
+        if self.ctx.calendar is None:
+            return None
+        events = sorted(self.ctx.calendar, key=lambda e: e.starts_at)[:60]
+        return [e.model_dump(mode="json", exclude_defaults=True) for e in events]
+
+    def _last_work(self, conversation_id: uuid.UUID) -> str:
+        result = self.db.scalar(
+            select(AgentExecution.result)
+            .join(Message)
+            .where(
+                Message.conversation_id == conversation_id, AgentExecution.tool == "do_work",
+                AgentExecution.status == ExecutionStatus.executed,
+            )
+            .order_by(AgentExecution.created_at.desc())
+            .limit(1)
+        )
+        return result["text"] if result else ""
 
     def _history(self, conversation_id: uuid.UUID, exclude: uuid.UUID) -> list[dict[str, Any]]:
         rows: Sequence[Message] = self.db.scalars(
@@ -288,10 +332,31 @@ class ExecutionAgent:
             .order_by(Message.created_at.desc())
             .limit(self.settings.agent_history_messages)
         ).all()
-        history = [{"role": m.role, "content": m.content[:4000]} for m in reversed(rows)]
+        history: list[dict[str, Any]] = []
+        for m in reversed(rows):
+            history += self._past_calls(m)
+            history.append({"role": m.role, "content": m.content[:4000]})
         while history and history[0]["role"] != MessageRole.user:
             history.pop(0)  # a conversation must open with the user
         return history
+
+    @staticmethod
+    def _past_calls(message: Message) -> list[dict[str, Any]]:
+        """The tool calls behind an earlier reply. Shown only its own sentences, the model learns to write
+        "I've drafted the email" without calling anything."""
+        calls = []
+        for e in message.executions:
+            tool = TOOLS.get(e.tool)
+            # Plans are stored in another form than the model sent, so they would be a wrong example.
+            if tool and e.status != ExecutionStatus.failed and tool.execute_args in (None, tool.args):
+                calls.append(ToolCall(f"past-{e.id}", e.tool, json.dumps(e.arguments, ensure_ascii=False)[:3000]))
+        if not calls:
+            return []
+        status = {f"past-{e.id}": e.status for e in message.executions}
+        results = [
+            {"role": "tool", "tool_call_id": c.id, "content": json.dumps({"status": status[c.id]})} for c in calls
+        ]
+        return [ChatResult("", calls).as_message(), *results]
 
     def _earlier_reply(self, client_id: uuid.UUID) -> Message:
         question = self.db.scalars(

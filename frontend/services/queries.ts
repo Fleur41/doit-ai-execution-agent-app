@@ -111,6 +111,10 @@ export const useSaveTask = () =>
   useWork(({ id, data }: { id?: string; data: TaskInput }) =>
     id ? api.patch<Task>(`/tasks/${id}`, data) : api.post<Task>("/tasks", data),
   );
+export const useDoTask = () =>
+  useWork(({ id, instructions }: { id: string; instructions: string }) =>
+    api.post<Task>(`/tasks/${id}/do`, { instructions }),
+  );
 export const useDeleteTask = () => useWork((id: string) => api.delete<void>(`/tasks/${id}`));
 export const useToggleStep = () =>
   useWork(({ task, step, done }: { task: string; step: string; done: boolean }) =>

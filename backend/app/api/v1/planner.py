@@ -18,12 +18,12 @@ def get_day(db: Db, user: CurrentUser, day: date | None = None):
 
 @router.post("/proposals", response_model=PlanOut, status_code=201)
 def propose(data: PlanRequest, db: Db, user: CurrentUser):
-    return PlannerService(db, user).propose(data.task_ids, data.available_minutes, data.start_at)
+    return PlannerService(db, user, data.busy).propose(data.task_ids, data.available_minutes, data.start_at)
 
 
 @router.post("/recover", response_model=PlanOut, status_code=201)
 def recover(data: RecoverRequest, db: Db, user: CurrentUser):
-    return PlannerService(db, user).recover(data.available_minutes)
+    return PlannerService(db, user, data.busy).recover(data.available_minutes)
 
 
 @router.post("/plans/{plan_id}/approve", response_model=PlanOut)

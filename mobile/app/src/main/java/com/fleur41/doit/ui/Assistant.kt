@@ -51,6 +51,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -157,7 +158,7 @@ private fun Conversation(app: AppModel, user: User, state: ChatState, busy: Bool
                         if (speaking) "Stop reading" else "Read aloud", tint = Palette.Lilac, fill = Color.Transparent,
                     ) { if (speaking) app.speaker.stop() else app.speaker.speak(m.content, user.preferences.language) }
                 }
-                for (e in m.executions) ExecutionCard(e, app.chat, app.zone(user), busy, open)
+                for (e in m.executions) ExecutionCard(e, app, app.zone(user), busy, open)
             }
         }
         state.sending?.let { sending ->
@@ -191,6 +192,7 @@ private fun Composer(state: ChatState, voiceReady: Boolean, toggleMic: () -> Uni
         .border(1.dp, Palette.Line, RoundedCornerShape(30.dp)).padding(start = 18.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
     Arrangement.spacedBy(8.dp), Alignment.Bottom,
 ) {
+    val focus = LocalFocusManager.current
     var draft by rememberSaveable { mutableStateOf("") }
     val typed = draft.isNotBlank()
     BasicTextField(
@@ -207,6 +209,7 @@ private fun Composer(state: ChatState, voiceReady: Boolean, toggleMic: () -> Uni
             if (typed) {
                 send(draft)
                 draft = ""
+                focus.clearFocus() // closes the keyboard, which would hide the reply
             } else toggleMic()
         },
         Alignment.Center,

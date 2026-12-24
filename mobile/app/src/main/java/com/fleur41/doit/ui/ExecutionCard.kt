@@ -25,7 +25,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import com.fleur41.doit.Chat
+import com.fleur41.doit.AppModel
 import com.fleur41.doit.data.Execution
 import com.fleur41.doit.data.ExecutionStatus
 import com.fleur41.doit.data.Preview
@@ -43,7 +43,12 @@ private val TOOLS = mapOf(
     "list_tasks" to "Looked through your tasks",
     "prioritize_tasks" to "Ranked your open tasks",
     "start_focus_session" to "Started a focus session",
+    "do_work" to "Wrote this for you",
     "complete_task" to "Marked a task as done",
+    "find_free_time" to "Looked for free time",
+    "send_text" to "Prepared a text",
+    "send_email" to "Prepared an email",
+    "plan_meeting" to "Planned a meeting",
     "get_productivity_summary" to "Checked your progress",
 )
 
@@ -62,15 +67,21 @@ private fun Receipt(status: ExecutionStatus, text: String, link: String? = null,
 
 /** One thing the agent did, or wants to do. Anything that changes data waits here for approval. */
 @Composable
-fun ExecutionCard(e: Execution, chat: Chat, zone: ZoneId, busy: Boolean, open: (String) -> Unit) {
+fun ExecutionCard(e: Execution, app: AppModel, zone: ZoneId, busy: Boolean, open: (String) -> Unit) {
+    val chat = app.chat
     var editing by remember(e.id) { mutableStateOf(false) }
     val preview = e.preview
+    val written = (e.result?.get("text") as? JsonPrimitive)?.content
+    if (e.tool == "do_work" && e.status == ExecutionStatus.Executed && written != null) return Panel { WorkText(written) }
     if (preview == null) {
         val label = TOOLS[e.tool] ?: e.tool.replace('_', ' ')
         val timer = e.tool == "start_focus_session" && e.status == ExecutionStatus.Executed
         return Receipt(e.status, if (e.status == ExecutionStatus.Failed) "Couldn't do this: ${label.lowercase()}" else label, if (timer) "Open timer" else null) { open("focus") }
     }
     if (e.status == ExecutionStatus.Rejected) return Receipt(e.status, "Declined: ${e.summary}")
+    val onPhone = preview is Preview.Text || preview is Preview.Email || preview is Preview.Meeting
+    if (onPhone && e.status == ExecutionStatus.Executed) return Receipt(e.status, if (preview is Preview.Email) "Opened in your email app: ${e.summary}" else "Done: ${e.summary}")
+    if (onPhone) return DeviceAction(app, e, zone, busy)
     if (e.status == ExecutionStatus.Executed) {
         val planned = e.result?.get("plan").let { it != null && it != JsonNull }
         return Receipt(e.status, "Done: ${e.summary}", if (planned) "Open planner" else "Open tasks") { open(if (planned) "planner" else "tasks") }
@@ -108,6 +119,7 @@ private fun PreviewBody(preview: Preview, zone: ZoneId) {
         is Preview.Changes -> for ((key, value) in preview.after) {
             Txt("${key.replace('_', ' ')}: ${show(key, value, zone)}", color = Palette.Muted)
         }
+        is Preview.Text, is Preview.Email, is Preview.Meeting -> Unit // shown by DeviceAction
         Preview.Delete -> Txt("This can't be undone.", color = Palette.Muted)
     }
 }

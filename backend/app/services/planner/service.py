@@ -1,6 +1,6 @@
 import uuid
 from collections.abc import Sequence
-from datetime import date, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 
 from sqlalchemy import exists, select, update
 from sqlalchemy.orm import Session, aliased
@@ -11,9 +11,9 @@ from app.models import DailyPlan, FocusSession, ScheduledTask, Task, User
 from app.models.enums import OPEN_STATUSES, BlockKind, BlockStatus, FocusStatus, PlanStatus, TaskSource
 from app.repositories.base import get_owned
 from app.repositories.tasks import TaskRepository
-from app.schemas.planner import TaskDraft
+from app.schemas.planner import BusyTime, TaskDraft
 from app.schemas.tasks import TaskCreate
-from app.services.planner.engine import Item, Schedule, build_schedule, order_items
+from app.services.planner.engine import Item, Schedule, build_schedule, free_slots, order_items
 from app.services.productivity.service import ProductivityService
 from app.services.tasks.service import TaskService
 
@@ -21,8 +21,9 @@ STALE_AFTER = timedelta(minutes=15)
 
 
 class PlannerService:
-    def __init__(self, db: Session, user: User):
+    def __init__(self, db: Session, user: User, busy: Sequence[BusyTime] = ()):
         self.db, self.user = db, user
+        self.busy = [(b.starts_at, b.ends_at) for b in busy]
         self.tasks = TaskRepository(db, user.id)
 
     # --- reading ---------------------------------------------------------------------------------------
@@ -57,6 +58,19 @@ class PlannerService:
             )
             .order_by(ScheduledTask.starts_at)
         ).all()
+
+    def free_time(self, day: date, minutes: int) -> list[tuple[datetime, datetime]]:
+        """Gaps of at least `minutes` in the work hours of a day, around the calendar and the current plan."""
+        prefs, tz = self.user.preferences, zone(self.user)
+        start = self._start(datetime.combine(day, prefs.work_start, tz).astimezone(UTC))
+        end = datetime.combine(day, prefs.work_end, tz).astimezone(UTC)
+        plan = self.active(day)
+        planned = [
+            (b.starts_at, b.ends_at) for b in (plan.blocks if plan else [])
+            if b.kind == BlockKind.task and b.status == BlockStatus.scheduled
+        ]
+        gaps = free_slots(start, end, self.busy + planned) if start < end else []
+        return [(a, b) for a, b in gaps if b - a >= timedelta(minutes=minutes)]
 
     def prioritized(self) -> list[Task]:
         tasks = self.tasks.open()
@@ -285,7 +299,7 @@ class PlannerService:
         return build_schedule(
             items, start=start, available_minutes=available,
             focus_minutes=prefs.focus_minutes, break_minutes=prefs.break_minutes,
-            busy=[(b.starts_at, b.ends_at) for b in kept if b.status == BlockStatus.scheduled],
+            busy=self.busy + [(b.starts_at, b.ends_at) for b in kept if b.status == BlockStatus.scheduled],
         )
 
     @staticmethod

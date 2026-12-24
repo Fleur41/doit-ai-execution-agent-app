@@ -1,13 +1,16 @@
 import uuid
-from typing import Literal
+from typing import Annotated, Literal
 
-from fastapi import APIRouter, Query
+from fastapi import APIRouter, Depends, Query
 
 from app.api.deps import CurrentUser, Db, Limit, Offset
+from app.core.rate_limit import hit
 from app.models.enums import OPEN_STATUSES, TaskStatus
 from app.schemas.common import Page
-from app.schemas.tasks import StepUpdate, TaskCreate, TaskOut, TaskUpdate
+from app.schemas.tasks import DoTask, StepUpdate, TaskCreate, TaskOut, TaskUpdate
+from app.services.ai.doer import TaskDoer
 from app.services.planner.service import PlannerService
+from app.services.sarvam.client import SarvamService, get_sarvam
 from app.services.tasks.service import TaskService
 
 router = APIRouter(prefix="/tasks", tags=["tasks"])
@@ -48,6 +51,16 @@ def update_task(task_id: uuid.UUID, data: TaskUpdate, db: Db, user: CurrentUser)
 @router.patch("/{task_id}/steps/{step_id}", response_model=TaskOut)
 def update_step(task_id: uuid.UUID, step_id: uuid.UUID, data: StepUpdate, db: Db, user: CurrentUser):
     return TaskService(db, user).set_step(task_id, step_id, data.is_done)
+
+
+@router.post("/{task_id}/do", response_model=TaskOut)
+def do_task(
+    task_id: uuid.UUID, data: DoTask, db: Db, user: CurrentUser, sarvam: Annotated[SarvamService, Depends(get_sarvam)]
+):
+    """Writes what the task needs (an email, notes, questions, a checklist) and saves it on the task."""
+    hit("agent", str(user.id), 15)
+    TaskDoer(db, user, sarvam).run(data.instructions or "Do this task for me.", task_id)
+    return TaskService(db, user).get(task_id)
 
 
 @router.delete("/{task_id}", status_code=204)

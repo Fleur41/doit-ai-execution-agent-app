@@ -79,7 +79,7 @@ private fun TaskCard(app: AppModel, t: Task, zone: ZoneId, busy: Boolean, open: 
                     Txt(t.priority.name, size = 12, weight = FontWeight.SemiBold, color = t.priority.color)
                 }
                 val steps = if (t.steps.isEmpty()) "" else " · ${t.steps.count { it.isDone }}/${t.steps.size} steps"
-                Txt(duration(t.estimatedMinutes) + steps, size = 13, color = Palette.Muted)
+                Txt(duration(t.estimatedMinutes) + steps + if (t.output.isEmpty()) "" else " · work ready", size = 13, color = Palette.Muted)
                 if (t.deadline != null && !t.done) Txt((if (overdue) "Overdue: " else "Due ") + dueLabel(t.deadline, zone, now), size = 13, color = if (overdue) Palette.Red else Palette.Muted)
             }
         }
@@ -93,6 +93,7 @@ private fun TaskCard(app: AppModel, t: Task, zone: ZoneId, busy: Boolean, open: 
             )
             Txt(s.title, size = 14, color = if (s.isDone) Palette.Muted else Palette.Text)
         }
+        TaskWork(app, t, busy)
         Btn("Edit task", { open("task?id=${t.id}") }, Modifier.fillMaxWidth(), Kind.Soft, Icons.Rounded.Edit, small = true)
     }
 }

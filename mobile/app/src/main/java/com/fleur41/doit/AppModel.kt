@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import com.fleur41.doit.data.Api
 import com.fleur41.doit.data.ApiException
 import com.fleur41.doit.data.Briefing
+import com.fleur41.doit.data.CalendarEvent
 import com.fleur41.doit.data.FocusSession
 import com.fleur41.doit.data.Page
 import com.fleur41.doit.data.PlanDay
@@ -71,6 +72,11 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     val breakUntil = MutableStateFlow<Instant?>(null)
     val briefing = MutableStateFlow<Briefing?>(null)
 
+    val phone = Phone(app)
+
+    /** The phone's calendar, or null when it is not connected. */
+    val meetings = MutableStateFlow<List<CalendarEvent>?>(null)
+
     val speaker = Speaker(app, viewModelScope, api, ::notify)
     val chat = Chat(app, this, viewModelScope)
 
@@ -128,6 +134,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     }
 
     suspend fun refresh() {
+        meetings.value = phone.meetings()
         try {
             coroutineScope {
                 val day = plannerDay.value
@@ -198,6 +205,10 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         briefing.value = it
         if (voiceReady.value) speaker.speak(it.text, it.language)
     }
+
+    /** Meeting times for the planner, so that tasks are not scheduled over them. */
+    fun busyTimes() = meetings.value.orEmpty().filterNot { it.allDay }
+        .map { body("starts_at" to it.startsAt, "ends_at" to it.endsAt) }
 
     fun zone(user: User): ZoneId = ZoneId.of(user.preferences.timezone)
 

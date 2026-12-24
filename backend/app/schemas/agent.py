@@ -5,13 +5,21 @@ from typing import Any
 from pydantic import Field
 
 from app.schemas.common import ApiModel, StrictInput
-from app.schemas.planner import TaskDraft
+from app.schemas.planner import BusyTime, TaskDraft
+
+
+class CalendarEvent(BusyTime):
+    title: str = Field("Busy", max_length=200)
+    place: str = Field("", max_length=200)
+    all_day: bool = False
 
 
 class MessageIn(StrictInput):
     content: str = Field(min_length=1, max_length=4000)
     conversation_id: uuid.UUID | None = None
     client_id: uuid.UUID
+    # Sent by the phone app when the user allows it. Used for this message only, never stored as a calendar.
+    calendar: list[CalendarEvent] | None = Field(None, max_length=200)
 
 
 class ExecutionOut(ApiModel):

@@ -5,11 +5,12 @@ import Link from "next/link";
 import { useState } from "react";
 
 import { Warnings } from "@/components/app/plan-cards";
+import { WorkText } from "@/components/app/work";
 import { Timeline } from "@/components/app/timeline";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useUser } from "@/hooks/use-user";
-import { dueLabel, duration } from "@/lib/format";
+import { dueLabel, duration, time } from "@/lib/format";
 import { useExecution } from "@/services/queries";
 import type { Execution, Preview, TaskDraft } from "@/types/api";
 
@@ -17,7 +18,12 @@ const TOOL_LABELS: Record<string, string> = {
   list_tasks: "Looked through your tasks",
   prioritize_tasks: "Ranked your open tasks",
   start_focus_session: "Started a focus session",
+  do_work: "Wrote this for you",
   complete_task: "Marked a task as done",
+  find_free_time: "Looked for free time",
+  send_text: "Prepared a text",
+  send_email: "Prepared an email",
+  plan_meeting: "Planned a meeting",
   get_productivity_summary: "Checked your progress",
 };
 
@@ -26,6 +32,9 @@ export function ExecutionCard({ execution, conversationId }: { execution: Execut
   const [editing, setEditing] = useState(false);
   const { preview, status } = execution;
 
+  if (execution.tool === "do_work" && status === "executed" && typeof execution.result?.text === "string") {
+    return <WorkText text={execution.result.text} />;
+  }
   if (!preview) {
     // Tools that ran immediately leave a one-line receipt.
     const label = TOOL_LABELS[execution.tool] ?? execution.tool.replaceAll("_", " ");
@@ -45,6 +54,17 @@ export function ExecutionCard({ execution, conversationId }: { execution: Execut
     return (
       <p className="flex items-center gap-2 text-sm text-muted-foreground">
         <X className="size-4" /> Declined: {execution.summary}
+      </p>
+    );
+  }
+  const link = handOff(preview);
+  if (status === "executed" && link) {
+    return (
+      <p className="flex items-center gap-2">
+        <Check className="size-5 shrink-0 text-success" />
+        <span>
+          Opened in your {link.app}: {execution.summary}
+        </span>
       </p>
     );
   }
@@ -85,13 +105,24 @@ export function ExecutionCard({ execution, conversationId }: { execution: Execut
           )}
           {open && (
             <div className="flex flex-wrap gap-2">
-              <Button
+              {link && (
+                <a
+                  className={buttonVariants()}
+                  href={link.href}
+                  target={link.href.startsWith("https:") ? "_blank" : undefined}
+                  rel="noreferrer"
+                  onClick={() => act.mutate({ id: execution.id, action: "approve" })}
+                >
+                  Open in {link.app}
+                </a>
+              )}
+              {!link && <Button
                 variant={execution.destructive ? "destructive" : "default"}
                 disabled={act.isPending}
                 onClick={() => act.mutate({ id: execution.id, action: "approve" })}
               >
                 {act.isPending ? "Working…" : status === "failed" ? "Try again" : execution.destructive ? "Delete" : "Approve"}
-              </Button>
+              </Button>}
               {preview.type === "drafts" && (
                 <Button variant="outline" disabled={act.isPending} onClick={() => setEditing(true)}>
                   <Pencil /> Edit
@@ -171,8 +202,66 @@ function PreviewBody({ preview }: { preview: Preview }) {
           ))}
         </dl>
       );
+    case "text":
+      return (
+        <>
+          <Quote>{preview.message}</Quote>
+          {!isPhone(preview.to) && (
+            <p className="text-sm text-muted-foreground">
+              Choose {preview.to} in your messages app. The DOIT Android app finds contacts and sends for you.
+            </p>
+          )}
+        </>
+      );
+    case "email":
+      return (
+        <>
+          <p className="font-medium">{preview.subject}</p>
+          <Quote>{preview.body}</Quote>
+          {preview.blanks.length > 0 && <p className="text-sm text-warning">Fill in before you send: {preview.blanks.join(", ")}</p>}
+        </>
+      );
+    case "meeting":
+      return (
+        <>
+          <p className="font-medium">
+            {dueLabel(preview.starts_at, timezone)} to {time(preview.ends_at, timezone)}
+          </p>
+          {preview.people.length > 0 && <p className="text-sm text-muted-foreground">With {preview.people.join(", ")}</p>}
+          {preview.place && <p className="text-sm text-muted-foreground">{preview.place}</p>}
+          {preview.agenda && <Quote>{preview.agenda}</Quote>}
+          {preview.conflicts.length > 0 && <p className="text-sm text-warning">Overlaps with {preview.conflicts.join(", ")}</p>}
+        </>
+      );
     case "delete":
       return <p className="text-sm text-muted-foreground">This can&apos;t be undone.</p>;
+  }
+}
+
+const Quote = ({ children }: { children: string }) => (
+  <p className="rounded-2xl bg-secondary p-4 text-sm whitespace-pre-wrap">{children}</p>
+);
+const isPhone = (to: string) => /^[+\d][\d\s()-]{2,}$/.test(to);
+
+/** Texts, emails and meetings are finished in the user's own apps, with everything filled in. */
+function handOff(preview: Preview): { app: string; href: string } | null {
+  const text = encodeURIComponent;
+  switch (preview.type) {
+    case "text":
+      return { app: "messages app", href: `sms:${isPhone(preview.to) ? preview.to.replace(/[^+\d]/g, "") : ""}?&body=${text(preview.message)}` };
+    case "email": {
+      const to = preview.to.includes("@") ? text(preview.to).replaceAll("%40", "@") : "";
+      return { app: "email app", href: `mailto:${to}?subject=${text(preview.subject)}&body=${text(preview.body)}` };
+    }
+    case "meeting": {
+      const stamp = (at: string) => new Date(at).toISOString().replace(/[-:]|\.\d+/g, "");
+      const notes = [preview.agenda, preview.people.length ? `With: ${preview.people.join(", ")}` : ""].filter(Boolean).join("\n\n");
+      const dates = `${stamp(preview.starts_at)}/${stamp(preview.ends_at)}`;
+      const query = new URLSearchParams({ action: "TEMPLATE", text: preview.title, dates, details: notes, location: preview.place });
+      return { app: "Google Calendar", href: `https://calendar.google.com/calendar/render?${query}` };
+    }
+    default:
+      return null;
   }
 }
 

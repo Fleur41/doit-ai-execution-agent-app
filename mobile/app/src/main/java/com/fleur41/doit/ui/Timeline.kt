@@ -144,6 +144,6 @@ fun RecoveryCard(app: AppModel, missed: List<Block>, busy: Boolean, openPlanner:
                 Txt("DOIT can find a new time that fits around the rest.", size = 13, color = Palette.Muted, align = TextAlign.Start)
             }
         }
-        Btn("Find a new time", { app.change({ post<Plan>("/planner/recover", com.fleur41.doit.data.body("available_minutes" to null)) }) { openPlanner(it.planDate) } }, Modifier.fillMaxWidth(), enabled = !busy)
+        Btn("Find a new time", { app.change({ post<Plan>("/planner/recover", com.fleur41.doit.data.body("available_minutes" to null, "busy" to app.busyTimes())) }) { openPlanner(it.planDate) } }, Modifier.fillMaxWidth(), enabled = !busy)
     }
 }

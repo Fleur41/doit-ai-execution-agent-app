@@ -55,7 +55,7 @@ def test_requests_sent_to_sarvam(client, sarvam):
     first, second, third = (sarvam.body(i) for i in range(3))
     assert sarvam.requests[0].url.path == "/v1/chat/completions"
     assert sarvam.requests[0].headers["api-subscription-key"] == "test-key"
-    assert first["model"] == "sarvam-105b" and len(first["tools"]) == len(TOOLS) == 11
+    assert first["model"] == "sarvam-105b" and len(first["tools"]) == len(TOOLS) == 16
     assert second["response_format"]["type"] == "json_schema" and "tools" not in second
     assert [m["role"] for m in third["messages"]] == ["system", "user", "assistant", "tool"]
     assert json.loads(third["messages"][3]["content"])["status"] == "awaiting_approval"

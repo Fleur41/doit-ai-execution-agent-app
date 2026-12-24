@@ -1,12 +1,13 @@
 "use client";
 
 import { cn } from "cn";
-import { ChevronDown, MoreHorizontal, Play, Plus, Search } from "lucide-react";
+import { ChevronDown, MoreHorizontal, Play, Plus, Search, Sparkles } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useDeferredValue, useState } from "react";
 
 import { PageHeader } from "@/components/app/page-header";
 import { TaskDialog } from "@/components/app/task-dialog";
+import { WorkDialog } from "@/components/app/work";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
@@ -124,6 +125,7 @@ export default function TasksPage() {
 
 function TaskRow({ task, onEdit, onDelete }: { task: Task; onEdit: () => void; onDelete: () => void }) {
   const [open, setOpen] = useState(false);
+  const [working, setWorking] = useState(false);
   const save = useSaveTask();
   const toggle = useToggleStep();
   const start = useStartFocus();
@@ -164,6 +166,11 @@ function TaskRow({ task, onEdit, onDelete }: { task: Task; onEdit: () => void; o
             <ChevronDown className={cn("transition-transform", open && "rotate-180")} />
           </Button>
         )}
+        {(!done || task.output) && (
+          <Button variant="outline" size="sm" aria-label={`${task.output ? "See work for" : "Do"} ${task.title}`} onClick={() => setWorking(true)}>
+            <Sparkles /> <span className="hidden sm:inline">{task.output ? "See work" : "Do it for me"}</span>
+          </Button>
+        )}
         {!done && (
           <Button
             variant="ghost"
@@ -186,6 +193,7 @@ function TaskRow({ task, onEdit, onDelete }: { task: Task; onEdit: () => void; o
           </DropdownMenuContent>
         </DropdownMenu>
       </div>
+      {working && <WorkDialog task={task} onClose={() => setWorking(false)} />}
       {open && (
         <ul className="mt-2 grid gap-1 pl-8">
           {task.steps.map((s) => (

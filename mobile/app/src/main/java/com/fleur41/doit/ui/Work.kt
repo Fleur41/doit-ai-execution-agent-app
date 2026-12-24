@@ -1,0 +1,69 @@
+package com.fleur41.doit.ui
+
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.content.Intent
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.Share
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import com.fleur41.doit.AppModel
+import com.fleur41.doit.data.Task
+import com.fleur41.doit.data.body
+
+/** Text that DOIT wrote, ready to copy or to pass to any other app, such as email or WhatsApp. */
+@Composable
+fun WorkText(text: String) {
+    val context = LocalContext.current
+    SelectionContainer {
+        Txt(text, Modifier.fillMaxWidth().background(Palette.Raised, RoundedCornerShape(18.dp)).padding(16.dp), size = 14)
+    }
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Btn("Copy", {
+            val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+            clipboard.setPrimaryClip(ClipData.newPlainText("DOIT", text))
+        }, Modifier.weight(1f), Kind.Soft, Icons.Rounded.ContentCopy, small = true)
+        Btn("Send with…", {
+            val (subject, message) = splitEmail(text)
+            val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, message)
+            if (subject != null) send.putExtra(Intent.EXTRA_SUBJECT, subject)
+            context.startActivity(Intent.createChooser(send, null))
+        }, Modifier.weight(1f), Kind.Soft, Icons.Rounded.Share, small = true)
+    }
+}
+
+/** An email starts with "Subject: …". Returns the subject, or null when it is not an email, and the message. */
+fun splitEmail(text: String): Pair<String?, String> {
+    val first = text.lineSequence().first()
+    if (!first.startsWith("Subject:")) return null to text
+    return first.removePrefix("Subject:").trim() to text.removePrefix(first).trim()
+}
+
+/** Lets DOIT do a task, shows what it wrote, and takes changes. */
+@Composable
+fun TaskWork(app: AppModel, task: Task, busy: Boolean) {
+    var note by rememberSaveable { mutableStateOf("") }
+    if (task.output.isNotEmpty()) WorkText(task.output)
+    if (task.done) return
+    val written = task.output.isNotEmpty()
+    Field(if (written) "What should change?" else "Anything DOIT should know? (optional)", note, { note = it.take(2000) })
+    Btn(if (written) "Do it again" else "Do it for me", {
+        app.change({ post<Task>("/tasks/${task.id}/do", body("instructions" to note.trim())) }) { note = "" }
+    }, Modifier.fillMaxWidth(), icon = Icons.Rounded.AutoAwesome, working = busy)
+}

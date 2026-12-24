@@ -37,6 +37,7 @@ class Task(Entity):
     estimated_minutes: Mapped[int] = mapped_column(default=30)
     deadline: Mapped[datetime | None]
     completed_at: Mapped[datetime | None]
+    output: Mapped[str] = mapped_column(Text, default="", server_default="")  # what DOIT wrote for this task
 
     steps: Mapped[list["TaskStep"]] = relationship(
         cascade="all, delete-orphan", order_by="TaskStep.position", lazy="selectin"

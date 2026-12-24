@@ -39,6 +39,8 @@ export interface Task {
   deadline: string | null;
   completed_at: string | null;
   created_at: string;
+  /** What DOIT wrote for this task, or an empty string. */
+  output: string;
   steps: Step[];
   depends_on_ids: string[];
 }
@@ -149,6 +151,18 @@ export type Preview =
   | { type: "plan"; plan: Plan }
   | { type: "task"; task: TaskDraft }
   | { type: "changes"; title: string; before: Record<string, unknown>; after: Record<string, unknown> }
+  | { type: "text"; to: string; message: string }
+  | { type: "email"; to: string; subject: string; body: string; blanks: string[] }
+  | {
+      type: "meeting";
+      title: string;
+      starts_at: string;
+      ends_at: string;
+      people: string[];
+      place: string;
+      agenda: string;
+      conflicts: string[];
+    }
   | { type: "delete"; task: { title: string } };
 
 export interface Execution {

@@ -1,0 +1,79 @@
+"use client";
+
+import { Copy, Loader2, Mail, Sparkles } from "lucide-react";
+import { useState } from "react";
+import { toast } from "sonner";
+
+import { Field } from "@/components/field";
+import { Button, buttonVariants } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { useDoTask } from "@/services/queries";
+import type { Task } from "@/types/api";
+
+/** Text that DOIT wrote, ready to copy or to open in the user's own email app. */
+export function WorkText({ text }: { text: string }) {
+  const email = /^Subject: *(.+)\n+([\s\S]+)$/.exec(text);
+  return (
+    <div className="grid gap-3">
+      <p className="max-h-96 overflow-y-auto rounded-2xl bg-secondary p-4 text-sm whitespace-pre-wrap" tabIndex={0}>
+        {text}
+      </p>
+      <div className="flex flex-wrap gap-2">
+        <Button
+          variant="outline"
+          onClick={() =>
+            navigator.clipboard.writeText(text).then(
+              () => toast.success("Copied"),
+              () => toast.error("Your browser blocked copying. Select the text instead."),
+            )
+          }
+        >
+          <Copy /> Copy
+        </Button>
+        {email && (
+          <a
+            className={buttonVariants({ variant: "outline" })}
+            href={`mailto:?subject=${encodeURIComponent(email[1])}&body=${encodeURIComponent(email[2])}`}
+          >
+            <Mail /> Open in email
+          </a>
+        )}
+      </div>
+    </div>
+  );
+}
+
+export function WorkDialog({ task, onClose }: { task: Task; onClose: () => void }) {
+  const work = useDoTask();
+  const [instructions, setInstructions] = useState("");
+  const text = work.data?.output ?? task.output;
+  return (
+    <Dialog open onOpenChange={(next) => !next && onClose()}>
+      <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-xl">
+        <DialogHeader>
+          <DialogTitle>{task.title}</DialogTitle>
+          <DialogDescription>
+            DOIT writes what this task needs, such as an email, notes or a checklist. Nothing is sent to anyone.
+          </DialogDescription>
+        </DialogHeader>
+        {text && <WorkText text={text} />}
+        <form
+          className="grid gap-4"
+          onSubmit={(e) => {
+            e.preventDefault();
+            work.mutate({ id: task.id, instructions: instructions.trim() }, { onSuccess: () => setInstructions("") });
+          }}
+        >
+          <Field id="instructions" label={text ? "What should change?" : "Anything DOIT should know? (optional)"}>
+            <Input id="instructions" maxLength={2000} value={instructions} onChange={(e) => setInstructions(e.target.value)} />
+          </Field>
+          <Button type="submit" disabled={work.isPending}>
+            {work.isPending ? <Loader2 className="animate-spin" /> : <Sparkles />}
+            {work.isPending ? "Working on it…" : text ? "Do it again" : "Do it for me"}
+          </Button>
+        </form>
+      </DialogContent>
+    </Dialog>
+  );
+}

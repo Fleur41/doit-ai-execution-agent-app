@@ -77,6 +77,7 @@ data class Task(
     val estimatedMinutes: Int,
     val deadline: Time?,
     val steps: List<Step>,
+    val output: String = "",
 ) {
     val done get() = status == "completed"
 }
@@ -175,6 +176,10 @@ data class TaskDraft(
     val dependsOn: List<String>,
 )
 
+/** A meeting on the phone's calendar. */
+@Serializable
+data class CalendarEvent(val title: String, val startsAt: Time, val endsAt: Time, val place: String, val allDay: Boolean)
+
 /** What an agent suggestion would do, shown before the user approves it. */
 @Serializable
 sealed interface Preview {
@@ -198,6 +203,26 @@ sealed interface Preview {
     @Serializable
     @SerialName("changes")
     data class Changes(val title: String, val before: JsonObject, val after: JsonObject) : Preview
+
+    @Serializable
+    @SerialName("text")
+    data class Text(val to: String, val message: String) : Preview
+
+    @Serializable
+    @SerialName("email")
+    data class Email(val to: String, val subject: String, val body: String, val blanks: List<String>) : Preview
+
+    @Serializable
+    @SerialName("meeting")
+    data class Meeting(
+        val title: String,
+        val startsAt: Time,
+        val endsAt: Time,
+        val people: List<String>,
+        val place: String,
+        val agenda: String,
+        val conflicts: List<String>,
+    ) : Preview
 
     @Serializable
     @SerialName("delete")

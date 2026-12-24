@@ -40,6 +40,10 @@ class StepUpdate(StrictInput):
     is_done: bool
 
 
+class DoTask(StrictInput):
+    instructions: str = Field("", max_length=2000)
+
+
 class StepOut(ApiModel):
     id: uuid.UUID
     title: str
@@ -58,5 +62,6 @@ class TaskOut(ApiModel):
     deadline: datetime | None
     completed_at: datetime | None
     created_at: datetime
+    output: str
     steps: list[StepOut]
     depends_on_ids: list[uuid.UUID]

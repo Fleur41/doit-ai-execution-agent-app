@@ -74,4 +74,10 @@ class DataTest {
         assertTrue(sent, """"estimated_minutes":30""" in sent && """"priority":"urgent"""" in sent && """"deadline":null""" in sent)
         assertEquals("""{"a":null,"b":[1,"x"],"c":true}""", body("a" to null, "b" to listOf(1, "x"), "c" to true).toString())
     }
+
+    @Test
+    fun emailsAreSplitIntoSubjectAndMessage() {
+        assertEquals("Leaking tap" to "Hello,\nit leaks.", com.fleur41.doit.ui.splitEmail("Subject: Leaking tap\n\nHello,\nit leaks."))
+        assertEquals(null to "Milk\nEggs", com.fleur41.doit.ui.splitEmail("Milk\nEggs"))
+    }
 }

@@ -1,0 +1,138 @@
+package com.fleur41.doit.ui
+
+import android.Manifest
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.Send
+import androidx.compose.material.icons.rounded.CalendarMonth
+import androidx.compose.material.icons.rounded.Email
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
+import com.fleur41.doit.AppModel
+import com.fleur41.doit.Contact
+import com.fleur41.doit.data.CalendarEvent
+import com.fleur41.doit.data.Execution
+import com.fleur41.doit.data.ExecutionStatus
+import com.fleur41.doit.data.Preview
+import com.fleur41.doit.data.clockTime
+import com.fleur41.doit.data.dueLabel
+import java.time.Instant
+import java.time.ZoneId
+
+/** Asks for permissions, then runs `then` whatever the answer was: every action has a way to work without them. */
+@Composable
+private fun rememberPermissions(app: AppModel, vararg names: String, then: () -> Unit): () -> Unit {
+    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { then() }
+    return { if (names.all(app.phone::may)) then() else launcher.launch(arrayOf(*names)) }
+}
+
+/** A text, email or meeting that the agent prepared. It goes out only when the user taps the button here. */
+@Composable
+fun DeviceAction(app: AppModel, e: Execution, zone: ZoneId, busy: Boolean) = Panel(line = Palette.Violet) {
+    Title(e.summary, size = 17)
+    when (val p = e.preview) {
+        is Preview.Text -> {
+            val to = recipient(app, p.to, "Phone number", KeyboardType.Phone, { n -> n.count(Char::isDigit) >= 3 && n.none(Char::isLetter) }, app.phone::numbers)
+            Quote(p.message)
+            val send = rememberPermissions(app, Manifest.permission.SEND_SMS) { app.chat.sendText(e, to, p.message) }
+            Btn("Send text", send, Modifier.fillMaxWidth(), icon = Icons.AutoMirrored.Rounded.Send, enabled = to.isNotBlank(), working = busy)
+        }
+        is Preview.Email -> {
+            val to = recipient(app, p.to, "Email address", KeyboardType.Email, { '@' in it }, app.phone::emails)
+            Txt(p.subject, weight = FontWeight.SemiBold)
+            Quote(p.body)
+            if (p.blanks.isNotEmpty()) Txt("Fill in before you send: ${p.blanks.joinToString()}", size = 13, color = Palette.Orange)
+            Btn("Open in email", { app.chat.openEmail(e, to, p.subject, p.body) }, Modifier.fillMaxWidth(), icon = Icons.Rounded.Email, working = busy)
+        }
+        is Preview.Meeting -> {
+            Txt("${dueLabel(p.startsAt, zone)} to ${clockTime(p.endsAt, zone)}", weight = FontWeight.SemiBold)
+            if (p.people.isNotEmpty()) Txt("With ${p.people.joinToString()}", color = Palette.Muted)
+            if (p.place.isNotEmpty()) Txt(p.place, color = Palette.Muted)
+            if (p.agenda.isNotEmpty()) Quote(p.agenda)
+            if (p.conflicts.isNotEmpty()) Txt("Overlaps with ${p.conflicts.joinToString()}", size = 13, color = Palette.Orange)
+            val add = rememberPermissions(app, Manifest.permission.READ_CALENDAR, Manifest.permission.WRITE_CALENDAR) { app.chat.addMeeting(e, p) }
+            Btn("Add to calendar", add, Modifier.fillMaxWidth(), icon = Icons.Rounded.CalendarMonth, working = busy)
+        }
+        else -> Unit
+    }
+    if (e.status == ExecutionStatus.Proposed) Btn("No thanks", { app.chat.decide(e, false) }, Modifier.fillMaxWidth(), Kind.Ghost, enabled = !busy, small = true)
+}
+
+@Composable
+private fun Quote(text: String) = Txt(text, Modifier.fillMaxWidth().background(Palette.Raised, RoundedCornerShape(18.dp)).padding(16.dp), size = 14)
+
+/** Turns "Mum" into a number or address from the contacts. The user always sees where the message will go. */
+@Composable
+private fun recipient(
+    app: AppModel, to: String, label: String, keyboard: KeyboardType, isAddress: (String) -> Boolean, find: suspend (String) -> List<Contact>,
+): String {
+    var address by rememberSaveable(to) { mutableStateOf(if (isAddress(to)) to else "") }
+    var found by remember(to) { mutableStateOf<List<Contact>?>(null) }
+    var allowed by remember { mutableStateOf(app.phone.may(Manifest.permission.READ_CONTACTS)) }
+    val search = rememberPermissions(app, Manifest.permission.READ_CONTACTS) { allowed = app.phone.may(Manifest.permission.READ_CONTACTS) }
+    LaunchedEffect(to, allowed) {
+        if (isAddress(to) || !allowed) return@LaunchedEffect
+        val matches = find(to)
+        found = matches
+        if (address.isEmpty()) matches.singleOrNull()?.let { address = it.address }
+    }
+    val matches = found.orEmpty()
+    if (matches.isNotEmpty()) Choice(matches.map { it.address to "${it.name} · ${it.address}" }, address) { address = it }
+    else {
+        if (!isAddress(to) && to.isNotBlank()) {
+            if (!allowed) Btn("Find $to in my contacts", search, Modifier.fillMaxWidth(), Kind.Soft, small = true)
+            else if (found != null) Txt("$to isn't in your contacts.", size = 13, color = Palette.Muted)
+        }
+        Field(label, address, { address = it.trim().take(200) }, keyboard = KeyboardOptions(keyboardType = keyboard))
+    }
+    return address
+}
+
+/** Today's meetings, or the offer to connect the calendar. */
+@Composable
+fun Meetings(app: AppModel, zone: ZoneId, now: Instant) {
+    val meetings by app.meetings.collectAsState()
+    val connect = rememberPermissions(app, Manifest.permission.READ_CALENDAR, Manifest.permission.WRITE_CALENDAR) {
+        if (!app.phone.may(Manifest.permission.READ_CALENDAR)) app.notify("Calendar access is off. You can allow it in your phone's settings.")
+        app.reload()
+    }
+    val events = meetings
+    if (events == null) return Panel {
+        Txt("Plan around your meetings", weight = FontWeight.SemiBold)
+        Txt("Connect your calendar so DOIT can tell you what's on, find free time and keep meetings clear.", size = 14, color = Palette.Muted)
+        Btn("Connect calendar", connect, Modifier.fillMaxWidth(), Kind.Soft, Icons.Rounded.CalendarMonth)
+    }
+    val today = events.on(now, zone)
+    Title("Meetings today", size = 20)
+    Panel {
+        if (today.isEmpty()) Txt("No meetings today.", color = Palette.Muted)
+        for (m in today) Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+            Txt(if (m.allDay) "All day" else clockTime(m.startsAt, zone), Modifier.width(76.dp), 14, color = Palette.Lilac)
+            Txt(m.title, Modifier.weight(1f), weight = FontWeight.SemiBold, color = if (m.endsAt < now) Palette.Muted else Palette.Text)
+        }
+    }
+}
+
+fun List<CalendarEvent>.on(now: Instant, zone: ZoneId): List<CalendarEvent> {
+    val start = now.atZone(zone).toLocalDate().atStartOfDay(zone)
+    return filter { it.startsAt < start.plusDays(1).toInstant() && it.endsAt > start.toInstant() }
+}

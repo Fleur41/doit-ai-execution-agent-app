@@ -25,6 +25,7 @@ import { LivePlan, ProposalCard, RecoveryBanner } from "@/components/app/plan-ca
 import { Ring } from "@/components/app/ring";
 import { TaskDialog } from "@/components/app/task-dialog";
 import { Button, buttonVariants } from "@/components/ui/button";
+import { WorkDialog } from "@/components/app/work";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -274,6 +275,7 @@ const PRIORITY = {
 /** Open tasks in three groups: started, due within two days, and everything else. */
 function TaskGroups({ tasks, now, timezone }: { tasks: Task[]; now: number; timezone: string }) {
   const save = useSaveTask();
+  const [working, setWorking] = useState<Task | null>(null);
   const soon = (t: Task) => !!t.deadline && Date.parse(t.deadline) < now + 2 * 86_400_000;
   const started = tasks.filter((t) => t.status === "in_progress");
   const waiting = tasks.filter((t) => t.status !== "in_progress");
@@ -283,37 +285,45 @@ function TaskGroups({ tasks, now, timezone }: { tasks: Task[]; now: number; time
     { name: "To do", tone: "bg-muted text-foreground", items: waiting.filter((t) => !soon(t)) },
   ].filter((g) => g.items.length);
   if (!groups.length) return <p className="text-sm text-muted-foreground">Nothing to do. Add a task, or tell DOIT what&apos;s on your mind.</p>;
-  return groups.map((g) => (
-    <div key={g.name}>
-      <h3 className="flex items-center gap-2 text-sm text-muted-foreground">
-        <span className={cn("rounded-md px-2 py-0.5 font-medium", g.tone)}>{g.name}</span>
-        {g.items.length} {g.items.length === 1 ? "task" : "tasks"}
-      </h3>
-      <ul className="mt-1 divide-y">
-        {g.items.slice(0, 5).map((t) => (
-          <li key={t.id} className="flex items-center gap-3 py-3">
-            <Checkbox
-              className="size-5 rounded-full"
-              checked={false}
-              disabled={save.isPending}
-              onCheckedChange={() => save.mutate({ id: t.id, data: { status: "completed" } })}
-              aria-label={`Complete ${t.title}`}
-            />
-            <span className="min-w-0 flex-1">
-              <span className="block truncate font-medium">{t.title}</span>
-              {t.deadline && (
-                <span className={cn("text-sm", Date.parse(t.deadline) < now ? "text-destructive" : "text-muted-foreground")}>
-                  {dueLabel(t.deadline, timezone, now)}
+  return (
+    <>
+      {working && <WorkDialog key={working.id} task={working} onClose={() => setWorking(null)} />}
+      {groups.map((g) => (
+        <div key={g.name}>
+          <h3 className="flex items-center gap-2 text-sm text-muted-foreground">
+            <span className={cn("rounded-md px-2 py-0.5 font-medium", g.tone)}>{g.name}</span>
+            {g.items.length} {g.items.length === 1 ? "task" : "tasks"}
+          </h3>
+          <ul className="mt-1 divide-y">
+            {g.items.slice(0, 5).map((t) => (
+              <li key={t.id} className="flex items-center gap-3 py-3">
+                <Checkbox
+                  className="size-5 rounded-full"
+                  checked={false}
+                  disabled={save.isPending}
+                  onCheckedChange={() => save.mutate({ id: t.id, data: { status: "completed" } })}
+                  aria-label={`Complete ${t.title}`}
+                />
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate font-medium">{t.title}</span>
+                  {t.deadline && (
+                    <span className={cn("text-sm", Date.parse(t.deadline) < now ? "text-destructive" : "text-muted-foreground")}>
+                      {dueLabel(t.deadline, timezone, now)}
+                    </span>
+                  )}
                 </span>
-              )}
-            </span>
-            <span className={cn("rounded-md px-2 py-0.5 text-xs font-medium capitalize", PRIORITY[t.priority])}>{t.priority}</span>
-            <span className="w-14 text-right text-sm text-muted-foreground">{duration(t.estimated_minutes)}</span>
-          </li>
-        ))}
-      </ul>
-    </div>
-  ));
+                <span className={cn("rounded-md px-2 py-0.5 text-xs font-medium capitalize", PRIORITY[t.priority])}>{t.priority}</span>
+                <span className="hidden w-14 text-right text-sm text-muted-foreground sm:block">{duration(t.estimated_minutes)}</span>
+                <Button variant="outline" size="sm" aria-label={`${t.output ? "See work for" : "Do"} ${t.title}`} onClick={() => setWorking(t)}>
+                  <Sparkles /> <span className="hidden sm:inline">{t.output ? "See work" : "Do it for me"}</span>
+                </Button>
+              </li>
+            ))}
+          </ul>
+        </div>
+      ))}
+    </>
+  );
 }
 
 /** A progress update that is always shown as text, and spoken when voice is available. */

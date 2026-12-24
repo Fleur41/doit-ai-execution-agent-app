@@ -69,7 +69,7 @@ def order_items(items: Sequence[Item], now: datetime) -> tuple[list[Item], list[
     return ordered, pending
 
 
-def _free_slots(
+def free_slots(
     start: datetime, end: datetime, busy: Sequence[tuple[datetime, datetime]]
 ) -> list[tuple[datetime, datetime]]:
     slots, cursor = [], start
@@ -131,7 +131,7 @@ def build_schedule(
     busy: Sequence[tuple[datetime, datetime]] = (),
 ) -> Schedule:
     result = Schedule()
-    slots = _free_slots(start, start + timedelta(minutes=available_minutes), busy)
+    slots = free_slots(start, start + timedelta(minutes=available_minutes), busy)
     ordered, blocked = order_items(items, start)
     streak, placed = 0, set[str]()
 

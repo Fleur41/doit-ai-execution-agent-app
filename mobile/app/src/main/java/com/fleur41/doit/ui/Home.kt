@@ -144,6 +144,7 @@ fun Home(app: AppModel, user: User, work: Work, busy: Boolean, open: (String) ->
     }
     briefing?.let { Txt(it.text, Modifier.semantics { liveRegion = LiveRegionMode.Polite }, color = Palette.Muted) }
 
+    Meetings(app, zone, now)
     val plan = work.today
     if (plan != null && plan.proposal == null) RecoveryCard(app, plan.missed, busy) { app.openDay(it); open("planner") }
     Title("Today's plan", size = 20)
