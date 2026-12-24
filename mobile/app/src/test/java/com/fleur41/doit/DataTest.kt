@@ -62,7 +62,8 @@ class DataTest {
         val drafts = execution("""{"type":"drafts","tasks":[$task],"available_minutes":60,"blocks":[],"unscheduled":[],"warnings":["w"]}""") as Preview.Drafts
         assertEquals(Priority.High, drafts.tasks.single().priority)
         assertEquals(Instant.parse("2026-12-24T14:00:00.123456Z"), drafts.tasks.single().deadline)
-        assertTrue(execution("""{"type":"task","task":$task}""") is Preview.NewTask)
+        // Exactly what the server sends for one simple task.
+        assertEquals("Call the bank", (execution("""{"type": "task", "task": {"title": "Call the bank", "description": "", "category": "General", "priority": "medium", "estimated_minutes": 30, "deadline": null, "steps": [], "depends_on": []}}""") as Preview.NewTask).task.title)
         assertTrue(execution("""{"type":"changes","title":"x","before":{},"after":{"deadline":null}}""") is Preview.Changes)
         val email = """{"type":"email","to":"a@b.co","subject":"s","body":"b","blanks":[]"""
         assertFalse((execution("$email}") as Preview.Email).google) // cards made before Google was connected

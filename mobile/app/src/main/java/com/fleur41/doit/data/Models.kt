@@ -165,7 +165,7 @@ data class Reminders(val items: List<Reminder>, val unread: Int)
 
 @Serializable
 data class TaskDraft(
-    val ref: String,
+    val ref: String = "", // a single new task has no links to others
     val title: String,
     val description: String,
     val category: String,
@@ -173,7 +173,7 @@ data class TaskDraft(
     val estimatedMinutes: Int,
     val deadline: Time?,
     val steps: List<String>,
-    val dependsOn: List<String>,
+    val dependsOn: List<String> = emptyList(),
 )
 
 /** A meeting on the phone's calendar. */

@@ -1,6 +1,7 @@
 package com.fleur41.doit.data
 
 import android.content.Context
+import android.util.Log
 import androidx.core.content.edit
 import com.fleur41.doit.BuildConfig
 import kotlinx.coroutines.Dispatchers
@@ -148,7 +149,12 @@ class Api(context: Context) {
     private fun JsonObject.toBody() = toString().toRequestBody(JSON_TYPE)
 }
 
-inline fun <reified T> parse(bytes: ByteArray): T = json.decodeFromString(bytes.decodeToString())
+inline fun <reified T> parse(bytes: ByteArray): T = try {
+    json.decodeFromString(bytes.decodeToString())
+} catch (e: IllegalArgumentException) { // also covers SerializationException
+    Log.e("DOIT", "unreadable reply", e)
+    throw ApiException("DOIT sent something this version can't read. Please update the app.", -1)
+}
 
 /** Builds a JSON object. Property names are written exactly as the backend expects them. */
 fun body(vararg fields: Pair<String, Any?>): JsonObject = buildJsonObject {
