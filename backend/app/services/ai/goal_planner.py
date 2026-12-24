@@ -2,9 +2,9 @@
 
 import json
 import logging
-from datetime import datetime
+from datetime import datetime, timedelta
 
-from pydantic import Field, ValidationError
+from pydantic import Field, ValidationError, field_validator
 
 from app.agents.prompts import DECOMPOSE_PROMPT
 from app.core.clock import utcnow, zone
@@ -44,6 +44,24 @@ SCHEMA = {
 class _Plan(StrictInput):
     tasks: list[TaskDraft] = Field(min_length=1, max_length=12)
 
+    @field_validator("tasks")
+    @classmethod
+    def _real_titles(cls, tasks: list[TaskDraft]) -> list[TaskDraft]:
+        if any(sum(c.isalpha() for c in t.title) < 2 for t in tasks):
+            raise ValueError("every task needs a real title, not a placeholder")
+        return tasks
+
+
+def drop_invented_deadlines(drafts: list[TaskDraft], available: int | None) -> list[TaskDraft]:
+    """ "I have three hours" sometimes comes back as a deadline three hours from now on every task."""
+    if available is None:
+        return drafts
+    end = utcnow() + timedelta(minutes=available)
+    slack = timedelta(minutes=10)
+    return [
+        d.model_copy(update={"deadline": None}) if d.deadline and abs(d.deadline - end) <= slack else d for d in drafts
+    ]
+
 
 def tidy(drafts: list[TaskDraft], now: datetime | None = None) -> list[TaskDraft]:
     """Repair what a schema cannot express: unique refs, real dependencies, deadlines in the future."""
@@ -63,6 +81,14 @@ def tidy(drafts: list[TaskDraft], now: datetime | None = None) -> list[TaskDraft
     ]
 
 
+def _work_minutes(user: User, available: int | None) -> int | None:
+    """What is left of the available time once breaks are taken out."""
+    if available is None:
+        return None
+    focus, rest = user.preferences.focus_minutes, user.preferences.break_minutes
+    return available * focus // (focus + rest) // 5 * 5
+
+
 class GoalPlanner:
     def __init__(self, sarvam: SarvamService):
         self.sarvam = sarvam
@@ -72,7 +98,7 @@ class GoalPlanner:
         context = {
             "now": now.isoformat(timespec="minutes"),
             "weekday": now.strftime("%A"),
-            "available_minutes": available_minutes,
+            "work_minutes": _work_minutes(user, available_minutes),
             "request": request,
         }
         messages = [
@@ -82,7 +108,8 @@ class GoalPlanner:
         for attempt in range(2):
             answer = self.sarvam.chat(messages, schema=SCHEMA, max_tokens=8192)
             try:
-                return tidy(_Plan.model_validate_json(answer.text).tasks)
+                drafts = _Plan.model_validate_json(answer.text).tasks
+                return tidy(drop_invented_deadlines(drafts, available_minutes))
             except ValidationError as exc:
                 problems = [f"{'.'.join(map(str, e['loc']))}: {e['msg']}" for e in exc.errors()[:5]]
                 log.warning("invalid plan from model (attempt %s): %s", attempt + 1, problems)

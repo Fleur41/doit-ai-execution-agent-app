@@ -1,7 +1,8 @@
 import uuid
 from datetime import date, datetime
+from typing import Annotated
 
-from pydantic import Field
+from pydantic import BeforeValidator, Field
 
 from app.models.enums import Priority
 from app.schemas.common import ApiModel, AwareDatetime, StrictInput, Title
@@ -13,7 +14,7 @@ class TaskDraft(StrictInput):
     ref: str = Field(min_length=1, max_length=20)
     title: Title
     description: str = Field("", max_length=1000)
-    category: str = Field("General", min_length=1, max_length=40)
+    category: Annotated[str, BeforeValidator(lambda v: v or "General")] = Field("General", max_length=40)
     priority: Priority = Priority.medium
     estimated_minutes: int = Field(ge=5, le=480)
     deadline: AwareDatetime | None = None

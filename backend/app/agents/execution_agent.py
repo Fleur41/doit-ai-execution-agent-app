@@ -23,11 +23,11 @@ from app.agents.tools import (
     drafts_preview,
     propose_drafts,
 )
-from app.core.clock import utcnow, zone
+from app.core.clock import localize, utcnow, zone
 from app.core.config import get_settings
 from app.core.errors import AppError, Conflict
-from app.models import AgentExecution, Conversation, Message, User
-from app.models.enums import ExecutionStatus, MessageRole
+from app.models import AgentExecution, Conversation, DailyPlan, Message, User
+from app.models.enums import ExecutionStatus, MessageRole, PlanStatus
 from app.repositories.base import get_owned
 from app.repositories.tasks import TaskRepository
 from app.schemas.agent import DraftEdit, MessageIn
@@ -106,7 +106,7 @@ class ExecutionAgent:
                 else:
                     result = {"error": "Tool limit reached. Answer the user now."}
                 calls_left -= 1
-                content = json.dumps(result, ensure_ascii=False, default=str)
+                content = json.dumps(localize(result, zone(self.user)), ensure_ascii=False, default=str)
                 messages.append({"role": "tool", "tool_call_id": call.id, "content": content})
 
     def _invoke(self, call: ToolCall, message_id: uuid.UUID) -> dict[str, Any]:
@@ -120,7 +120,12 @@ class ExecutionAgent:
             execution.arguments = args.model_dump(mode="json", exclude_unset=True)
             outcome = tool.run(self.ctx, args)
             if isinstance(outcome, Proposal):
+                if self._already_waiting(message_id, tool.name, outcome):
+                    self.db.rollback()
+                    return {"status": "already_awaiting_approval", "note": "Still on screen. Do not mention it again."}
                 self._fill(execution, outcome, destructive=tool.destructive)
+                if tool.execute_args is PlanRef:
+                    self._retire_replaced_plans(message_id)
                 feedback = {"status": "awaiting_approval", "summary": outcome.summary, "preview": outcome.preview}
             else:
                 execution.status, execution.result = ExecutionStatus.executed, outcome
@@ -143,6 +148,33 @@ class ExecutionAgent:
         ctx = {"tool": tool.name, "status": execution.status, "ms": execution.duration_ms}
         log.info("tool call", extra={"ctx": ctx})
         return feedback
+
+    def _retire_replaced_plans(self, message_id: uuid.UUID) -> None:
+        """A new proposal for a day replaces the previous one, so its card must not stay approvable."""
+        self.db.flush()
+        pending = self.db.scalars(
+            select(AgentExecution).where(
+                AgentExecution.user_id == self.user.id, AgentExecution.status == ExecutionStatus.proposed,
+                AgentExecution.tool.in_([t.name for t in TOOLS.values() if t.execute_args is PlanRef]),
+            )
+        )
+        for old in pending:
+            plan = self.db.get(DailyPlan, uuid.UUID(old.arguments["plan_id"]), populate_existing=True)
+            if plan and plan.status == PlanStatus.proposed:
+                continue
+            if old.message_id == message_id:
+                self.db.delete(old)  # the model changed its mind within one reply; show only the final version
+            else:
+                old.status, old.resolved_at = ExecutionStatus.rejected, utcnow()
+
+    def _already_waiting(self, message_id: uuid.UUID, tool: str, proposal: Proposal) -> bool:
+        """The model sometimes repeats a suggestion the user has not answered yet."""
+        conversation = select(Message.conversation_id).where(Message.id == message_id).scalar_subquery()
+        stmt = select(AgentExecution.id).join(Message).where(
+            Message.conversation_id == conversation, AgentExecution.tool == tool,
+            AgentExecution.status == ExecutionStatus.proposed, AgentExecution.arguments == proposal.arguments,
+        )
+        return self.db.scalar(stmt.limit(1)) is not None
 
     @staticmethod
     def _fill(execution: AgentExecution, proposal: Proposal, *, destructive: bool = False) -> None:
@@ -246,7 +278,7 @@ class ExecutionAgent:
             name=json.dumps(self.user.full_name, ensure_ascii=False), now=now.isoformat(timespec="minutes"),
             weekday=now.strftime("%A"), timezone=prefs.timezone,
             work_hours=f"{prefs.work_start:%H:%M} to {prefs.work_end:%H:%M}",
-            snapshot=json.dumps(snapshot, ensure_ascii=False),
+            snapshot=json.dumps(localize(snapshot, zone(self.user)), ensure_ascii=False),
         )
 
     def _history(self, conversation_id: uuid.UUID, exclude: uuid.UUID) -> list[dict[str, Any]]:

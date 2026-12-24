@@ -113,11 +113,30 @@ def drafts_preview(args: PlanDrafts, schedule: Schedule) -> dict[str, Any]:
     }
 
 
+def shorten_to_fit(planner: PlannerService, args: PlanDrafts, schedule: Schedule) -> tuple[PlanDrafts, Schedule]:
+    """Models overshoot the time limit. Trim every estimate a little rather than drop one of the user's goals."""
+    if not schedule.unscheduled:
+        return args, schedule
+    for percent in range(95, 45, -5):  # below half the estimate, leaving a task out is more honest
+        tasks = [
+            t.model_copy(update={"estimated_minutes": max(10, t.estimated_minutes * percent // 500 * 5)})
+            if t.estimated_minutes > 10 else t
+            for t in args.tasks
+        ]
+        shorter = args.model_copy(update={"tasks": tasks})
+        fitted = planner.preview(tasks, args.available_minutes)
+        if not fitted.unscheduled:
+            fitted.warnings.append("Times were shortened a little so that everything fits.")
+            return shorter, fitted
+    return args, schedule
+
+
 def propose_drafts(ctx: Context, drafts: list[TaskDraft], available: int | None) -> Proposal:
     if available is None:  # no limit given: allow for the work plus breaks
         available = min(960, max(30, int(sum(d.estimated_minutes for d in drafts) * 1.4)))
     args = PlanDrafts(tasks=drafts, available_minutes=available)
-    schedule = PlannerService(ctx.db, ctx.user).preview(args.tasks, available)
+    planner = PlannerService(ctx.db, ctx.user)
+    args, schedule = shorten_to_fit(planner, args, planner.preview(args.tasks, available))
     count = len(drafts)
     summary = f"Create {count} task{'s' if count != 1 else ''} and add them to today's plan"
     return Proposal(summary, args.model_dump(mode="json"), drafts_preview(args, schedule))

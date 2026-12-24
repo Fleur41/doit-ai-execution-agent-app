@@ -93,7 +93,9 @@ class SarvamService:
             "chat",
             lambda sdk, options: sdk.chat.completions(
                 model=self.settings.sarvam_chat_model, messages=messages, max_tokens=max_tokens,
-                reasoning_effort="low", temperature=0.3, request_options=options, **extra,
+                # Measured on sarvam-105b: with reasoning on, strict JSON came back broken or empty in 19 of 24
+                # calls; with it off, 12 of 12 were good. Tool calling works well with reasoning.
+                reasoning_effort=None if schema else "low", temperature=0.3, request_options=options, **extra,
             ),
         )
         if not response.choices:

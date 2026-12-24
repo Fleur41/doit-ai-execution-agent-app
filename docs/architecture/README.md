@@ -47,6 +47,15 @@ focus-length blocks with breaks, avoids existing commitments, and reports what d
 A plan is `proposed` until approved. Approval supersedes the previous plan rather than editing it, and a partial
 unique index guarantees one active plan per user per day.
 
+Models overshoot time limits, so if the goals do not fit, every estimate is trimmed (to no less than about half)
+before anything is dropped, and the plan says so.
+
+### Notes from running sarvam-105b
+
+- Strict JSON output (`response_format`) needs reasoning switched off. With it on, 19 of 24 sample calls returned
+  broken or empty plans; with it off, 12 of 12 were good. Tool calling works well with reasoning on.
+- Timestamps are converted to the user's timezone before the model sees them, because it quotes them literally.
+
 ## When Sarvam is unavailable
 
 Decomposition falls back to a rule-based "basic planner", labelled as such in the UI. Voice endpoints return

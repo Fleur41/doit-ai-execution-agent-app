@@ -1,10 +1,12 @@
 import json
 import uuid
+from datetime import timedelta
 
 import httpx
 import pytest
 
 from app.agents.tools import TOOLS
+from app.core.clock import utcnow
 from app.models import AgentExecution, Task
 from app.services.ai.basic_planner import basic_drafts, parse_minutes
 from app.tests.fakes import plan, text, tool
@@ -64,6 +66,69 @@ def test_resending_the_same_message_runs_the_agent_once(client, sarvam):
     client_id = str(uuid.uuid4())
     assert send(client, client_id=client_id)["id"] == send(client, client_id=client_id)["id"]
     assert len(sarvam.requests) == 3
+
+
+def goals(*minutes):
+    return [{"ref": f"t{i}", "title": f"Goal {i}", "estimated_minutes": m} for i, m in enumerate(minutes)]
+
+
+def test_model_sees_local_times(make_client, sarvam):
+    client = make_client("nairobi@example.com", timezone="Africa/Nairobi")
+    task = client.post("/api/v1/tasks", json={"title": "Call", "deadline": "2030-01-01T06:00:00Z"}).json()
+    args = {"task_id": task["id"], "start_at": "2030-05-06T21:00:00+03:00"}
+    sarvam.replies = [tool("reschedule_task", args), text("?")]
+    send(client, "move it")
+    assert "2030-01-01T09:00+03:00" in sarvam.body(0)["messages"][0]["content"]
+    assert "2030-05-06T21:00+03:00" in sarvam.body(1)["messages"][-1]["content"]
+
+
+def test_unanswered_suggestion_is_not_repeated(client, sarvam, add_task):
+    call = tool("delete_task", {"task_id": add_task()["id"]})
+    sarvam.replies = [call, text("Approve?"), call, text("Ok.")]
+    first = send(client, "delete it")
+    assert len(first["executions"]) == 1
+    assert send(client, "thanks", conversation_id=first["conversation_id"])["executions"] == []
+
+
+def test_only_the_latest_plan_can_be_approved(client, sarvam, add_task):
+    add_task()
+    call = tool("generate_daily_plan", {"available_minutes": 60, "start_at": "2030-05-06T10:00:00Z"})
+    sarvam.replies = [call, call, text("Here."), call, text("Again.")]
+    first = send(client, "plan")
+    assert len(first["executions"]) == 1
+    second = send(client, "plan again", conversation_id=first["conversation_id"])
+    assert decide(client, first["executions"][0]).status_code == 409
+    assert decide(client, second["executions"][0]).json()["status"] == "executed"
+
+
+def test_placeholder_plan_is_rejected_and_repaired(client, sarvam):
+    plan_goals(sarvam, *THREE)
+    sarvam.replies.insert(1, plan({"ref": "t1", "title": "..."}))
+    assert len(send(client)["executions"][0]["preview"]["tasks"]) == 3
+    assert sarvam.body(1)["reasoning_effort"] is None  # strict JSON is unreliable with reasoning on
+
+
+def test_available_time_is_not_a_deadline(client, sarvam):
+    def due(minutes):
+        return (utcnow() + timedelta(minutes=minutes)).isoformat()
+
+    invented, real = THREE[0] | {"deadline": due(180), "category": ""}, THREE[1] | {"deadline": due(60)}
+    plan_goals(sarvam, invented, real)
+    tasks = send(client)["executions"][0]["preview"]["tasks"]
+    assert tasks[0]["deadline"] is None and tasks[1]["deadline"] and tasks[0]["category"] == "General"
+
+
+def test_goals_are_shortened_instead_of_dropped(client, sarvam):
+    """Seen with the real model: 165 minutes of work for a three-hour window with breaks."""
+    plan_goals(sarvam, *goals(60, 45, 60))
+    preview = send(client)["executions"][0]["preview"]
+    assert preview["unscheduled"] == [] and "shortened" in preview["warnings"][0]
+    assert 120 <= sum(t["estimated_minutes"] for t in preview["tasks"]) < 165
+
+
+def test_impossible_amount_of_work_is_still_reported(client, sarvam):
+    plan_goals(sarvam, *goals(240, 240, 240), minutes=60)
+    assert len(send(client)["executions"][0]["preview"]["unscheduled"]) == 3
 
 
 def test_edit_before_approval(client, sarvam):
