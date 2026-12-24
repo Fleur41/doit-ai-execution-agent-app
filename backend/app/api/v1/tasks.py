@@ -1,0 +1,55 @@
+import uuid
+from typing import Literal
+
+from fastapi import APIRouter, Query
+
+from app.api.deps import CurrentUser, Db, Limit, Offset
+from app.models.enums import OPEN_STATUSES, TaskStatus
+from app.schemas.common import Page
+from app.schemas.tasks import StepUpdate, TaskCreate, TaskOut, TaskUpdate
+from app.services.planner.service import PlannerService
+from app.services.tasks.service import TaskService
+
+router = APIRouter(prefix="/tasks", tags=["tasks"])
+FILTERS = {"open": OPEN_STATUSES, "completed": (TaskStatus.completed,), "all": None}
+
+
+@router.get("", response_model=Page[TaskOut])
+def list_tasks(
+    db: Db, user: CurrentUser, status: Literal["open", "completed", "all"] = "all",
+    q: str | None = Query(None, max_length=100), limit: Limit = 50, offset: Offset = 0,
+):
+    items, total = TaskService(db, user).repo.search(
+        statuses=FILTERS[status], query=q, limit=limit, offset=offset
+    )
+    return {"items": items, "total": total, "limit": limit, "offset": offset}
+
+
+@router.get("/prioritized", response_model=list[TaskOut])
+def prioritized(db: Db, user: CurrentUser):
+    return PlannerService(db, user).prioritized()
+
+
+@router.post("", response_model=TaskOut, status_code=201)
+def create_task(data: TaskCreate, db: Db, user: CurrentUser):
+    return TaskService(db, user).create(data)
+
+
+@router.get("/{task_id}", response_model=TaskOut)
+def get_task(task_id: uuid.UUID, db: Db, user: CurrentUser):
+    return TaskService(db, user).get(task_id)
+
+
+@router.patch("/{task_id}", response_model=TaskOut)
+def update_task(task_id: uuid.UUID, data: TaskUpdate, db: Db, user: CurrentUser):
+    return TaskService(db, user).update(task_id, data)
+
+
+@router.patch("/{task_id}/steps/{step_id}", response_model=TaskOut)
+def update_step(task_id: uuid.UUID, step_id: uuid.UUID, data: StepUpdate, db: Db, user: CurrentUser):
+    return TaskService(db, user).set_step(task_id, step_id, data.is_done)
+
+
+@router.delete("/{task_id}", status_code=204)
+def delete_task(task_id: uuid.UUID, db: Db, user: CurrentUser):
+    TaskService(db, user).delete(task_id)

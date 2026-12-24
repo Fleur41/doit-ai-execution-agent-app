@@ -1,0 +1,58 @@
+import uuid
+from datetime import date, datetime
+
+from pydantic import Field
+
+from app.models.enums import Priority
+from app.schemas.common import ApiModel, AwareDatetime, StrictInput, Title
+
+
+class TaskDraft(StrictInput):
+    """A task that exists only in a proposal. `ref` links drafts to each other."""
+
+    ref: str = Field(min_length=1, max_length=20)
+    title: Title
+    description: str = Field("", max_length=1000)
+    category: str = Field("General", min_length=1, max_length=40)
+    priority: Priority = Priority.medium
+    estimated_minutes: int = Field(ge=5, le=480)
+    deadline: AwareDatetime | None = None
+    steps: list[Title] = Field([], max_length=8)
+    depends_on: list[str] = Field([], max_length=10)
+
+
+class PlanRequest(StrictInput):
+    task_ids: list[uuid.UUID] | None = Field(None, max_length=50)
+    available_minutes: int | None = Field(None, ge=10, le=960)
+    start_at: AwareDatetime | None = None
+
+
+class RecoverRequest(StrictInput):
+    available_minutes: int | None = Field(None, ge=10, le=960)
+
+
+class BlockOut(ApiModel):
+    id: uuid.UUID | None = None
+    task_id: uuid.UUID | None = None
+    kind: str
+    status: str = "scheduled"
+    title: str
+    starts_at: datetime
+    ends_at: datetime
+
+
+class PlanOut(ApiModel):
+    id: uuid.UUID
+    plan_date: date
+    status: str
+    available_minutes: int
+    reason: str
+    warnings: list[str]
+    blocks: list[BlockOut]
+
+
+class PlanDay(ApiModel):
+    day: date
+    active: PlanOut | None
+    proposal: PlanOut | None
+    missed: list[BlockOut]  # missed work that is not scheduled anywhere yet

@@ -1,0 +1,64 @@
+import uuid
+from collections.abc import Sequence
+from datetime import datetime
+
+from sqlalchemy import case, func, select
+from sqlalchemy.orm import Session
+
+from app.core.errors import NotFound
+from app.models import FocusSession, Task, task_dependencies
+from app.models.enums import OPEN_STATUSES, TaskStatus
+
+_PRIORITY_ORDER = case({"urgent": 0, "high": 1, "medium": 2, "low": 3}, value=Task.priority)
+
+
+class TaskRepository:
+    def __init__(self, db: Session, user_id: uuid.UUID):
+        self.db, self.user_id = db, user_id
+
+    def search(
+        self,
+        *,
+        statuses: Sequence[TaskStatus] | None = None,
+        query: str | None = None,
+        due_before: datetime | None = None,
+        limit: int = 50,
+        offset: int = 0,
+    ) -> tuple[Sequence[Task], int]:
+        stmt = select(Task).where(Task.user_id == self.user_id)
+        if statuses:
+            stmt = stmt.where(Task.status.in_(statuses))
+        if query:
+            stmt = stmt.where(Task.title.icontains(query, autoescape=True))
+        if due_before:
+            stmt = stmt.where(Task.deadline <= due_before)
+        total = self.db.scalar(select(func.count()).select_from(stmt.subquery())) or 0
+        is_open = case((Task.status.in_(OPEN_STATUSES), 0), else_=1)
+        order = (is_open, Task.completed_at.desc(), Task.deadline.asc().nulls_last(), _PRIORITY_ORDER, Task.id)
+        return self.db.scalars(stmt.order_by(*order).limit(limit).offset(offset)).all(), total
+
+    def open(self, limit: int = 50) -> Sequence[Task]:
+        return self.search(statuses=OPEN_STATUSES, limit=limit)[0]
+
+    def many(self, ids: Sequence[uuid.UUID]) -> list[Task]:
+        if not ids:
+            return []
+        rows = self.db.scalars(select(Task).where(Task.user_id == self.user_id, Task.id.in_(ids))).all()
+        if len(rows) != len(set(ids)):
+            raise NotFound("One or more tasks were not found.")
+        return list(rows)
+
+    def dependency_edges(self) -> dict[uuid.UUID, set[uuid.UUID]]:
+        edges: dict[uuid.UUID, set[uuid.UUID]] = {}
+        stmt = select(task_dependencies).join(Task, Task.id == task_dependencies.c.task_id)
+        for task_id, dep_id in self.db.execute(stmt.where(Task.user_id == self.user_id)):
+            edges.setdefault(task_id, set()).add(dep_id)
+        return edges
+
+    def focused_minutes(self, ids: Sequence[uuid.UUID]) -> dict[uuid.UUID, int]:
+        stmt = (
+            select(FocusSession.task_id, func.sum(FocusSession.focused_seconds))
+            .where(FocusSession.user_id == self.user_id, FocusSession.task_id.in_(ids))
+            .group_by(FocusSession.task_id)
+        )
+        return {task_id: int(seconds) // 60 for task_id, seconds in self.db.execute(stmt)}

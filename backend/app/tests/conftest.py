@@ -17,6 +17,8 @@ from app.core.rate_limit import get_redis
 from app.db.base import Base
 from app.db.session import get_engine, new_session
 from app.main import app
+from app.services.sarvam.client import get_sarvam
+from app.tests.fakes import FakeSarvam
 
 PASSWORD = "correct-horse-battery"
 
@@ -64,3 +66,22 @@ def make_client():
 @pytest.fixture
 def client(make_client):
     return make_client()
+
+
+@pytest.fixture
+def sarvam():
+    fake = FakeSarvam()
+    service = fake.service()
+    app.dependency_overrides[get_sarvam] = lambda: service
+    yield fake
+    app.dependency_overrides.pop(get_sarvam)
+
+
+@pytest.fixture
+def add_task(client):
+    def _add(title: str = "Update CV", **fields) -> dict:
+        res = client.post("/api/v1/tasks", json={"title": title, **fields})
+        assert res.status_code == 201, res.text
+        return res.json()
+
+    return _add

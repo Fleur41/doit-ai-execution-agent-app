@@ -22,7 +22,7 @@ class Page[T](ApiModel):
 
 
 def _aware(value: datetime) -> datetime:
-    return value if value.tzinfo else value.replace(tzinfo=UTC)
+    return value.astimezone(UTC) if value.tzinfo else value.replace(tzinfo=UTC)
 
 
 AwareDatetime = Annotated[datetime, AfterValidator(_aware)]

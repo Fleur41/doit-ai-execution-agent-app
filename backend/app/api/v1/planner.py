@@ -1,0 +1,41 @@
+import uuid
+from datetime import date
+
+from fastapi import APIRouter
+
+from app.api.deps import CurrentUser, Db
+from app.core.clock import local_day
+from app.schemas.planner import PlanDay, PlanOut, PlanRequest, RecoverRequest
+from app.services.planner.service import PlannerService
+
+router = APIRouter(prefix="/planner", tags=["planner"])
+
+
+@router.get("/day", response_model=PlanDay)
+def get_day(db: Db, user: CurrentUser, day: date | None = None):
+    return PlannerService(db, user).day(day or local_day(user))
+
+
+@router.post("/proposals", response_model=PlanOut, status_code=201)
+def propose(data: PlanRequest, db: Db, user: CurrentUser):
+    return PlannerService(db, user).propose(data.task_ids, data.available_minutes, data.start_at)
+
+
+@router.post("/recover", response_model=PlanOut, status_code=201)
+def recover(data: RecoverRequest, db: Db, user: CurrentUser):
+    return PlannerService(db, user).recover(data.available_minutes)
+
+
+@router.post("/plans/{plan_id}/approve", response_model=PlanOut)
+def approve(plan_id: uuid.UUID, db: Db, user: CurrentUser):
+    return PlannerService(db, user).approve(plan_id)
+
+
+@router.post("/plans/{plan_id}/reject", response_model=PlanOut)
+def reject(plan_id: uuid.UUID, db: Db, user: CurrentUser):
+    return PlannerService(db, user).reject(plan_id)
+
+
+@router.post("/blocks/{block_id}/missed", status_code=204)
+def mark_missed(block_id: uuid.UUID, db: Db, user: CurrentUser):
+    PlannerService(db, user).mark_missed(block_id)

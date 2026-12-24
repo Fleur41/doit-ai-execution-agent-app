@@ -1,0 +1,174 @@
+"""The only module that talks to Sarvam AI. Everything else sees plain Python types."""
+
+import base64
+import json
+import logging
+import re
+import time
+from dataclasses import dataclass, field
+from functools import lru_cache
+from typing import Any
+
+import httpx
+from sarvamai import SarvamAI
+from sarvamai.core.api_error import ApiError
+
+from app.core.config import Settings, get_settings
+from app.core.errors import AppError, ServiceUnavailable
+
+log = logging.getLogger("doit.sarvam")
+
+TTS_MAX_CHARS = 2500
+# One conversational Bulbul v4 voice per language. Malayalam and Odia accept any persona.
+VOICES = {
+    "en-IN": "simran_en_conversation",
+    "hi-IN": "simran_hi_conversation",
+    "bn-IN": "roopa_bn_conversational",
+    "gu-IN": "pooja_gu_conversational",
+    "kn-IN": "chaitra_kn_conversation",
+    "mr-IN": "ishita_mr_conversational",
+    "pa-IN": "anand_pa_conversation",
+    "ta-IN": "gokul_ta_narration",
+    "te-IN": "kavitha_te_conversation",
+    "ml-IN": "simran_hi_conversation",
+    "od-IN": "simran_hi_conversation",
+}
+
+
+class AIUnavailable(ServiceUnavailable):
+    code = "ai_unavailable"
+
+
+@dataclass
+class ToolCall:
+    id: str
+    name: str
+    arguments: str  # raw JSON from the model; validated by the tool, never trusted
+
+
+@dataclass
+class ChatResult:
+    text: str
+    tool_calls: list[ToolCall] = field(default_factory=list)
+
+    def as_message(self) -> dict[str, Any]:
+        calls = [
+            {"id": c.id, "type": "function", "function": {"name": c.name, "arguments": c.arguments}}
+            for c in self.tool_calls
+        ]
+        return {"role": "assistant", "content": self.text, "tool_calls": calls}
+
+
+class SarvamService:
+    def __init__(self, http: httpx.Client | None = None, settings: Settings | None = None):
+        self.settings = settings or get_settings()
+        self.enabled = bool(self.settings.sarvam_api_key)
+        self._sdk = (
+            SarvamAI(
+                api_subscription_key=self.settings.sarvam_api_key,
+                timeout=self.settings.sarvam_timeout_seconds,
+                httpx_client=http,
+            )
+            if self.enabled
+            else None
+        )
+
+    def chat(
+        self,
+        messages: list[dict[str, Any]],
+        *,
+        tools: list[dict[str, Any]] | None = None,
+        schema: dict[str, Any] | None = None,
+        max_tokens: int = 4096,
+    ) -> ChatResult:
+        extra: dict[str, Any] = {}
+        if tools:
+            extra |= {"tools": tools, "tool_choice": "auto"}
+        if schema:
+            extra["response_format"] = {
+                "type": "json_schema",
+                "json_schema": {"name": "result", "schema": schema, "strict": True},
+            }
+        response = self._call(
+            "chat",
+            lambda sdk, options: sdk.chat.completions(
+                model=self.settings.sarvam_chat_model, messages=messages, max_tokens=max_tokens,
+                reasoning_effort="low", temperature=0.3, request_options=options, **extra,
+            ),
+        )
+        if not response.choices:
+            raise AIUnavailable("The assistant returned an empty answer.")
+        choice = response.choices[0]
+        calls = [
+            ToolCall(c.id, c.function.name, c.function.arguments) for c in choice.message.tool_calls or []
+        ]
+        text = (choice.message.content or "").strip()
+        if not calls and (not text or choice.finish_reason == "length"):
+            # Reasoning can use up the token budget and leave nothing, or half a JSON document.
+            raise AIUnavailable("The assistant's answer was cut short.")
+        return ChatResult(text, calls)
+
+    def transcribe(self, audio: bytes, mime: str, language: str = "unknown") -> tuple[str, str | None]:
+        codec = mime.split(";")[0].strip().lower()
+        name = "speech." + codec.rsplit("/", 1)[-1].removeprefix("x-")
+        response = self._call(
+            "stt",
+            lambda sdk, options: sdk.speech_to_text.transcribe(
+                file=(name, audio, codec), model=self.settings.sarvam_stt_model, mode="transcribe",
+                language_code=language, request_options=options,
+            ),
+        )
+        return response.transcript.strip(), response.language_code
+
+    def synthesize(self, text: str, language: str) -> bytes:
+        language = language if language in VOICES else "en-IN"
+        extra = {"speaker": VOICES[language]} if self.settings.sarvam_tts_model == "bulbul:v4-flash" else {}
+        response = self._call(
+            "tts",
+            lambda sdk, options: sdk.text_to_speech.convert(
+                text=clip(text), language_code=language, model=self.settings.sarvam_tts_model,
+                output_audio_codec="mp3", speech_sample_rate=24000, request_options=options, **extra,
+            ),
+        )
+        if not response.audios:
+            raise AIUnavailable("No audio was returned.", code="voice_unavailable")
+        return base64.b64decode(response.audios[0])
+
+    def _call(self, kind: str, request: Any) -> Any:
+        code = "ai_unavailable" if kind == "chat" else "voice_unavailable"
+        if self._sdk is None:
+            raise AIUnavailable("Sarvam AI is not configured on this server.", code=code)
+        options = {
+            "max_retries": self.settings.sarvam_max_retries,
+            "timeout_in_seconds": self.settings.sarvam_timeout_seconds,
+        }
+        start, outcome = time.perf_counter(), "ok"
+        try:
+            return request(self._sdk, options)
+        except ApiError as exc:
+            outcome = f"http_{exc.status_code}"
+            log.warning("sarvam error body: %s", str(exc.body)[:500])
+            if kind == "stt" and exc.status_code in (400, 413, 422):
+                raise AppError("That recording could not be understood. Please try again.", code="bad_audio") from exc
+            raise AIUnavailable("Sarvam AI is not available right now.", code=code) from exc
+        except (httpx.HTTPError, json.JSONDecodeError) as exc:
+            outcome = type(exc).__name__
+            raise AIUnavailable("Sarvam AI is not reachable right now.", code=code) from exc
+        finally:
+            ms = round((time.perf_counter() - start) * 1000)
+            log.info("sarvam call", extra={"ctx": {"kind": kind, "ms": ms, "outcome": outcome}})
+
+
+def clip(text: str, limit: int = TTS_MAX_CHARS) -> str:
+    """Strip Markdown and shorten at a sentence end, so speech never stops mid-word."""
+    text = re.sub(r"[*_`#>|]+", "", text).strip()
+    if len(text) <= limit:
+        return text
+    cut = text[:limit]
+    end = max(cut.rfind(mark) for mark in (". ", "। ", "? ", "! ", "\n"))
+    return cut[: end + 1] if end > limit // 2 else cut.rsplit(" ", 1)[0]
+
+
+@lru_cache
+def get_sarvam() -> SarvamService:
+    return SarvamService()

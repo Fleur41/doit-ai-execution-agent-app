@@ -54,4 +54,4 @@ Decomposition falls back to a rule-based "basic planner", labelled as such in th
 
 ## Branching
 
-`main` always runs. Work happens on `feat/<topic>` branches, merged with `--no-ff` once tests pass.
+`main` always runs. Work happens on `feat/<topic>` branches, fast-forwarded into `main` once tests pass.

@@ -3,7 +3,7 @@ testpaths = ["app/tests"]
 addopts = "-q"
 
 [tool.ruff]
-line-length = 110
+line-length = 120
 extend-exclude = ["migrations/versions"]
 target-version = "py312"
 

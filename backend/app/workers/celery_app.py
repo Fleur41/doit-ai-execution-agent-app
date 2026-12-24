@@ -11,3 +11,13 @@ celery_app.conf.update(
     timezone="UTC",
     broker_connection_retry_on_startup=True,
 )
+celery_app.conf.include = ["app.workers.jobs"]
+celery_app.conf.beat_schedule = {
+    # `expires` drops runs that queued up while the worker was down.
+    "watch-schedules": {
+        "task": "app.workers.jobs.watch_schedules", "schedule": 60, "options": {"expires": 55},
+    },
+    "accountability": {
+        "task": "app.workers.jobs.accountability", "schedule": 300, "options": {"expires": 290},
+    },
+}
