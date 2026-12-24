@@ -1,0 +1,87 @@
+name: doit
+
+x-backend: &backend
+  build: { context: backend, target: runtime }
+  image: doit-backend
+  restart: unless-stopped
+  environment: &backend-env
+    ENVIRONMENT: ${ENVIRONMENT:-development}
+    DATABASE_URL: postgresql+psycopg://doit:${POSTGRES_PASSWORD:?run "make setup" first}@db:5432/doit
+    REDIS_URL: redis://redis:6379/0
+    JWT_SECRET_KEY: ${JWT_SECRET_KEY:?run "make setup" first}
+    FRONTEND_URL: ${FRONTEND_URL:-http://localhost:3000}
+    BACKEND_URL: ${BACKEND_URL:-http://localhost:8000}
+    COOKIE_SECURE: ${COOKIE_SECURE:-false}
+    LOG_LEVEL: ${LOG_LEVEL:-INFO}
+    ACCESS_TOKEN_MINUTES: ${ACCESS_TOKEN_MINUTES:-15}
+    REFRESH_TOKEN_DAYS: ${REFRESH_TOKEN_DAYS:-14}
+    AGENT_MAX_TOOL_CALLS: ${AGENT_MAX_TOOL_CALLS:-6}
+    SARVAM_API_KEY: ${SARVAM_API_KEY:-}
+    SARVAM_CHAT_MODEL: ${SARVAM_CHAT_MODEL:-sarvam-105b}
+    SARVAM_STT_MODEL: ${SARVAM_STT_MODEL:-saaras:v4}
+    SARVAM_TTS_MODEL: ${SARVAM_TTS_MODEL:-bulbul:v4-flash}
+    SARVAM_TIMEOUT_SECONDS: ${SARVAM_TIMEOUT_SECONDS:-60}
+
+services:
+  # The database and Redis are deliberately not published to the host.
+  db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment: { POSTGRES_USER: doit, POSTGRES_DB: doit, POSTGRES_PASSWORD: "${POSTGRES_PASSWORD}" }
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck: { test: [CMD-SHELL, pg_isready -U doit -d doit], interval: 3s, timeout: 3s, retries: 20 }
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    healthcheck: { test: [CMD, redis-cli, ping], interval: 3s, timeout: 3s, retries: 20 }
+
+  migrate:
+    <<: *backend
+    restart: "no"
+    command: alembic upgrade head
+    depends_on: { db: { condition: service_healthy } }
+
+  backend:
+    <<: *backend
+    ports: ["127.0.0.1:${BACKEND_PORT:-8000}:8000"]
+    depends_on: &ready
+      migrate: { condition: service_completed_successfully }
+      redis: { condition: service_healthy }
+    healthcheck:
+      test: [CMD, python, -c, "import urllib.request as u; u.urlopen('http://localhost:8000/api/v1/health/ready')"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+
+  worker:
+    <<: *backend
+    command: celery -A app.workers.celery_app:celery_app worker --loglevel=info --concurrency=2
+    depends_on: *ready
+    healthcheck:
+      test: [CMD-SHELL, "celery -A app.workers.celery_app:celery_app inspect ping -d celery@$$HOSTNAME"]
+      interval: 30s
+      timeout: 15s
+      retries: 3
+      start_period: 15s
+
+  beat:
+    <<: *backend
+    command: celery -A app.workers.celery_app:celery_app beat --loglevel=info --schedule=/tmp/celerybeat-schedule
+    depends_on: *ready
+
+  frontend:
+    build: { context: frontend }
+    image: doit-frontend
+    restart: unless-stopped
+    environment: { BACKEND_INTERNAL_URL: "http://backend:8000" }
+    ports: ["127.0.0.1:${FRONTEND_PORT:-3000}:3000"]
+    depends_on: { backend: { condition: service_healthy } }
+    healthcheck:
+      test: [CMD, node, -e, "fetch('http://localhost:3000/').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+
+volumes:
+  pgdata:
