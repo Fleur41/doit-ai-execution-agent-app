@@ -10,15 +10,27 @@ promised. Every action waits for your approval.
 
 It runs as a web app and a native Android app, and is built on [Sarvam AI](https://www.sarvam.ai).
 
-<p align="center">
-  <img src="docs/screenshots/get-it-done.png" width="250" alt="A meeting turned into three tasks, each with the sentence where it was promised">
-  <img src="docs/screenshots/today.png" width="250" alt="The Today screen in the light theme">
-  <img src="docs/screenshots/today-dark.png" width="250" alt="The Today screen in the dark theme">
-</p>
+![The web app after a meeting: three tasks with the sentences where they were promised, beside today's plan](docs/screenshots/web-get-it-done.png)
 
-**Contents:** [Why DOIT](#why-doit) · [From meeting to done](#from-meeting-to-done) · [What you can ask](#what-you-can-ask) ·
+**Contents:** [Screenshots](#screenshots) · [Why DOIT](#why-doit) · [From meeting to done](#from-meeting-to-done) · [What you can ask](#what-you-can-ask) ·
 [Getting started](#getting-started) · [Android app](#android-app) · [How it works](#how-it-works) ·
 [Privacy and safety](#privacy-and-safety) · [Limits](#limits) · [Development](#development)
+
+## Screenshots
+
+**Web app**
+
+| Today | Planner, in the dark theme |
+|---|---|
+| ![Today's plan, progress and calendar in the web app](docs/screenshots/web-today.png) | ![The day planner in the web app](docs/screenshots/web-planner-dark.png) |
+
+**Android app**
+
+<p align="center">
+  <img src="docs/screenshots/android-get-it-done.png" width="250" alt="A meeting turned into tasks on the phone">
+  <img src="docs/screenshots/android-today.png" width="250" alt="The Today screen in the light theme">
+  <img src="docs/screenshots/android-today-dark.png" width="250" alt="The Today screen in the dark theme">
+</p>
 
 ## Why DOIT
 
