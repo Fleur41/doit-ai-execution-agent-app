@@ -85,6 +85,10 @@ def test_user_can_skip_a_block(client, add_task):
     block = next(b for b in plan["blocks"] if b["kind"] == "task")
     assert client.post(f"{P}/blocks/{block['id']}/missed").status_code == 204
     assert day_of(client, plan)["missed"]
+    recovered = client.post(f"{P}/recover", json={"available_minutes": 120}).json()
+    blocks = recovered["blocks"]
+    assert {b["status"] for b in blocks} == {"scheduled"}  # the skipped future slot is gone
+    assert all(a["ends_at"] <= b["starts_at"] for a, b in zip(blocks, blocks[1:], strict=False))
 
 
 def test_focus_session_lifecycle(client, add_task, db):

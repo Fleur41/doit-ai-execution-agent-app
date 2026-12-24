@@ -257,12 +257,14 @@ class PlannerService:
         """History, and every commitment that is not being re-planned."""
         if current is None:
             return []
+        now = utcnow()
         moving = any(b.task_id in replanned and b.status == BlockStatus.scheduled for b in current.blocks)
         return [
             b for b in current.blocks
-            if b.status != BlockStatus.scheduled
-            or (b.kind == BlockKind.rest and (not moving or b.ends_at <= utcnow()))
-            or (b.kind == BlockKind.task and b.task_id not in replanned)
+            # Slots that were skipped or finished early are free again, so they are not history yet.
+            if (b.status != BlockStatus.scheduled and b.starts_at <= now)
+            or (b.kind == BlockKind.rest and (not moving or b.ends_at <= now))
+            or (b.kind == BlockKind.task and b.status == BlockStatus.scheduled and b.task_id not in replanned)
         ]
 
     def _items(self, tasks: Sequence[Task]) -> list[Item]:
