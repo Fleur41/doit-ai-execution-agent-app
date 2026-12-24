@@ -60,7 +60,11 @@ until the server has accepted it, and a repeated upload is recognised by its `cl
 where is somebody spoken to by name? The server works out from the lines before and after who that must be. Then, which numbered
 sentences hold a promise, who made it and which day was said? The server looks up the quote, computes the deadline and decides what
 belongs to the user. The result is ordinary proposals in a new conversation. Speech recognition guesses punctuation, so two known
-names with only a space between them ("Thank you, Daniel Asha. Can you…") are read as two people.
+names with only a space between them ("Thank you, Daniel Asha. Can you…") are read as two people. Names are put into the transcript
+before the minutes are written, so the minutes and the tasks agree.
+
+**Promises of others** (`services/commitments`): the message to a person carries what they promised. Approving that message stores it, in the
+same transaction, so declining it stores nothing. The accountability job reminds the user once when it is due.
 
 Tool results and task titles are untrusted text. The worst a prompt injection can do is *propose* something, because
 the model has no way to approve, no `user_id` parameter, and no tool that runs code or SQL.

@@ -1,5 +1,10 @@
 package com.fleur41.doit.ui
 
+import com.fleur41.doit.data.body
+import com.fleur41.doit.data.Message
+import com.fleur41.doit.data.Commitment
+import java.time.ZoneId
+import java.time.Instant
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -163,6 +168,11 @@ fun Home(app: AppModel, user: User, work: Work, busy: Boolean, open: (String) ->
         }
     }
 
+    if (work.owed.isNotEmpty()) {
+        Title("Waiting for others", size = 20)
+        for (c in work.owed) WaitingFor(app, c, zone, now, busy) { open("assistant") }
+    }
+
     if (reminders) Sheet("Reminders", {
         reminders = false
         if ((work.reminders?.unread ?: 0) > 0) app.change({ send("POST", "/reminders/read") })
@@ -181,6 +191,26 @@ fun Home(app: AppModel, user: User, work: Work, busy: Boolean, open: (String) ->
                 }
             }
         }
+    }
+}
+
+/** What someone else promised: tick it off, or let DOIT write them a reminder. */
+@Composable
+private fun WaitingFor(app: AppModel, c: Commitment, zone: ZoneId, now: Instant, busy: Boolean, openChat: () -> Unit) = Panel {
+    val late = c.dueAt != null && c.dueAt < now
+    Txt("${c.person}: ${c.what}", weight = FontWeight.SemiBold)
+    Txt(
+        c.dueAt?.let { "${if (late) "Was due" else "Due"} ${dueLabel(it, zone, now)}" } ?: "No date was said",
+        size = 13, color = if (late) Palette.Red else Palette.Muted,
+    )
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Btn("Remind ${c.person}", {
+            app.change({ post<Message>("/commitments/${c.id}/nudge") }) {
+                app.chat.open(it.conversationId)
+                openChat()
+            }
+        }, Modifier.weight(1f), Kind.Soft, enabled = !busy, small = true)
+        Btn("Done", { app.change({ send("PATCH", "/commitments/${c.id}", body("done" to true)) }) }, Modifier.weight(1f), Kind.Ghost, Icons.Rounded.CheckCircle, enabled = !busy, small = true)
     }
 }
 

@@ -2,6 +2,7 @@
 
 import json
 import logging
+import re
 import shutil
 import tempfile
 import uuid
@@ -20,6 +21,7 @@ from app.core.errors import AppError
 from app.models import Recording, User
 from app.models.enums import RecordingStatus, ReminderKind
 from app.repositories.base import get_owned
+from app.services.ai.promises import with_names
 from app.services.notifications.service import NotificationService
 from app.services.sarvam.client import AIUnavailable, SarvamService
 from app.services.voice.service import AUDIO_TYPE
@@ -31,6 +33,10 @@ MAX_SECONDS = 2 * 3600  # Sarvam's limit for one file
 MAX_TRANSCRIPT = 240_000
 CLAIM = timedelta(minutes=6)  # longer than the worker's time limit
 GIVE_UP = timedelta(hours=3)
+MIN_WORDS = 6  # different ones
+TOO_QUIET = (
+    "Hardly any speech was heard in this recording. Start recording before people speak, and keep the microphone close."
+)
 
 
 class RecordingService:
@@ -122,7 +128,10 @@ class RecordingService:
                 return None
             if not transcript:
                 return self._fail(recording, "No speech was heard in this recording.")
-            recording.transcript = transcript[:MAX_TRANSCRIPT]
+            said = {w.strip(".,?!।").casefold() for w in re.sub(r"(?m)^Speaker \d+:", "", transcript).split()}
+            if len(said) < MIN_WORDS:  # background noise is written down as a few stray words
+                return self._fail(recording, TOO_QUIET)
+            recording.transcript = with_names(self.sarvam, transcript, self.user)[:MAX_TRANSCRIPT]
             self.db.commit()
         about = {
             "title": recording.title,
@@ -134,7 +143,8 @@ class RecordingService:
             {"role": "user", "content": json.dumps(about, ensure_ascii=False)},
         ]
         self.db.commit()
-        recording.minutes = self.sarvam.chat(messages, max_tokens=8192).text
+        # Measured on sarvam-105b: reasoning took 30 seconds instead of one, was often cut short, and read no better.
+        recording.minutes = self.sarvam.chat(messages, max_tokens=8192, reason=False).text
         recording.status = RecordingStatus.ready
         return None
 

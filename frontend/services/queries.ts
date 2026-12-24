@@ -6,7 +6,7 @@ import { toast } from "sonner";
 import { USER_KEY } from "@/hooks/use-user";
 import { api, errorMessage } from "@/lib/api";
 import type {
-  CalendarEvent,
+  Commitment, CalendarEvent,
   Conversation,
   Execution,
   FocusSession,
@@ -96,6 +96,25 @@ export function useFollowUp() {
   });
 }
 
+export const useCommitments = () =>
+  useQuery({
+    queryKey: ["commitments"],
+    queryFn: () => api.get<Commitment[]>("/commitments"),
+  });
+
+export const useTickOff = () =>
+  useWork(({ id, done }: { id: string; done: boolean }) => api.patch<Commitment>(`/commitments/${id}`, { done }));
+
+/** Writes a reminder to the person who made the promise, as a suggestion in a new conversation. */
+export function useNudge() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => api.post<Message>(`/commitments/${id}/nudge`),
+    onSuccess: () => client.invalidateQueries({ queryKey: ["conversations"] }),
+    onError: (e) => toast.error(errorMessage(e)),
+  });
+}
+
 export const useRecordings = () =>
   useQuery({
     queryKey: ["recordings"],
@@ -150,7 +169,7 @@ export function useRefreshWork() {
   const client = useQueryClient();
   return () =>
     client.invalidateQueries({
-      predicate: ({ queryKey }) => ["tasks", "plan", "focus", "summary", "reminders"].includes(String(queryKey[0])),
+      predicate: ({ queryKey }) => ["tasks", "plan", "focus", "summary", "reminders", "commitments"].includes(String(queryKey[0])),
     });
 }
 

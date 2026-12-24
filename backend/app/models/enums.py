@@ -56,6 +56,7 @@ class ReminderKind(StrEnum):
     recovery = "recovery"
     weekly = "weekly"
     minutes = "minutes"
+    promise = "promise"
 
 
 class RecordingStatus(StrEnum):

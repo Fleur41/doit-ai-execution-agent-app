@@ -20,12 +20,14 @@ from app.models import DailyPlan, Recording, User
 from app.models.enums import OPEN_STATUSES, RecordingStatus, TaskSource, TaskStatus
 from app.repositories.base import get_owned
 from app.schemas.agent import ApproveIn, CalendarEvent
+from app.schemas.commitments import Owed
 from app.schemas.common import AwareDatetime, StrictInput, Title
 from app.schemas.focus import FocusStart
 from app.schemas.planner import BlockOut, Busy, BusyTime, PlanOut, TaskDraft
 from app.schemas.tasks import TaskCreate, TaskOut, TaskUpdate
 from app.services.ai.doer import TaskDoer, blanks
 from app.services.ai.goal_planner import GoalPlanner, tidy
+from app.services.commitments.service import CommitmentService
 from app.services.focus.service import FocusService
 from app.services.google.client import GoogleService, is_email
 from app.services.planner.engine import Schedule
@@ -381,6 +383,17 @@ def _propose_open(ctx: Context, a: OpenAppArgs) -> Proposal:
     return Proposal(f"Open {a.app}", a.model_dump(), {"type": "open_app", "app": a.app})
 
 
+class SentInAppArgs(SendInAppArgs):
+    """As stored: `promises` is what the message is about. The model never sees or fills in this field."""
+
+    promises: list[Owed] = Field([], max_length=20)
+
+
+def _sent_in_app(ctx: Context, a: SentInAppArgs) -> dict[str, Any]:
+    CommitmentService(ctx.db, ctx.user).track(a.to, a.promises)
+    return _on_device(ctx, a)
+
+
 def _propose_in_app(ctx: Context, a: SendInAppArgs) -> Proposal:
     message = a.message
     if not message and a.recording_id:
@@ -533,7 +546,7 @@ class Tool:
 
     @property
     def on_device(self) -> bool:
-        return self.execute in (_on_device, _run_email, _run_meeting)
+        return self.execute in (_on_device, _sent_in_app, _run_email, _run_meeting)
 
     @property
     def needs_approval(self) -> bool:
@@ -576,7 +589,7 @@ TOOLS: dict[str, Tool] = {
              SendEmailArgs, _propose_email, _run_email, SendEmailArgs),
         Tool("open_app", "Open an app on their phone.", OpenAppArgs, _propose_open, _on_device, OpenAppArgs),
         Tool("send_in_app", "Message a person or group in WhatsApp or another app. They tap Send there.",
-             SendInAppArgs, _propose_in_app, _on_device, SendInAppArgs),
+             SendInAppArgs, _propose_in_app, _sent_in_app, SentInAppArgs),
         Tool("record_meeting", "Record the meeting they are in and write the minutes. They tap Start.",
              RecordArgs, _propose_record, _on_device, RecordArgs),
         Tool("read_minutes", "The minutes of a meeting they recorded.", RecordingRef, _read_minutes),

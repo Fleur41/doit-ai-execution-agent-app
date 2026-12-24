@@ -213,6 +213,16 @@ export interface CalendarEvent {
   ends_at: string;
 }
 
+/** Something another person promised the user in a meeting. */
+export interface Commitment {
+  id: string;
+  person: string;
+  what: string;
+  quote: string;
+  meeting: string;
+  due_at: string | null;
+}
+
 export interface Recording {
   id: string;
   title: string;

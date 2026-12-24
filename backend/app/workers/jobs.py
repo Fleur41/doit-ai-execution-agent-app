@@ -54,6 +54,7 @@ def accountability() -> None:
     def check(db: Session, user: User) -> None:
         service = NotificationService(db, user)
         service.check_deadlines()
+        service.check_promises()
         service.check_ins()
 
     _for_each(users, check)

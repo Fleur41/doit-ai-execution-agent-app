@@ -3,6 +3,7 @@ package com.fleur41.doit
 import kotlinx.coroutines.flow.first
 import com.fleur41.doit.ui.Theme
 import com.fleur41.doit.data.GoogleResult
+import com.fleur41.doit.data.Commitment
 import com.fleur41.doit.data.GoogleStart
 import androidx.core.content.edit
 import android.content.Context
@@ -59,6 +60,7 @@ data class Work(
     val summary: Summary? = null,
     val focus: FocusSession? = null,
     val reminders: Reminders? = null,
+    val owed: List<Commitment> = emptyList(),
     val error: String? = null,
 )
 
@@ -190,10 +192,11 @@ class AppModel(app: Application) : AndroidViewModel(app) {
                 val summary = if (days == 7) week else async { api.get<Summary>("/analytics/summary?days=$days") }
                 val focus = async { api.get<FocusSession?>("/focus/active") }
                 val reminders = async { api.get<Reminders>("/reminders") }
+                val owed = async { api.get<List<Commitment>>("/commitments") }
                 if (!_voiceReady.value) _voiceReady.value = api.get<SystemStatus>("/system/status").aiEnabled
                 _work.value = Work(
                     today.await(), (other ?: today).await(), open.await().items, done.await().items,
-                    week.await(), summary.await(), focus.await(), reminders.await(),
+                    week.await(), summary.await(), focus.await(), reminders.await(), owed.await(),
                 )
             }
         } catch (e: ApiException) {

@@ -4,8 +4,8 @@
 
 - `make up`, then `make mobile` with one emulator or phone attached. On an emulator, run `make mic` so that it hears you.
 - Sign in on the phone and add two or three tasks, so that the plan has something to work around.
-- Record the meeting below once beforehand. Sarvam can take a minute or more to transcribe, so show a finished one and record
-  a second one live.
+- Record the meeting below once beforehand, as a safety net if the network is slow. In our test the minutes were ready half a
+  minute after stopping. Start recording before anyone speaks, and stop after the last word.
 - WhatsApp must be installed on the phone to open the messages. Without it, the cards still show them.
 
 ## The meeting
@@ -27,10 +27,12 @@ Read it aloud with other people, one voice each. Put your own name in place of "
 3. **The plan.** Point at the quote under each task: the exact sentence where you agreed. Then approve it.
 4. **The forgotten job.** Nobody took on the order form test. DOIT says so.
 5. **The others.** Tap Daniel's message. WhatsApp opens with it written, and you press Send.
-6. **Doing the work.** Open "Write the launch announcement" and tap **Do it for me**.
-7. **Your language.** Ask by voice in one of the Indian languages in Settings, and hear the answer.
+6. **It does not let go.** Open **Today** and show **Waiting for others**: what Daniel promised is there with its deadline. Tap
+   **Remind Daniel** and DOIT has already written the nudge. Ask the assistant "Who owes me something?"
+7. **Doing the work.** Open "Write the launch announcement" and tap **Do it for me**.
+8. **Your language.** Ask by voice in one of the Indian languages in Settings, and hear the answer.
 
-Closing line: "Other apps give you minutes. DOIT gets the work done."
+Closing line: "Other apps give you minutes. DOIT makes sure that what was promised gets done."
 
 ## Questions to expect
 

@@ -307,6 +307,10 @@ enum class RecordingStatus {
     @SerialName("failed") Failed,
 }
 
+/** Something another person promised the user in a meeting. */
+@Serializable
+data class Commitment(val id: String, val person: String, val what: String, val dueAt: Time?)
+
 @Serializable
 data class Recording(
     val id: String, val title: String, val startedAt: Time, val seconds: Int, val status: RecordingStatus, val minutes: String, val error: String?,

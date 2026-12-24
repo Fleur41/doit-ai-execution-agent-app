@@ -13,7 +13,7 @@ from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.agents.prompts import AGENT_PROMPT
+from app.agents.prompts import AGENT_PROMPT, NUDGE_PROMPT
 from app.agents.tools import (
     TOOLS,
     Context,
@@ -29,7 +29,7 @@ from app.agents.tools import (
 from app.core.clock import localize, utcnow, zone
 from app.core.config import get_settings
 from app.core.errors import AppError, Conflict
-from app.models import AgentExecution, Conversation, DailyPlan, Message, Recording, User
+from app.models import AgentExecution, Commitment, Conversation, DailyPlan, Message, Recording, User
 from app.models.enums import ExecutionStatus, MessageRole, PlanStatus
 from app.repositories.base import get_owned
 from app.repositories.tasks import TaskRepository
@@ -37,6 +37,7 @@ from app.schemas.agent import ApproveIn, DraftEdit, MessageIn
 from app.services.ai.basic_planner import basic_drafts, parse_minutes
 from app.services.ai.goal_planner import tidy
 from app.services.ai.promises import Promises, days_needed, find_promises
+from app.services.commitments.service import CommitmentService
 from app.services.google.client import merge
 from app.services.planner.service import PlannerService
 from app.services.sarvam.client import AIUnavailable, ChatResult, SarvamService, ToolCall
@@ -100,7 +101,46 @@ class ExecutionAgent:
         for approval, like any other suggestion."""
         self.db.commit()  # never hold a transaction open while waiting for the model
         found = find_promises(self.sarvam, self.user, recording)
-        title = f"Get “{recording.title}” done"
+        proposals = []
+        if found.mine:
+            self.ctx.calendar = self.ctx.google.events()
+            days = days_needed(found.mine, self.user)
+            proposals.append(("plan_goals", propose_drafts(self.ctx, found.mine, None, days)))
+        for o in found.others:
+            message = self._in_whatsapp(o.person, o.message)
+            message.arguments["promises"] = [p.model_dump(mode="json") for p in o.promises]
+            proposals.append(("send_in_app", message))
+        return self._start_conversation(f"Get “{recording.title}” done", self._promised(found), proposals)
+
+    def nudge(self, c: Commitment) -> Message:
+        """A friendly reminder to someone who promised the user something."""
+        tz = zone(self.user)
+        due = f"{c.due_at.astimezone(tz):%A %H:%M}" if c.due_at else None
+        about = {
+            "from": self.user.full_name, "to": c.person, "promise": c.what, "their_words": c.quote,
+            "meeting": c.meeting, "due": due, "overdue": bool(c.due_at and c.due_at < utcnow()),
+        }
+        prompt = NUDGE_PROMPT.format(language=self.user.preferences.language)
+        self.db.commit()  # never hold a transaction open while waiting for the model
+        plain = f"Hi {c.person}, a friendly reminder about this: {c.what}. How is it going?"
+        messages = [
+            {"role": "system", "content": prompt},
+            {"role": "user", "content": json.dumps(about, ensure_ascii=False)},
+        ]
+        try:
+            proposal = self._in_whatsapp(c.person, self.sarvam.chat(messages, max_tokens=600, reason=False).text)
+        except AppError as exc:  # Sarvam is down, or left a blank in the message
+            log.warning("plain nudge used: %s", exc.message)
+            proposal = self._in_whatsapp(c.person, plain)
+        text = f"Here is a reminder for {c.person}. Nothing is sent until you tap Send in WhatsApp."
+        return self._start_conversation(f"Remind {c.person}", text, [("send_in_app", proposal)])
+
+    def _in_whatsapp(self, person: str, message: str) -> Proposal:
+        args = SendInAppArgs(app="WhatsApp", to=person, message=message)
+        return TOOLS["send_in_app"].run(self.ctx, args)  # type: ignore[return-value]
+
+    def _start_conversation(self, title: str, text: str, proposals: Sequence[tuple[str, Proposal]]) -> Message:
+        """Suggestions that started with a button rather than with a message."""
         conversation = Conversation(user_id=self.user.id, title=title[:80], updated_at=utcnow())
         self.db.add(conversation)
         self.db.flush()
@@ -109,19 +149,11 @@ class ExecutionAgent:
             **common, client_id=uuid.uuid4(), role=MessageRole.user, content=title, created_at=utcnow()
         )
         reply = Message(
-            **common, role=MessageRole.assistant, content=self._promised(found), engine=self.settings.sarvam_chat_model,
+            **common, role=MessageRole.assistant, content=text, engine=self.settings.sarvam_chat_model,
             created_at=utcnow() + timedelta(milliseconds=1),
         )
         self.db.add_all([question, reply])
         self.db.flush()
-        proposals = []
-        if found.mine:
-            self.ctx.calendar = self.ctx.google.events()
-            days = days_needed(found.mine, self.user)
-            proposals.append(("plan_goals", propose_drafts(self.ctx, found.mine, None, days)))
-        for o in found.others:
-            args = SendInAppArgs(app="WhatsApp", to=o.person, message=o.message)
-            proposals.append(("send_in_app", TOOLS["send_in_app"].run(self.ctx, args)))
         for n, (tool, proposal) in enumerate(proposals):
             at = utcnow() + timedelta(milliseconds=n)  # keeps the cards in this order
             execution = AgentExecution(user_id=self.user.id, message_id=reply.id, tool=tool, created_at=at)
@@ -144,6 +176,8 @@ class ExecutionAgent:
         if names := [o.person for o in found.others]:
             parts.append(f"a WhatsApp reminder for {' and '.join(filter(None, [', '.join(names[:-1]), names[-1]]))}")
         text = f"From this meeting: {', and '.join(parts)}. Nothing is saved or sent until you approve it."
+        if found.others:
+            text += " Once you send a reminder, I keep track of that promise and tell you when it is due."
         if found.unclear and found.mine:
             open_jobs = ", ".join(f"“{title}”" for title in found.unclear)
             text += f" Nobody took this on, so decide who does it: {open_jobs}."
@@ -361,6 +395,10 @@ class ExecutionAgent:
             "missed": [b.title for b in self.ctx.planner().unrecovered()],
             "calendar": self._calendar(),
             "recordings": self._recordings(),
+            "waiting_for": [
+                {"person": c.person, "what": c.what, "due": c.due_at.isoformat() if c.due_at else None}
+                for c in CommitmentService(self.db, self.user).open(limit=15)
+            ],
             "earlier_suggestions": [{"what": e.summary, "outcome": e.status} for e in recent],
         }
         self.ctx.last_work = self._last_work(conversation_id)

@@ -19,7 +19,7 @@ from app.tests.fakes import text, tool
 from app.tests.test_agent import decide, send
 
 URL = "/api/v1/recordings"
-SAID = "Speaker 1: We launch on Monday.\nSpeaker 2: Agreed."
+SAID = "Speaker 1: We launch on Monday.\nSpeaker 2: Agreed, thank you."
 
 
 @pytest.fixture
@@ -50,7 +50,8 @@ def work(speech, recording_id):
 
 
 def ready(client, sarvam, speech, title="Launch"):
-    sarvam.replies = [text("Launch, 24 December\nDecisions\n- Launch on Monday")]
+    minutes = text("Launch, 24 December\nDecisions\n- Launch on Monday")
+    sarvam.replies = [text('{"found": []}')] * 2 + [minutes]
     rec = upload(client, title=title).json()
     work(speech, rec["id"])
     return rec
@@ -59,7 +60,7 @@ def ready(client, sarvam, speech, title="Launch"):
 def test_minutes_are_written(client, sarvam, speech):
     rec = ready(client, sarvam, speech)
     assert rec["status"] == "processing"
-    assert "Speaker 2: Agreed." in sarvam.body()["messages"][1]["content"]
+    assert "Speaker 2: Agreed, thank you." in sarvam.body()["messages"][1]["content"]
     [listed] = client.get(URL).json()
     assert listed["status"] == "ready" and "Launch on Monday" in listed["minutes"]
     assert client.get(f"{URL}/{rec['id']}").json()["transcript"] == SAID
@@ -248,3 +249,28 @@ def test_two_names_heard_as_one(client, sarvam, speech, heard):
     client.post(f"{URL}/{rec['id']}/follow-up")
     seen = json.loads(json.loads(sarvam.requests[-1].content)["messages"][1]["content"])["transcript"]
     assert "2. Daniel: I will fix it." in seen and seen[-1] == "5. Asha: Yes."
+
+
+def test_noise_is_not_a_meeting(client, sarvam, speech):
+    speech.said = "Speaker 1: मैं देख रहा हूँ, मैं देख रहा हूँ।\nSpeaker 2: हाँ।"
+    rec = upload(client).json()
+    work(speech, rec["id"])
+    seen = client.get(f"{URL}/{rec['id']}").json()
+    assert seen["status"] == "failed" and "Hardly any speech" in seen["error"]
+
+
+def test_minutes_and_follow_up_use_the_same_names(client, sarvam, speech):
+    speech.said = (
+        "Speaker 1: Who fixes the page?\nSpeaker 2: I will fix it.\n"
+        "Speaker 1: Thank you, Daniel Asha. Can you write?\nSpeaker 3: Yes."
+    )
+    rec = upload(client).json()
+    names = text(json.dumps({"found": [{"line": 3, "words": "", "name": "Daniel Asha", "kind": "reply"}]}))
+    sarvam.replies = [names, names, text("Minutes")]
+    work(speech, rec["id"])
+    said = client.get(f"{URL}/{rec['id']}").json()["transcript"]
+    assert "\nDaniel: I will fix it.\n" in said and "Thank you, Daniel. Asha, Can you write?\nAsha: Yes." in said
+    assert "Asha: Yes." in sarvam.body()["messages"][1]["content"]
+
+    sarvam.replies = promises()[2:]  # the names are not asked for again
+    assert "Nobody promised" in client.post(f"{URL}/{rec['id']}/follow-up").json()["content"]

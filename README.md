@@ -29,7 +29,7 @@ It runs as a web app and a native Android app, and is built on [Sarvam AI](https
 <p align="center">
   <img src="docs/screenshots/android-get-it-done.png" width="250" alt="A meeting turned into tasks on the phone">
   <img src="docs/screenshots/android-today.png" width="250" alt="The Today screen in the light theme">
-  <img src="docs/screenshots/android-today-dark.png" width="250" alt="The Today screen in the dark theme">
+  <img src="docs/screenshots/android-waiting-for-others.png" width="250" alt="What Daniel promised, now overdue, with a button to remind him">
 </p>
 
 ## Why DOIT
@@ -42,7 +42,7 @@ and remembering what you promised other people. DOIT works on that part.
 | Big goals are hard to start | Breaks them into small steps with realistic times |
 | The day is already full | Schedules around your meetings and says what does not fit |
 | Plans fall apart by noon | Finds a new time for what you missed, and asks before changing anything |
-| Promises made in meetings are forgotten | Finds each one, plans yours and writes to the others |
+| Promises made in meetings are forgotten | Finds each one, plans yours, writes to the others and follows up when theirs are due |
 | Small tasks pile up | Writes the email, message or document for you to check |
 
 ## From meeting to done
@@ -53,6 +53,9 @@ other, and sorts every promise:
 - **Yours** become tasks with deadlines, planned around your other work. Each one quotes the sentence where you agreed to it.
 - **Other people's** become a WhatsApp message to each of them, ready to check and send.
 - **Nobody's**, such as "somebody has to test this", are pointed out so that someone takes them on.
+
+DOIT also remembers what others owe you. Once you send the message, the promise appears under **Waiting for others**. When it is due,
+DOIT asks whether it was done, and **Remind** writes a friendly nudge for you to send.
 
 If a speaker's name was never said, DOIT tells you so instead of guessing. [Try it with the three-minute demo](docs/demo.md).
 
@@ -69,6 +72,7 @@ If a speaker's name was never said, DOIT tells you so instead of guessing. [Try 
 | "Tell Kudez on WhatsApp I'm running late" | Opens WhatsApp with the message filled in |
 | "Send the minutes to my WhatsApp group" | Opens WhatsApp with the minutes; you pick the group |
 | "Write interview questions for a Python job" | Writes them and saves them on the task |
+| "Who owes me something?" | Lists what other people promised you and what is late |
 | "Open YouTube" | Opens any app on your phone (Android) |
 
 There is also a focus timer with breaks, a **Do it for me** button that drafts the work of a task, spoken progress updates in 11

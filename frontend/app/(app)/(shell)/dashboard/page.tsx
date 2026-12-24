@@ -6,6 +6,7 @@ import {
   Bell,
   CalendarClock,
   CalendarDays,
+  Handshake,
   ListTodo,
   Loader2,
   type LucideIcon,
@@ -25,6 +26,7 @@ import { toast } from "sonner";
 import { LivePlan, ProposalCard, RecoveryBanner } from "@/components/app/plan-cards";
 import { Ring } from "@/components/app/ring";
 import { TaskDialog } from "@/components/app/task-dialog";
+import { WaitingFor } from "@/components/app/waiting-for";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { WorkDialog } from "@/components/app/work";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -39,6 +41,7 @@ import { calendarDay, clock, dayKey, dueLabel, duration, shiftDay, time } from "
 import { handOff } from "@/lib/handoff";
 import {
   useActiveFocus,
+  useCommitments,
   useMeetings,
   usePlanDay,
   useReminders,
@@ -59,6 +62,7 @@ export default function DashboardPage() {
   const { data: open } = useTasks("open");
   const { data: focus } = useActiveFocus();
   const { data: reminders } = useReminders();
+  const { data: owed } = useCommitments();
   const start = useStartFocus();
   const [ask, setAsk] = useState("");
   const [adding, setAdding] = useState(false);
@@ -151,6 +155,11 @@ export default function DashboardPage() {
           <Card icon={ListTodo} title="My tasks" href="/tasks" link="See all">
             <TaskGroups tasks={open?.items ?? []} now={now} timezone={timezone} />
           </Card>
+          {!!owed?.length && (
+            <Card icon={Handshake} title="Waiting for others">
+              <WaitingFor items={owed} now={now} timezone={timezone} />
+            </Card>
+          )}
           {goals.length > 0 && (
             <Card icon={Target} title="My goals">
               <ul className="grid gap-4">

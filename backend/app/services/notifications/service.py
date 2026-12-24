@@ -11,11 +11,12 @@ from sqlalchemy.orm import Session
 from app.core.clock import day_bounds, local_day, utcnow, zone
 from app.models import DailyPlan, Reminder, ScheduledTask, Task, User
 from app.models.enums import OPEN_STATUSES, BlockKind, BlockStatus, PlanStatus, ReminderKind
+from app.services.commitments.service import CommitmentService
 from app.services.planner.service import PlannerService
 from app.services.productivity.service import ProductivityService
 
 # These are about something the user is about to lose, or is waiting for, so they ignore the daily cap.
-UNCAPPED = {ReminderKind.deadline, ReminderKind.focus, ReminderKind.minutes}
+UNCAPPED = {ReminderKind.deadline, ReminderKind.focus, ReminderKind.minutes, ReminderKind.promise}
 
 
 class NotificationService:
@@ -100,6 +101,17 @@ class NotificationService:
             # The deadline is part of the key, so moving it re-arms the reminder.
             key = f"deadline:{task.id}:{stage}:{int(task.deadline.timestamp())}"  # type: ignore[union-attr]
             self.send(ReminderKind.deadline, key, f"Due soon: {task.title}", f"Due {due}.", task.id)
+
+    def check_promises(self) -> None:
+        """Once, when what someone else promised was due and the user has not ticked it off."""
+        now = utcnow()
+        for c in CommitmentService(self.db, self.user).open():
+            if c.due_at and c.due_at <= now:
+                due = c.due_at.astimezone(zone(self.user)).strftime("%a %H:%M")
+                self.send(
+                    ReminderKind.promise, f"promise:{c.id}", f"Has {c.person} done it?",
+                    f"{c.what} was due {due}. Tick it off, or send a reminder.",
+                )
 
     def check_ins(self) -> None:
         prefs, today = self.user.preferences, local_day(self.user)
