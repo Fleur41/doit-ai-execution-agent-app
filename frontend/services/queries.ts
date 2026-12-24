@@ -15,6 +15,7 @@ import type {
   Page,
   Plan,
   PlanDay,
+  Recording,
   Reminder,
   Summary,
   SystemStatus,
@@ -86,6 +87,22 @@ export const useSystemStatus = () =>
     staleTime: Infinity,
   });
 
+export const useRecordings = () =>
+  useQuery({
+    queryKey: ["recordings"],
+    queryFn: () => api.get<Recording[]>("/recordings"),
+    refetchInterval: ({ state }) => (state.data?.some((r) => r.status === "processing") ? 5_000 : false),
+  });
+
+export function useDeleteRecording() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => api.delete<void>(`/recordings/${id}`),
+    onSuccess: () => client.invalidateQueries({ queryKey: ["recordings"] }),
+    onError: (e) => toast.error(errorMessage(e)),
+  });
+}
+
 export const useGoogle = () =>
   useQuery({ queryKey: ["google", "status"], queryFn: () => api.get<GoogleStatus>("/google") });
 
@@ -147,8 +164,8 @@ export const useSaveTask = () =>
     id ? api.patch<Task>(`/tasks/${id}`, data) : api.post<Task>("/tasks", data),
   );
 export const useDoTask = () =>
-  useWork(({ id, instructions }: { id: string; instructions: string }) =>
-    api.post<Task>(`/tasks/${id}/do`, { instructions }),
+  useWork(({ id, ...body }: { id: string; instructions: string; may_ask?: boolean }) =>
+    api.post<Task & { questions: string[] }>(`/tasks/${id}/do`, body),
   );
 export const useDeleteTask = () => useWork((id: string) => api.delete<void>(`/tasks/${id}`));
 export const useToggleStep = () =>

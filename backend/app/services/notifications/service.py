@@ -14,8 +14,8 @@ from app.models.enums import OPEN_STATUSES, BlockKind, BlockStatus, PlanStatus, 
 from app.services.planner.service import PlannerService
 from app.services.productivity.service import ProductivityService
 
-# These are about something the user is about to lose, so they ignore the daily cap.
-UNCAPPED = {ReminderKind.deadline, ReminderKind.focus}
+# These are about something the user is about to lose, or is waiting for, so they ignore the daily cap.
+UNCAPPED = {ReminderKind.deadline, ReminderKind.focus, ReminderKind.minutes}
 
 
 class NotificationService:

@@ -4,6 +4,7 @@ import android.content.Context
 import android.util.Log
 import androidx.core.content.edit
 import com.fleur41.doit.BuildConfig
+import com.fleur41.doit.voice.MeetingFile
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -100,6 +101,14 @@ class Api(context: Context) {
         val part = audio.asRequestBody("audio/mp4".toMediaType())
         val form = MultipartBody.Builder().setType(MultipartBody.FORM).addFormDataPart("audio", "speech.m4a", part).build()
         return parse(authorized("POST", "/voice/transcribe", form))
+    }
+
+    /** Its id lets the server recognise a recording that is sent twice. */
+    suspend fun sendMeeting(meeting: MeetingFile, audio: File): Recording {
+        val form = MultipartBody.Builder().setType(MultipartBody.FORM).addFormDataPart("client_id", meeting.id).addFormDataPart("title", meeting.title)
+            .addFormDataPart("started_at", meeting.startedAt.toString()).addFormDataPart("seconds", meeting.seconds.toString())
+            .addFormDataPart("audio", "meeting.aac", audio.asRequestBody("audio/aac".toMediaType())).build()
+        return parse(authorized("POST", "/recordings", form))
     }
 
     suspend fun speech(text: String, language: String): ByteArray = request(

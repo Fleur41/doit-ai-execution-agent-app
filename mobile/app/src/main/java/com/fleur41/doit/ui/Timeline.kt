@@ -42,14 +42,28 @@ import com.fleur41.doit.data.Plan
 import com.fleur41.doit.data.clockTime
 import com.fleur41.doit.data.duration
 import com.fleur41.doit.data.minutes
+import com.fleur41.doit.data.show
 import java.time.LocalDate
 import java.time.ZoneId
 
 val Struck = TextStyle(textDecoration = TextDecoration.LineThrough)
 
-/** The day as a list. The block happening now is filled in violet. */
+/** Blocks of several days get a heading per day. */
 @Composable
 fun Timeline(blocks: List<Block>, zone: ZoneId, onFocus: ((Block) -> Unit)? = null, onSkip: ((Block) -> Unit)? = null) {
+    val days = blocks.groupBy { it.startsAt.atZone(zone).toLocalDate() }
+    if (days.size < 2) return DayList(blocks, zone, onFocus, onSkip)
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        for ((day, own) in days) {
+            Txt(day.show("EEEE d MMMM"), size = 14, weight = FontWeight.Bold, color = Palette.Lilac)
+            DayList(own, zone, onFocus, onSkip)
+        }
+    }
+}
+
+/** The day as a list. The block happening now is filled in violet. */
+@Composable
+private fun DayList(blocks: List<Block>, zone: ZoneId, onFocus: ((Block) -> Unit)?, onSkip: ((Block) -> Unit)?) {
     val now = rememberNow(30_000)
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         for (b in blocks) {

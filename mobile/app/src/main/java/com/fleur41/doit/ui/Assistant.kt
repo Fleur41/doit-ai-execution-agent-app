@@ -43,6 +43,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -64,6 +65,8 @@ import com.fleur41.doit.AppModel
 import com.fleur41.doit.ChatState
 import com.fleur41.doit.data.Message
 import com.fleur41.doit.data.User
+import com.fleur41.doit.data.dueLabel
+import java.time.ZoneId
 
 private val EXAMPLES = listOf(
     "I have three hours. Prepare me for an interview, update my CV and learn Python.",
@@ -108,7 +111,7 @@ fun Assistant(app: AppModel, user: User, busy: Boolean, onBack: () -> Unit, open
                 }
             }
             Box(Modifier.weight(1f)) {
-                if (state.blank || recording) Ready(state, level, voiceReady, ::toggleMic, chat::send, chat::open)
+                if (state.blank || recording) Ready(state, level, voiceReady, ::toggleMic, chat::send, app.zone(user), chat::open)
                 else Conversation(app, user, state, busy, voiceReady, open)
             }
             if (recording) Row(Modifier.fillMaxWidth().padding(20.dp), Arrangement.spacedBy(12.dp)) {
@@ -120,7 +123,7 @@ fun Assistant(app: AppModel, user: User, busy: Boolean, onBack: () -> Unit, open
 }
 
 @Composable
-private fun Ready(state: ChatState, level: Float?, voiceReady: Boolean, toggleMic: () -> Unit, send: (String) -> Unit, resume: (String) -> Unit) = Column(
+private fun Ready(state: ChatState, level: Float?, voiceReady: Boolean, toggleMic: () -> Unit, send: (String) -> Unit, zone: ZoneId, resume: (String) -> Unit) = Column(
     Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp), Arrangement.spacedBy(18.dp, Alignment.CenterVertically), Alignment.CenterHorizontally,
 ) {
     val recording = level != null
@@ -136,7 +139,24 @@ private fun Ready(state: ChatState, level: Float?, voiceReady: Boolean, toggleMi
         Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Palette.Card).border(1.dp, Palette.Line, RoundedCornerShape(16.dp))
             .clickable(!state.waiting, role = Role.Button) { send(example) }.padding(14.dp),
     ) { Txt(example, size = 14) }
-    state.previous?.let { Btn("Continue your last conversation", { resume(it.id) }, kind = Kind.Ghost, small = true) }
+    val previous = state.previous
+    if (previous.isEmpty()) return@Column
+    var listing by remember { mutableStateOf(false) }
+    Btn("Continue your last conversation", { resume(previous[0].id) }, kind = Kind.Ghost, small = true)
+    if (previous.size > 1) Btn("Past conversations", { listing = true }, kind = Kind.Ghost, small = true)
+    if (listing) Sheet("Past conversations", { listing = false }) {
+        Column(Modifier.heightIn(max = 480.dp).verticalScroll(rememberScrollState())) {
+            for (c in previous) Column(
+                Modifier.fillMaxWidth().clickable(role = Role.Button) {
+                    listing = false
+                    resume(c.id)
+                }.padding(vertical = 12.dp),
+            ) {
+                Txt(c.title, weight = FontWeight.SemiBold)
+                Txt(dueLabel(c.updatedAt, zone), size = 13, color = Palette.Muted)
+            }
+        }
+    }
 }
 
 @Composable

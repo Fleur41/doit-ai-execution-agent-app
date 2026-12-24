@@ -28,6 +28,9 @@ make up
 make mobile           # installs and opens DOIT; the phone reaches the backend through the USB connection
 ```
 
+An emulator hears only silence until you run `make mic`, which connects your computer's microphone to it. Run it again
+after restarting the emulator; `make mic-off` disconnects it.
+
 To use a hosted backend, build with `./gradlew assembleDebug -PdoitServer=https://your-server`. Plain `http` works
 only in debug builds. There is no iPhone app; the web app fits phone screens.
 
@@ -41,10 +44,23 @@ Say or type it, check the card, tap the button:
 | "Text Mum I'll be home by eight" | Finds Mum in your contacts and sends the text from your phone |
 | "Email Sam that I'll be late" | Writes the email. **Send email** sends it from your Gmail, or it opens filled in, in your email app |
 | "Plan 30 minutes with Sam tomorrow about the launch" | Finds free time, warns about clashes, adds it to your calendar with an agenda, writes the invitation |
+| "Plan my work for the next 3 days" | Spreads your open tasks over three days; approve once and each day shows its own plan |
+| "Tell Kudez on WhatsApp I'm running late" | Opens the chat with Kudez with the message filled in; you tap Send in WhatsApp |
+| "Open YouTube" | Opens any app on your phone |
+| "Take minutes of this meeting" | Records it, tells the speakers apart, writes the summary, decisions and to-dos |
+| "Send the minutes to the WhatsApp group officeworkers" | Opens WhatsApp with the minutes; you pick the group and tap Send |
 | "Write interview questions for a Python job" | Writes them and saves them on the task (also the **Do it for me** button) |
 | "I have three hours: CV, interview, Python" | Breaks it down and schedules it around your meetings |
 
-Nothing is sent or added until you tap the button. Contacts and texting are part of the Android app, which can also use the phone's
+Nothing is sent or added until you tap the button. "Do it for me" on a task writes the finished text, using your real tasks and plan. If it lacks something important, it asks you
+up to three short questions first.
+
+WhatsApp lets other apps fill in a message, but not send it or choose a group. For minutes, the phone records a meeting in the room
+or on a laptop next to it (Android gives no app the sound of a call on the same phone). The website records an online meeting from
+its browser tab, in Chrome or Edge on a computer. Tell everyone that you are recording. Sarvam AI gets the audio; DOIT stores only
+the text. Recordings can be up to two hours, in English and the Indian languages Sarvam supports.
+
+Contacts and texting are part of the Android app, which can also use the phone's
 calendar. **Connect Google** in the website's Settings to send email from Gmail and use Google Calendar in both apps; the
 server needs a [one-time setup](docs/google.md) first. Without it, emails and meetings open filled in, in your own apps. When a
 calendar is connected, the titles, times and places of your next two weeks go to the AI with each message. Contacts stay on the phone.

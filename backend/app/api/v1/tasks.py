@@ -7,7 +7,7 @@ from app.api.deps import CurrentUser, Db, Limit, Offset
 from app.core.rate_limit import hit
 from app.models.enums import OPEN_STATUSES, TaskStatus
 from app.schemas.common import Page
-from app.schemas.tasks import DoTask, StepUpdate, TaskCreate, TaskOut, TaskUpdate
+from app.schemas.tasks import DoTask, StepUpdate, TaskCreate, TaskOut, TaskUpdate, TaskWork
 from app.services.ai.doer import TaskDoer
 from app.services.planner.service import PlannerService
 from app.services.sarvam.client import SarvamService, get_sarvam
@@ -53,14 +53,16 @@ def update_step(task_id: uuid.UUID, step_id: uuid.UUID, data: StepUpdate, db: Db
     return TaskService(db, user).set_step(task_id, step_id, data.is_done)
 
 
-@router.post("/{task_id}/do", response_model=TaskOut)
+@router.post("/{task_id}/do", response_model=TaskWork)
 def do_task(
     task_id: uuid.UUID, data: DoTask, db: Db, user: CurrentUser, sarvam: Annotated[SarvamService, Depends(get_sarvam)]
 ):
     """Writes what the task needs (an email, notes, questions, a checklist) and saves it on the task."""
     hit("agent", str(user.id), 15)
-    TaskDoer(db, user, sarvam).run(data.instructions or "Do this task for me.", task_id)
-    return TaskService(db, user).get(task_id)
+    request = data.instructions or "Do this task for me."
+    work = TaskDoer(db, user, sarvam).run(request, task_id, may_ask=data.may_ask)
+    task = TaskOut.model_validate(TaskService(db, user).get(task_id))
+    return TaskWork(**task.model_dump(), questions=work.questions)
 
 
 @router.delete("/{task_id}", status_code=204)

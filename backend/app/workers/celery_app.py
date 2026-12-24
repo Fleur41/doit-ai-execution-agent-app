@@ -17,6 +17,9 @@ celery_app.conf.beat_schedule = {
     "watch-schedules": {
         "task": "app.workers.jobs.watch_schedules", "schedule": 60, "options": {"expires": 55},
     },
+    "minutes": {
+        "task": "app.workers.jobs.write_minutes", "schedule": 10, "options": {"expires": 9},
+    },
     "accountability": {
         "task": "app.workers.jobs.accountability", "schedule": 300, "options": {"expires": 290},
     },

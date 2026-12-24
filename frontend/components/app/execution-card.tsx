@@ -3,6 +3,7 @@
 import { Check, CircleAlert, Pencil, Trash2, X } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
+import { toast } from "sonner";
 
 import { Warnings } from "@/components/app/plan-cards";
 import { WorkText } from "@/components/app/work";
@@ -12,7 +13,7 @@ import { Input } from "@/components/ui/input";
 import { useUser } from "@/hooks/use-user";
 import { dueLabel, duration, time } from "@/lib/format";
 import { useExecution } from "@/services/queries";
-import type { Execution, Preview, TaskDraft } from "@/types/api";
+import type { Execution, Plan, Preview, TaskDraft } from "@/types/api";
 
 const TOOL_LABELS: Record<string, string> = {
   list_tasks: "Looked through your tasks",
@@ -23,6 +24,10 @@ const TOOL_LABELS: Record<string, string> = {
   find_free_time: "Looked for free time",
   send_text: "Prepared a text",
   send_email: "Prepared an email",
+  send_in_app: "Prepared a message",
+  open_app: "Opened an app",
+  record_meeting: "Offered to record the meeting",
+  read_minutes: "Read the minutes",
   plan_meeting: "Planned a meeting",
   get_productivity_summary: "Checked your progress",
 };
@@ -36,6 +41,7 @@ export function ExecutionCard({ execution, conversationId }: { execution: Execut
   if (execution.tool === "do_work" && status === "executed" && typeof execution.result?.text === "string") {
     return <WorkText text={execution.result.text} />;
   }
+  if (execution.result?.questions) return null; // the reply asks them
   if (!preview) {
     // Tools that ran immediately leave a one-line receipt.
     const label = TOOL_LABELS[execution.tool] ?? execution.tool.replaceAll("_", " ");
@@ -59,6 +65,7 @@ export function ExecutionCard({ execution, conversationId }: { execution: Execut
     );
   }
   const link = handOff(preview);
+  const phoneOnly = preview.type === "open_app" || preview.type === "app_message";
   const google = (preview.type === "email" || preview.type === "meeting") && !!preview.google;
   const invites = preview.type === "meeting" && !!preview.guests?.length;
   if (status === "executed" && execution.result?.google) {
@@ -80,21 +87,22 @@ export function ExecutionCard({ execution, conversationId }: { execution: Execut
       <p className="flex items-center gap-2">
         <Check className="size-5 shrink-0 text-success" />
         <span>
-          Opened in your {link.app}: {execution.summary}
+          {preview.type === "open_app" || preview.type === "record" ? execution.summary : `Opened in ${link.app}: ${execution.summary}`}
         </span>
       </p>
     );
   }
   if (status === "executed") {
+    const plan = execution.result?.plan as Plan | undefined;
     return (
       <p className="flex items-center gap-2">
         <Check className="size-5 shrink-0 text-success" />
         <span>Done: {execution.summary}</span>
         <Link
-          href={execution.result?.plan ? "/planner" : "/tasks"}
+          href={plan ? `/planner?day=${plan.plan_date}` : "/tasks"}
           className="shrink-0 text-sm font-medium text-primary hover:underline"
         >
-          {execution.result?.plan ? "Open planner" : "Open tasks"}
+          {plan ? "Open planner" : "Open tasks"}
         </Link>
       </p>
     );
@@ -150,12 +158,21 @@ export function ExecutionCard({ execution, conversationId }: { execution: Execut
                   href={link.href}
                   target={link.href.startsWith("https:") ? "_blank" : undefined}
                   rel="noreferrer"
-                  onClick={() => act.mutate({ id: execution.id, action: "approve" })}
+                  onClick={() => {
+                    // Only WhatsApp takes a message from a link. For other apps it is ready to paste.
+                    if (preview.type === "app_message" && !isWhatsApp(preview.app)) {
+                      navigator.clipboard.writeText(preview.message).then(() => toast.success("Message copied. Paste it there."), () => {});
+                    }
+                    act.mutate({ id: execution.id, action: "approve" });
+                  }}
                 >
-                  Open in {link.app}
+                  {preview.type === "record" ? "Go to the recorder" : preview.type === "open_app" ? `Open ${link.app}` : `Open in ${link.app}`}
                 </a>
               )}
-              {!link && <Button
+              {!link && phoneOnly && (
+                <p className="w-full text-sm text-muted-foreground">Do this in the DOIT app on your phone.</p>
+              )}
+              {!link && !phoneOnly && <Button
                 variant={execution.destructive ? "destructive" : "default"}
                 disabled={act.isPending}
                 onClick={() => act.mutate({ id: execution.id, action: "approve" })}
@@ -218,6 +235,13 @@ function PreviewBody({ preview }: { preview: Preview }) {
           <Warnings items={preview.plan.warnings} />
         </>
       );
+    case "days":
+      return (
+        <>
+          <Timeline blocks={preview.blocks} />
+          <Warnings items={preview.warnings} />
+        </>
+      );
     case "task":
       return (
         <p className="text-sm text-muted-foreground">
@@ -252,6 +276,21 @@ function PreviewBody({ preview }: { preview: Preview }) {
           )}
         </>
       );
+    case "app_message":
+      return (
+        <>
+          <Quote>{preview.message}</Quote>
+          <p className="text-sm text-muted-foreground">
+            {international(preview.to) && isWhatsApp(preview.app)
+              ? "It opens with the message filled in. You tap Send there."
+              : `Choose ${preview.to || "who gets it"} in ${preview.app}, then tap Send there.`}
+          </p>
+        </>
+      );
+    case "open_app":
+      return null;
+    case "record":
+      return <p className="text-sm text-muted-foreground">DOIT records what is said and writes the minutes. Tell everyone that you are recording.</p>;
     case "email":
       return (
         <>
@@ -281,20 +320,53 @@ function PreviewBody({ preview }: { preview: Preview }) {
 }
 
 const Quote = ({ children }: { children: string }) => (
-  <p className="rounded-2xl bg-secondary p-4 text-sm whitespace-pre-wrap">{children}</p>
+  <p className="max-h-80 overflow-y-auto rounded-2xl bg-secondary p-4 text-sm whitespace-pre-wrap">{children}</p>
 );
 const isEmail = (to: string) => /^[^@\s,;<>"]+@[^@\s,;<>"]+\.[^@\s,;<>"]+$/.test(to);
 const isPhone = (to: string) => /^[+\d][\d\s()-]{2,}$/.test(to);
+
+const isWhatsApp = (app: string) => /^whats ?app\b/i.test(app);
+/** WhatsApp links need the country code. Returns the digits, or nothing when it is missing. */
+const international = (to: string) => (isPhone(to) && /^(\+|00)/.test(to) ? to.replace(/\D/g, "").replace(/^00/, "") : "");
+const SITES: Record<string, string> = {
+  whatsapp: "https://web.whatsapp.com",
+  telegram: "https://web.telegram.org",
+  slack: "https://app.slack.com",
+  messenger: "https://www.messenger.com",
+  instagram: "https://www.instagram.com",
+  facebook: "https://www.facebook.com",
+  linkedin: "https://www.linkedin.com",
+  x: "https://x.com",
+  youtube: "https://www.youtube.com",
+  spotify: "https://open.spotify.com",
+  gmail: "https://mail.google.com",
+  "google calendar": "https://calendar.google.com",
+  "google maps": "https://maps.google.com",
+  "google meet": "https://meet.google.com",
+  zoom: "https://app.zoom.us/wc",
+  "microsoft teams": "https://teams.microsoft.com",
+};
 
 /** Texts, emails and meetings are finished in the user's own apps, with everything filled in. */
 function handOff(preview: Preview): { app: string; href: string } | null {
   const text = encodeURIComponent;
   switch (preview.type) {
     case "text":
-      return { app: "messages app", href: `sms:${isPhone(preview.to) ? preview.to.replace(/[^+\d]/g, "") : ""}?&body=${text(preview.message)}` };
+      return { app: "your messages app", href: `sms:${isPhone(preview.to) ? preview.to.replace(/[^+\d]/g, "") : ""}?&body=${text(preview.message)}` };
+    case "app_message": {
+      if (isWhatsApp(preview.app)) return { app: "WhatsApp", href: `https://wa.me/${international(preview.to)}?text=${text(preview.message)}` };
+      const site = SITES[preview.app.toLowerCase()];
+      return site ? { app: preview.app, href: site } : null;
+    }
+    case "open_app": {
+      const site = SITES[preview.app.toLowerCase()];
+      return site ? { app: preview.app, href: site } : null;
+    }
+    case "record":
+      return { app: "the recorder", href: `/meetings?title=${text(preview.title)}` };
     case "email": {
       const to = preview.to.includes("@") ? text(preview.to).replaceAll("%40", "@") : "";
-      return { app: "email app", href: `mailto:${to}?subject=${text(preview.subject)}&body=${text(preview.body)}` };
+      return { app: "your email app", href: `mailto:${to}?subject=${text(preview.subject)}&body=${text(preview.body)}` };
     }
     case "meeting": {
       const stamp = (at: string) => new Date(at).toISOString().replace(/[-:]|\.\d+/g, "");
@@ -363,7 +435,7 @@ function DraftEditor({ preview, saving, onSave, onCancel }: EditorProps) {
         </div>
       ))}
       <label className="flex items-center gap-2 text-sm">
-        Minutes available
+        {(preview.days ?? 1) > 1 ? "Minutes available each day" : "Minutes available"}
         <Input
           type="number"
           min={10}

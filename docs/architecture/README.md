@@ -47,6 +47,15 @@ suggestion, so a repeat changes nothing. If Gmail does not answer, the card asks
 than trying again by itself. The sign-in uses PKCE and a state value tied to the browser by an `HttpOnly` cookie, and the
 refresh token is stored encrypted.
 
+**Plans over several days** (`plan_days`, or `plan_goals` with `days`): `engine.spread` shares the work out by the time each day has,
+keeps dependencies in order and pulls deadlines forward. What does not fit moves to the next day. Approval saves one plan per day,
+and a task that moves to another day leaves its old one.
+
+**Meeting minutes** (`services/recordings`): the upload goes to Sarvam's batch transcription, which tells speakers apart, and only
+the job's id is stored. Every ten seconds the worker collects finished transcripts and writes the minutes. A row is claimed before
+work starts, so two workers cannot do it twice, and trouble at Sarvam is retried for three hours. The phone keeps its recording
+until the server has accepted it, and a repeated upload is recognised by its `client_id`.
+
 Tool results and task titles are untrusted text. The worst a prompt injection can do is *propose* something, because
 the model has no way to approve, no `user_id` parameter, and no tool that runs code or SQL.
 

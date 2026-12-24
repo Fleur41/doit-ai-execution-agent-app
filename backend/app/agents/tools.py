@@ -4,7 +4,6 @@
 `approval` tools only build a preview; `execute` runs later, when the user approves.
 """
 
-import re
 import uuid
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -17,14 +16,15 @@ from sqlalchemy.orm import Session
 
 from app.core.clock import local_day, utcnow
 from app.core.errors import AppError
-from app.models import DailyPlan, User
-from app.models.enums import OPEN_STATUSES, TaskSource, TaskStatus
+from app.models import DailyPlan, Recording, User
+from app.models.enums import OPEN_STATUSES, RecordingStatus, TaskSource, TaskStatus
+from app.repositories.base import get_owned
 from app.schemas.agent import ApproveIn, CalendarEvent
 from app.schemas.common import AwareDatetime, StrictInput, Title
 from app.schemas.focus import FocusStart
 from app.schemas.planner import BlockOut, Busy, BusyTime, PlanOut, TaskDraft
 from app.schemas.tasks import TaskCreate, TaskOut, TaskUpdate
-from app.services.ai.doer import TaskDoer
+from app.services.ai.doer import TaskDoer, blanks
 from app.services.ai.goal_planner import GoalPlanner, tidy
 from app.services.focus.service import FocusService
 from app.services.google.client import GoogleService, is_email
@@ -69,12 +69,29 @@ class NoArgs(StrictInput):
 
 class PlanGoalsArgs(StrictInput):
     request: str = Field(min_length=3, max_length=4000, description="The user's goals, in their own words")
-    available_minutes: int | None = Field(None, ge=10, le=960, description="Only if they said how long they have")
+    available_minutes: int | None = Field(
+        None, ge=10, le=960, description="Only if they said how long they have. With several days: per day"
+    )
+    days: int = Field(1, ge=1, le=7, description="How many days to spread it over: 3 for 'the next 3 days'")
+    first_day: date | None = Field(None, description="Only if they named the day to start")
 
 
 class PlanDrafts(StrictInput):
     tasks: list[TaskDraft] = Field(min_length=1, max_length=12)
     available_minutes: int = Field(ge=10, le=960)
+    days: int = Field(1, ge=1, le=7)
+    first_day: date | None = None
+    busy: Busy = []
+
+
+class PlanDaysArgs(StrictInput):
+    days: int = Field(ge=2, le=7)
+    first_day: date | None = Field(None, description="Only if they named the day to start")
+    available_minutes: int | None = Field(None, ge=10, le=960, description="Per day, only if they said so")
+    task_ids: list[uuid.UUID] | None = Field(None, max_length=50, description="Omit to plan every open task")
+
+
+class DaysPlan(PlanDaysArgs):
     busy: Busy = []
 
 
@@ -112,6 +129,7 @@ class DoWorkArgs(StrictInput):
         description="What to write, with every detail the user gave: names, dates, places, tone, language",
     )
     task_id: uuid.UUID | None = Field(None, description="The task this is for, if it is on their list")
+    may_ask: bool = Field(True, description="False once they answered your questions or told you to just write it")
 
 
 class SendTextArgs(StrictInput):
@@ -132,6 +150,26 @@ class MeetingArgs(StrictInput):
     people: list[Title] = Field([], max_length=20, description="Who else takes part: email address if given, else name")
     place: str = Field("", max_length=200, description="Only if they said where, or gave a link")
     agenda: str = Field("", max_length=2000, description="Two to four short lines that fit the purpose")
+
+
+class OpenAppArgs(StrictInput):
+    app: str = Field(min_length=1, max_length=60, description="The app's name, such as WhatsApp or YouTube")
+
+
+class SendInAppArgs(StrictInput):
+    app: str = Field(min_length=1, max_length=60, description="WhatsApp, Telegram, Slack…")
+    to: str = Field("", max_length=100, description="Phone number, name as saved in their contacts, or group name")
+    group: bool = Field(False, description="`to` is a group")
+    message: str = Field("", max_length=8000, description="The whole message. Omit to send the full minutes")
+    recording_id: uuid.UUID | None = Field(None, description="Send the minutes of this recording")
+
+
+class RecordArgs(StrictInput):
+    title: str = Field("", max_length=200, description="What the meeting is about, if they said")
+
+
+class RecordingRef(StrictInput):
+    recording_id: uuid.UUID
 
 
 class FreeTimeArgs(StrictInput):
@@ -156,15 +194,33 @@ def brief(task: Any) -> dict[str, Any]:
     return {k: data[k] for k in keys}
 
 
-def drafts_preview(args: PlanDrafts, schedule: Schedule) -> dict[str, Any]:
-    blocks = [
+def merged(schedules: list[Schedule]) -> Schedule:
+    return Schedule(
+        [b for s in schedules for b in s.blocks], [u for s in schedules for u in s.unscheduled],
+        [w for s in schedules for w in s.warnings],
+    )
+
+
+def schedule_drafts(planner: PlannerService, args: PlanDrafts) -> Schedule:
+    if args.days == 1:
+        return planner.preview(args.tasks, args.available_minutes)
+    windows = planner.windows(args.days, args.available_minutes, args.first_day)
+    return merged(planner.preview_days(planner.draft_items(args.tasks), windows))
+
+
+def blocks_out(schedule: Schedule) -> list[dict[str, Any]]:
+    return [
         BlockOut(kind=b.kind, title=b.title, starts_at=b.starts_at, ends_at=b.ends_at).model_dump(mode="json")
         | {"ref": b.key}
         for b in schedule.blocks
     ]
+
+
+def drafts_preview(args: PlanDrafts, schedule: Schedule) -> dict[str, Any]:
     tasks = [t.model_dump(mode="json") for t in args.tasks]
     return {
-        "type": "drafts", "tasks": tasks, "available_minutes": args.available_minutes, "blocks": blocks,
+        "type": "drafts", "tasks": tasks, "available_minutes": args.available_minutes, "days": args.days,
+        "blocks": blocks_out(schedule),
         "unscheduled": [key for key, _ in schedule.unscheduled], "warnings": schedule.warnings,
     }
 
@@ -187,15 +243,33 @@ def shorten_to_fit(planner: PlannerService, args: PlanDrafts, schedule: Schedule
     return args, schedule
 
 
-def propose_drafts(ctx: Context, drafts: list[TaskDraft], available: int | None) -> Proposal:
+def propose_drafts(
+    ctx: Context, drafts: list[TaskDraft], available: int | None, days: int = 1, first: date | None = None
+) -> Proposal:
+    planner = ctx.planner()
+    if days > 1:
+        args = PlanDrafts(
+            tasks=drafts, available_minutes=available or _work_day(ctx.user), days=days, first_day=first,
+            busy=ctx.busy(),
+        )
+        schedule = schedule_drafts(planner, args)
+        return Proposal(_drafts_summary(args), args.model_dump(mode="json"), drafts_preview(args, schedule))
     if available is None:  # no limit given: allow for the work plus breaks
         available = min(960, max(30, int(sum(d.estimated_minutes for d in drafts) * 1.4)))
     args = PlanDrafts(tasks=drafts, available_minutes=available, busy=ctx.busy())
-    planner = ctx.planner()
     args, schedule = shorten_to_fit(planner, args, planner.preview(args.tasks, available))
-    count = len(drafts)
-    summary = f"Create {count} task{'s' if count != 1 else ''} and add them to today's plan"
-    return Proposal(summary, args.model_dump(mode="json"), drafts_preview(args, schedule))
+    return Proposal(_drafts_summary(args), args.model_dump(mode="json"), drafts_preview(args, schedule))
+
+
+def _drafts_summary(args: PlanDrafts) -> str:
+    count = len(args.tasks)
+    where = "add them to today's plan" if args.days == 1 else f"spread them over {args.days} days"
+    return f"Create {count} task{'s' if count != 1 else ''} and {where}"
+
+
+def _work_day(user: User) -> int:
+    start, end = user.preferences.work_start, user.preferences.work_end
+    return max(60, min(960, (end.hour - start.hour) * 60 + end.minute - start.minute))
 
 
 def _plan_proposal(plan: DailyPlan, summary: str) -> Proposal:
@@ -206,13 +280,40 @@ def _plan_proposal(plan: DailyPlan, summary: str) -> Proposal:
 
 
 def _propose_goals(ctx: Context, a: PlanGoalsArgs) -> Proposal:
-    drafts = GoalPlanner(ctx.sarvam).decompose(ctx.user, a.request, a.available_minutes)
-    return propose_drafts(ctx, drafts, a.available_minutes)
+    drafts = GoalPlanner(ctx.sarvam).decompose(ctx.user, a.request, a.available_minutes, a.days)
+    return propose_drafts(ctx, drafts, a.available_minutes, a.days, a.first_day)
 
 
 def _run_goals(ctx: Context, a: PlanDrafts) -> dict[str, Any]:
-    tasks, plan = PlannerService(ctx.db, ctx.user, a.busy).create_from_drafts(tidy(a.tasks), a.available_minutes)
-    return {"tasks": [brief(t) for t in tasks], "plan": dump(PlanOut, plan)}
+    planner = PlannerService(ctx.db, ctx.user, a.busy)
+    tasks, plans = planner.create_from_drafts(tidy(a.tasks), a.available_minutes, a.days, a.first_day)
+    return {"tasks": [brief(t) for t in tasks], "plan": dump(PlanOut, plans[0])}
+
+
+def _propose_days(ctx: Context, a: PlanDaysArgs) -> Proposal:
+    planner = ctx.planner()
+    items = planner.open_items(a.task_ids)
+    if not items:
+        raise AppError("They have no open tasks. Ask what they want to get done in those days.")
+    windows = planner.windows(a.days, a.available_minutes, a.first_day)
+    schedule = merged(planner.preview_days(items, windows))
+    if not schedule.blocks:
+        raise AppError("Nothing fits in those days. Suggest longer days or shorter tasks.")
+    args = DaysPlan(
+        days=a.days, first_day=local_day(ctx.user, windows[0][0]), available_minutes=a.available_minutes,
+        task_ids=[uuid.UUID(i.key) for i in items][:50], busy=ctx.busy(),
+    )
+    count = len({b.key for b in schedule.blocks if b.key})
+    return Proposal(
+        f"Spread {count} task{'s' if count != 1 else ''} over {a.days} days", args.model_dump(mode="json"),
+        {"type": "days", "blocks": blocks_out(schedule), "warnings": schedule.warnings},
+    )
+
+
+def _run_days(ctx: Context, a: DaysPlan) -> dict[str, Any]:
+    planner = PlannerService(ctx.db, ctx.user, a.busy)
+    windows = planner.windows(a.days, a.available_minutes, a.first_day)
+    return {"plan": dump(PlanOut, planner.use_days(a.task_ids or [], windows, "Planned with DOIT.")[0])}
 
 
 def _propose_create(ctx: Context, a: TaskCreate) -> Proposal:
@@ -270,14 +371,32 @@ def _run_plan(ctx: Context, a: PlanRef) -> dict[str, Any]:
 # --- actions on the user's own phone or computer: approving opens or sends it there, and is recorded here --------
 
 
-def _blanks(text: str) -> list[str]:
-    return list(dict.fromkeys(re.findall(r"\[[^\[\]\n]{2,60}\]", text)))[:8]
-
-
 def _propose_text(ctx: Context, a: SendTextArgs) -> Proposal:
-    if blanks := _blanks(a.message):
-        raise AppError(f"Ask the user for {', '.join(blanks)} first. A text cannot contain blanks.")
+    if missing := blanks(a.message):
+        raise AppError(f"Ask the user for {', '.join(missing)} first. A text cannot contain blanks.")
     return Proposal(f"Text to {a.to}", a.model_dump(), {"type": "text", "to": a.to, "message": a.message})
+
+
+def _propose_open(ctx: Context, a: OpenAppArgs) -> Proposal:
+    return Proposal(f"Open {a.app}", a.model_dump(), {"type": "open_app", "app": a.app})
+
+
+def _propose_in_app(ctx: Context, a: SendInAppArgs) -> Proposal:
+    message = a.message
+    if not message and a.recording_id:
+        message = _minutes(ctx, a.recording_id).minutes[:8000]
+    if not message:
+        raise AppError("Pass the message, or the recording whose minutes to send.")
+    if missing := blanks(message):
+        raise AppError(f"Ask the user for {', '.join(missing)} first. A message cannot contain blanks.")
+    data = a.model_copy(update={"message": message}).model_dump(mode="json")
+    preview = {"type": "app_message", **{k: data[k] for k in ("app", "to", "group", "message")}}
+    return Proposal(f"{a.app} message to {a.to}" if a.to else f"{a.app} message", data, preview)
+
+
+def _propose_record(ctx: Context, a: RecordArgs) -> Proposal:
+    summary = f"Record: {a.title}" if a.title else "Record this meeting"
+    return Proposal(summary, a.model_dump(), {"type": "record", "title": a.title})
 
 
 def _propose_email(ctx: Context, a: SendEmailArgs) -> Proposal:
@@ -288,10 +407,10 @@ def _propose_email(ctx: Context, a: SendEmailArgs) -> Proposal:
         first, _, body = body.partition("\n")
         subject = subject or first.removeprefix("Subject:").strip()
     args = SendEmailArgs(to=a.to, subject=subject[:200], body=body.strip()[:8000])
-    blanks = _blanks(f"{subject} {body}")
+    missing = blanks(f"{subject} {body}")
     # With blanks left, it opens in their email app, where they can fill them in.
-    google = ctx.google.can_send and not blanks
-    preview = {"type": "email", **args.model_dump(), "blanks": blanks, "google": google}
+    google = ctx.google.can_send and not missing
+    preview = {"type": "email", **args.model_dump(), "blanks": missing, "google": google}
     return Proposal(f"Email to {a.to}" if a.to else "Email", args.model_dump(), preview)
 
 
@@ -317,8 +436,8 @@ def _on_device(ctx: Context, a: BaseModel) -> dict[str, Any]:
 def _run_email(ctx: Context, a: SendEmailArgs) -> dict[str, Any]:
     if not ctx.approval.google:
         return {"on_device": True}
-    if blanks := _blanks(f"{a.subject} {a.body}"):
-        raise AppError(f"Fill in {', '.join(blanks)} first.")
+    if missing := blanks(f"{a.subject} {a.body}"):
+        raise AppError(f"Fill in {', '.join(missing)} first.")
     to = (ctx.approval.to or a.to).strip()
     ctx.google.send_email(to, a.subject, a.body or "")
     return {"google": True, "to": to}
@@ -335,6 +454,13 @@ def _run_meeting(ctx: Context, a: MeetingArgs) -> dict[str, Any]:
         key, a.title, a.starts_at, a.starts_at + timedelta(minutes=a.minutes), a.place, notes, guests
     )
     return {"google": True, "link": link}
+
+
+def _minutes(ctx: Context, recording_id: uuid.UUID) -> Recording:
+    recording = get_owned(ctx.db, Recording, ctx.user.id, recording_id)
+    if recording.status != RecordingStatus.ready:
+        raise AppError(recording.error or "The minutes are still being written. They take a few minutes.")
+    return recording
 
 
 # --- auto tools ------------------------------------------------------------------------------------------------
@@ -365,9 +491,12 @@ def _summary(ctx: Context, a: SummaryArgs) -> dict[str, Any]:
 
 
 def _do_work(ctx: Context, a: DoWorkArgs) -> dict[str, Any]:
-    text = TaskDoer(ctx.db, ctx.user, ctx.sarvam).run(a.request, a.task_id, ctx.last_work, commit=False)
-    ctx.last_work = text
-    return {"text": text, "task_id": str(a.task_id) if a.task_id else None}
+    doer = TaskDoer(ctx.db, ctx.user, ctx.sarvam)
+    work = doer.run(a.request, a.task_id, ctx.last_work, may_ask=a.may_ask, commit=False)
+    if work.questions:
+        return {"questions": work.questions}
+    ctx.last_work = work.text
+    return {"text": work.text, "task_id": str(a.task_id) if a.task_id else None}
 
 
 def _free_time(ctx: Context, a: FreeTimeArgs) -> dict[str, Any]:
@@ -378,10 +507,17 @@ def _free_time(ctx: Context, a: FreeTimeArgs) -> dict[str, Any]:
     return {"day": day.isoformat(), "free": free, "note": note}
 
 
+def _read_minutes(ctx: Context, a: RecordingRef) -> dict[str, Any]:
+    recording = _minutes(ctx, a.recording_id)
+    return {"title": recording.title, "started_at": recording.started_at.isoformat(), "minutes": recording.minutes}
+
+
 def _work_feedback(result: dict[str, Any]) -> dict[str, Any]:
     """The user sees the text itself. Given the whole text, the model repeats it in its reply."""
-    blanks = _blanks(result["text"])
-    return {"status": "done", "note": "The full text is on screen. Do not repeat it.", "user_must_fill_in": blanks}
+    if result.get("questions"):
+        return {"status": "needs_details", "note": "Nothing is written yet. Ask the user this.", **result}
+    missing = blanks(result["text"])
+    return {"status": "done", "note": "The full text is on screen. Do not repeat it.", "user_must_fill_in": missing}
 
 
 @dataclass(frozen=True)
@@ -426,6 +562,8 @@ TOOLS: dict[str, Tool] = {
         Tool("prioritize_tasks", "Open tasks in the order they should be done.", NoArgs, _prioritize),
         Tool("generate_daily_plan", "Schedule existing tasks around current commitments. Needs approval.",
              DailyPlanArgs, _propose_day, _run_plan, PlanRef),
+        Tool("plan_days", "Spread existing tasks over the next 2 to 7 days. Needs approval.",
+             PlanDaysArgs, _propose_days, _run_days, DaysPlan),
         Tool("reschedule_task", "Move one task to a new start time. Needs approval.",
              RescheduleArgs, _propose_reschedule, _run_plan, PlanRef),
         Tool("start_focus_session", "Start the focus timer now, optionally on a task.", FocusStart, _focus),
@@ -436,6 +574,12 @@ TOOLS: dict[str, Tool] = {
              SendTextArgs, _propose_text, _on_device, SendTextArgs),
         Tool("send_email", "Email someone. They see the email and tap the button to send it.",
              SendEmailArgs, _propose_email, _run_email, SendEmailArgs),
+        Tool("open_app", "Open an app on their phone.", OpenAppArgs, _propose_open, _on_device, OpenAppArgs),
+        Tool("send_in_app", "Message a person or group in WhatsApp or another app. They tap Send there.",
+             SendInAppArgs, _propose_in_app, _on_device, SendInAppArgs),
+        Tool("record_meeting", "Record the meeting they are in and write the minutes. They tap Start.",
+             RecordArgs, _propose_record, _on_device, RecordArgs),
+        Tool("read_minutes", "The minutes of a meeting they recorded.", RecordingRef, _read_minutes),
         Tool("find_free_time", "Free times in their work hours on a day, around meetings and planned work.",
              FreeTimeArgs, _free_time),
         Tool("plan_meeting", "Put a meeting in their calendar, with an agenda. Needs approval.",

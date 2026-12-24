@@ -1,8 +1,9 @@
 import uuid
 from collections.abc import Sequence
+from dataclasses import replace
 from datetime import UTC, date, datetime, timedelta
 
-from sqlalchemy import exists, select, update
+from sqlalchemy import delete, exists, select, update
 from sqlalchemy.orm import Session, aliased
 
 from app.core.clock import local_day, round_up, utcnow, zone
@@ -13,11 +14,12 @@ from app.repositories.base import get_owned
 from app.repositories.tasks import TaskRepository
 from app.schemas.planner import BusyTime, TaskDraft
 from app.schemas.tasks import TaskCreate
-from app.services.planner.engine import Item, Schedule, build_schedule, free_slots, order_items
+from app.services.planner.engine import Item, Schedule, build_schedule, free_slots, order_items, spread
 from app.services.productivity.service import ProductivityService
 from app.services.tasks.service import TaskService
 
 STALE_AFTER = timedelta(minutes=15)
+Window = tuple[datetime, int]  # start, minutes
 
 
 class PlannerService:
@@ -80,15 +82,81 @@ class PlannerService:
 
     # --- proposing (never touches the active plan) -------------------------------------------------------
 
+    @staticmethod
+    def draft_items(drafts: Sequence[TaskDraft]) -> list[Item]:
+        return [
+            Item(d.ref, d.title, d.estimated_minutes, d.priority, d.deadline, frozenset(d.depends_on))
+            for d in drafts
+        ]
+
     def preview(self, drafts: Sequence[TaskDraft], available: int, start: datetime | None = None) -> Schedule:
         """Schedule tasks that do not exist yet, around whatever is already committed."""
         start = self._start(start)
         current = self.active(local_day(self.user, start))
-        items = [
-            Item(d.ref, d.title, d.estimated_minutes, d.priority, d.deadline, frozenset(d.depends_on))
-            for d in drafts
-        ]
+        items = self.draft_items(drafts)
         return self._build(items, start, available, self._kept(current, set()))
+
+    def windows(self, days: int, available: int | None = None, first: date | None = None) -> list[Window]:
+        """Work hours of the coming days. Today counts only if there is still a good part of it left."""
+        prefs, tz, now, today = self.user.preferences, zone(self.user), utcnow(), local_day(self.user)
+
+        def window(day: date) -> Window:
+            opens = datetime.combine(day, prefs.work_start, tz).astimezone(UTC)
+            closes = datetime.combine(day, prefs.work_end, tz).astimezone(UTC)
+            start = opens if opens > now else self._start(None)
+            left = int((closes - start).total_seconds() // 60)
+            return start, min(available or 960, 960, left)
+
+        if first is None or first <= today:
+            first = today if window(today)[1] >= min(120, available or 120) else today + timedelta(days=1)
+        return [window(first + timedelta(days=n)) for n in range(days)]
+
+    def preview_days(self, items: Sequence[Item], windows: Sequence[Window]) -> list[Schedule]:
+        """One schedule per day. What does not fit on a day moves on to the next."""
+        moving = {uuid.UUID(i.key) for i in items if len(i.key) == 36}
+        schedules: list[Schedule] = []
+        carried: list[Item] = []
+        placed: set[str] = set()
+        for (start, minutes), share in zip(windows, spread(items, windows), strict=True):
+            todo = [replace(i, depends_on=i.depends_on - placed) for i in [*carried, *share]]
+            kept = self._kept(self.active(local_day(self.user, start)), moving)
+            schedule = self._build(todo, start, minutes, kept)
+            left = {key for key, _ in schedule.unscheduled}
+            carried = [i for i in todo if i.key in left]
+            placed |= {i.key for i in todo} - left
+            schedules.append(schedule)
+        for schedule in schedules[:-1]:  # left out of one day only: not worth a warning
+            schedule.warnings = schedule.warnings[: len(schedule.warnings) - len(schedule.unscheduled)]
+            schedule.unscheduled = []
+        return schedules
+
+    def _in_order(self, task_ids: Sequence[uuid.UUID]) -> list[Task]:
+        """Equal tasks are planned in the order given, so that an approved plan matches its preview."""
+        place = {id_: n for n, id_ in enumerate(task_ids)}
+        return sorted(self.tasks.many(task_ids), key=lambda t: place[t.id])
+
+    def open_items(self, task_ids: Sequence[uuid.UUID] | None = None) -> list[Item]:
+        tasks = self._in_order(task_ids) if task_ids is not None else self.tasks.open()
+        return self._items([t for t in tasks if t.status in OPEN_STATUSES])
+
+    def use_days(self, task_ids: Sequence[uuid.UUID], windows: Sequence[Window], reason: str) -> list[DailyPlan]:
+        """Runs after approval: spread the tasks and activate one plan per day. The caller commits."""
+        windows = [w for w in windows if w[1] >= 10 and w[0] + timedelta(minutes=w[1]) > utcnow()]
+        if not windows or not (items := self.open_items(task_ids)):
+            raise AppError("These days or tasks are no longer open. Ask for a new plan.", code="nothing_to_plan")
+        schedules, moving = self.preview_days(items, windows), {uuid.UUID(i.key) for i in items}
+        plans, before = [], set[str]()
+        for (start, minutes), schedule in zip(windows, schedules, strict=True):
+            keys = list(dict.fromkeys(b.key for b in schedule.blocks if b.key))
+            if keys:
+                plan = self.propose(
+                    [uuid.UUID(k) for k in keys], minutes, start, reason, commit=False, moving=moving, before=before
+                )
+                plans.append(self.approve(plan.id, commit=False))
+            before |= set(keys)
+        if not plans:
+            raise AppError("Nothing fits in those days. Try longer days or shorter tasks.", code="nothing_fits")
+        return plans
 
     def propose(
         self,
@@ -97,8 +165,10 @@ class PlannerService:
         start: datetime | None = None,
         reason: str = "",
         commit: bool = True,
+        moving: set[uuid.UUID] | None = None,  # tasks whose present slots are given up, also if not planned here
+        before: set[str] | None = None,  # tasks that an earlier day takes care of
     ) -> DailyPlan:
-        tasks = self.tasks.many(task_ids) if task_ids is not None else list(self.tasks.open())
+        tasks = self._in_order(task_ids) if task_ids is not None else list(self.tasks.open())
         tasks = [t for t in tasks if t.status in OPEN_STATUSES]
         if not tasks:
             raise AppError("There are no open tasks to plan.", code="nothing_to_plan")
@@ -109,8 +179,9 @@ class PlannerService:
         start = self._start(start)
         day = local_day(self.user, start)
         current = self.active(day)
-        kept = self._kept(current, {t.id for t in tasks})
-        schedule = self._build(self._items(tasks), start, available, kept)
+        kept = self._kept(current, {t.id for t in tasks} | (moving or set()))
+        items = [replace(i, depends_on=i.depends_on - (before or set())) for i in self._items(tasks)]
+        schedule = self._build(items, start, available, kept)
         if not any(b.kind == BlockKind.task for b in schedule.blocks):
             raise AppError(
                 "Nothing fits in that time. Try a longer window or a shorter task.",
@@ -188,10 +259,31 @@ class PlannerService:
             if block.task and block.task.status not in OPEN_STATUSES:
                 block.status = BlockStatus.completed
         self.db.flush()
+        self._free_other_days(plan, {b.task_id for b in upcoming if b.task_id})
         ProductivityService(self.db, self.user).refresh_day(plan.plan_date)
         if commit:
             self.db.commit()
         return plan
+
+    def _free_other_days(self, plan: DailyPlan, task_ids: set[uuid.UUID]) -> None:
+        """A task that moved to this day must not stay booked on another one."""
+        others = self.db.scalars(
+            select(DailyPlan).where(
+                DailyPlan.user_id == self.user.id, DailyPlan.status == PlanStatus.active, DailyPlan.id != plan.id,
+                DailyPlan.plan_date >= local_day(self.user),
+            )
+        ).all()
+        now = utcnow()
+        for other in others:
+            ahead = [b for b in other.blocks if b.status == BlockStatus.scheduled and b.starts_at > now]
+            gone = [b for b in ahead if b.kind == BlockKind.task and b.task_id in task_ids]
+            if not gone:
+                continue
+            if not any(b.kind == BlockKind.task and b not in gone for b in ahead):
+                gone = ahead  # breaks alone make no plan
+            self.db.execute(delete(ScheduledTask).where(ScheduledTask.id.in_([b.id for b in gone])))
+            self.db.expire(other)
+            ProductivityService(self.db, self.user).refresh_day(other.plan_date)
 
     def reject(self, plan_id: uuid.UUID) -> DailyPlan:
         plan = get_owned(self.db, DailyPlan, self.user.id, plan_id, lock=True)
@@ -200,8 +292,10 @@ class PlannerService:
             self.db.commit()
         return plan
 
-    def create_from_drafts(self, drafts: Sequence[TaskDraft], available: int) -> tuple[list[Task], DailyPlan]:
-        """Runs after approval: persist the tasks and activate their plan. The caller commits."""
+    def create_from_drafts(
+        self, drafts: Sequence[TaskDraft], available: int, days: int = 1, first: date | None = None
+    ) -> tuple[list[Task], list[DailyPlan]]:
+        """Runs after approval: persist the tasks and activate their plans. The caller commits."""
         service = TaskService(self.db, self.user)
         items = [Item(d.ref, d.title, d.estimated_minutes, depends_on=frozenset(d.depends_on)) for d in drafts]
         ordered, blocked = order_items(items, utcnow())
@@ -214,8 +308,11 @@ class PlannerService:
             data["depends_on"] = [created[ref].id for ref in by_ref[item.key].depends_on]
             created[item.key] = service.create(TaskCreate(**data), source=TaskSource.ai, commit=False)
         tasks = [created[d.ref] for d in drafts]
-        plan = self.propose([t.id for t in tasks], available, utcnow(), "Planned with DOIT.", commit=False)
-        return tasks, self.approve(plan.id, commit=False)
+        ids, reason = [t.id for t in tasks], "Planned with DOIT."
+        if days > 1:
+            return tasks, self.use_days(ids, self.windows(days, available, first), reason)
+        plan = self.propose(ids, available, utcnow(), reason, commit=False)
+        return tasks, [self.approve(plan.id, commit=False)]
 
     # --- execution tracking --------------------------------------------------------------------------------
 

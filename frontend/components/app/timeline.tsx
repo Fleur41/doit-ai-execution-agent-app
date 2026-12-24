@@ -6,7 +6,7 @@ import { Check, CircleAlert, Coffee, Play } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useNow } from "@/hooks/use-now";
 import { useUser } from "@/hooks/use-user";
-import { duration, minutesBetween, time } from "@/lib/format";
+import { calendarDay, dayKey, duration, minutesBetween, time } from "@/lib/format";
 import type { Block } from "@/types/api";
 
 interface TimelineProps {
@@ -15,8 +15,25 @@ interface TimelineProps {
   onSkip?: (block: Block) => void;
 }
 
+/** Blocks of several days get a heading per day. */
+export function Timeline(props: TimelineProps) {
+  const { timezone } = useUser().preferences;
+  const days = Map.groupBy(props.blocks, (b) => dayKey(new Date(b.starts_at), timezone));
+  if (days.size < 2) return <Day {...props} />;
+  return (
+    <div className="grid gap-5">
+      {[...days].map(([day, blocks]) => (
+        <section key={day} className="grid gap-2">
+          <h4 className="text-sm font-semibold">{calendarDay(day, { weekday: "long", day: "numeric", month: "long" })}</h4>
+          <Day {...props} blocks={blocks} />
+        </section>
+      ))}
+    </div>
+  );
+}
+
 /** A day as a list whose row heights follow duration, with the current block highlighted. */
-export function Timeline({ blocks, onFocus, onSkip }: TimelineProps) {
+function Day({ blocks, onFocus, onSkip }: TimelineProps) {
   const now = useNow(30_000);
   const { timezone } = useUser().preferences;
   return (

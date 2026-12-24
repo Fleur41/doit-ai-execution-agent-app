@@ -23,10 +23,13 @@ import com.fleur41.doit.data.User
 
 @Composable
 fun Settings(app: AppModel, user: User, busy: Boolean, onBack: () -> Unit) = Page("Settings", onBack) {
+    var name by remember(user.fullName) { mutableStateOf(user.fullName) }
+    var sure by remember { mutableStateOf(false) }
     var prefs by remember { mutableStateOf(user.preferences) }
     Panel {
-        Txt(user.fullName, size = 18, weight = FontWeight.Bold)
+        Field("Name", name, { name = it.take(100) })
         Txt(user.email, color = Palette.Muted)
+        if (name.isNotBlank() && name.trim() != user.fullName) Btn("Save name", { app.saveName(name) }, Modifier.fillMaxWidth(), Kind.Soft, enabled = !busy)
     }
     DayForm(prefs) { prefs = it }
     Panel {
@@ -38,6 +41,10 @@ fun Settings(app: AppModel, user: User, busy: Boolean, onBack: () -> Unit) = Pag
         Panel {
             Txt("Gmail and Google Calendar", weight = FontWeight.SemiBold)
             Txt(it.email?.let { email -> "Connected as $email" } ?: "Connect Google in Settings on the DOIT website. It then works here too.", size = 14, color = Palette.Muted)
+            if (it.email != null) Btn(if (sure) "Tap again to disconnect" else "Disconnect", {
+                if (sure) app.change({ send("DELETE", "/google") })
+                sure = !sure
+            }, Modifier.fillMaxWidth(), if (sure) Kind.Danger else Kind.Ghost, enabled = !busy, small = true)
         }
     }
     Btn("Save settings", { app.savePreferences(prefs.fields()) { app.notify("Settings saved.") } }, Modifier.fillMaxWidth(), working = busy)

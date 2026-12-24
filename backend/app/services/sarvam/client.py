@@ -4,9 +4,11 @@ import base64
 import json
 import logging
 import re
+import tempfile
 import time
 from dataclasses import dataclass, field
 from functools import lru_cache
+from pathlib import Path
 from typing import Any
 
 import httpx
@@ -80,6 +82,7 @@ class SarvamService:
         tools: list[dict[str, Any]] | None = None,
         schema: dict[str, Any] | None = None,
         max_tokens: int = 4096,
+        reason: bool = True,
     ) -> ChatResult:
         extra: dict[str, Any] = {}
         if tools:
@@ -95,7 +98,8 @@ class SarvamService:
                 model=self.settings.sarvam_chat_model, messages=messages, max_tokens=max_tokens,
                 # Measured on sarvam-105b: with reasoning on, strict JSON came back broken or empty in 19 of 24
                 # calls; with it off, 12 of 12 were good. Tool calling works well with reasoning.
-                reasoning_effort=None if schema else "low", temperature=0.3, request_options=options, **extra,
+                reasoning_effort="low" if reason and not schema else None, temperature=0.3,
+                request_options=options, **extra,
             ),
         )
         if not response.choices:
@@ -121,6 +125,51 @@ class SarvamService:
             ),
         )
         return response.transcript.strip(), response.language_code
+
+    def start_transcript(self, path: str) -> str:
+        """Hands a long recording to Sarvam and returns the job's id. Speakers are told apart, not named."""
+
+        def begin(sdk: SarvamAI, options: Any) -> str:
+            job = sdk.speech_to_text_job.create_job(
+                model=self.settings.sarvam_stt_model, mode="transcribe", language_code="unknown",
+                with_diarization=True, request_options=options,
+            )
+            job.upload_files([path], timeout=90)
+            job.start()
+            return job.job_id
+
+        def patiently(sdk: SarvamAI, options: Any) -> str:
+            # The SDK does not retry its uploads to storage.
+            for wait in (1, 3):
+                try:
+                    return begin(sdk, options)
+                except httpx.ConnectError:
+                    time.sleep(wait)
+            return begin(sdk, options)
+
+        return self._call("stt", patiently)
+
+    def transcript(self, job_id: str) -> str | None:
+        """What was said, one line per turn. None while Sarvam is still working."""
+
+        def collect(sdk: SarvamAI, options: Any) -> str | None:
+            job = sdk.speech_to_text_job.get_job(job_id)
+            state = job.get_status().job_state.lower()
+            if state == "failed":
+                raise AppError("That recording could not be understood.", code="bad_audio")
+            if state != "completed":
+                return None
+            if not job.get_file_results()["successful"]:
+                raise AppError("That recording could not be understood.", code="bad_audio")
+            with tempfile.TemporaryDirectory() as folder:
+                job.download_outputs(folder)
+                [file] = Path(folder).iterdir()
+                data = json.loads(file.read_text())
+            turns = (data.get("diarized_transcript") or {}).get("entries") or []
+            lines = [f"Speaker {int(t['speaker_id']) + 1}: {t['transcript'].strip()}" for t in turns if t["transcript"]]
+            return "\n".join(lines) or (data.get("transcript") or "").strip()
+
+        return self._call("stt", collect)
 
     def synthesize(self, text: str, language: str) -> bytes:
         language = language if language in VOICES else "en-IN"
@@ -153,7 +202,7 @@ class SarvamService:
             if kind == "stt" and exc.status_code in (400, 413, 422):
                 raise AppError("That recording could not be understood. Please try again.", code="bad_audio") from exc
             raise AIUnavailable("Sarvam AI is not available right now.", code=code) from exc
-        except (httpx.HTTPError, json.JSONDecodeError) as exc:
+        except (httpx.HTTPError, json.JSONDecodeError, RuntimeError) as exc:  # RuntimeError: storage refused a file
             outcome = type(exc).__name__
             raise AIUnavailable("Sarvam AI is not reachable right now.", code=code) from exc
         finally:

@@ -78,6 +78,7 @@ data class Task(
     val deadline: Time?,
     val steps: List<Step>,
     val output: String = "",
+    val questions: List<String> = emptyList(), // DOIT needs these answered before it can write
 ) {
     val done get() = status == "completed"
 }
@@ -132,6 +133,8 @@ data class FocusSession(
     val pausedAt: Time?,
     val pausedSeconds: Double,
     val interruptions: List<Interruption>,
+    val status: String,
+    val focusedSeconds: Int,
 )
 
 @Serializable
@@ -152,6 +155,8 @@ data class Summary(
     val tasksCompleted: Int,
     val completionRate: Double?,
     val focusMinutes: Double,
+    val focusSessions: Int,
+    val interruptions: Int,
     val streakDays: Int,
     val trend: List<DayPoint>,
     val hours: List<HourPoint>,
@@ -187,7 +192,7 @@ sealed interface Preview {
     @SerialName("drafts")
     data class Drafts(
         val tasks: List<TaskDraft>,
-        val availableMinutes: Int,
+        val availableMinutes: Int, val days: Int = 1,
         val blocks: List<Block>,
         val warnings: List<String>,
     ) : Preview
@@ -195,6 +200,11 @@ sealed interface Preview {
     @Serializable
     @SerialName("plan")
     data class DayPlan(val plan: Plan) : Preview
+
+    /** Tasks spread over several days. */
+    @Serializable
+    @SerialName("days")
+    data class Days(val blocks: List<Block>, val warnings: List<String>) : Preview
 
     @Serializable
     @SerialName("task")
@@ -207,6 +217,19 @@ sealed interface Preview {
     @Serializable
     @SerialName("text")
     data class Text(val to: String, val message: String) : Preview
+
+    /** A message in an app such as WhatsApp. The user sends it there. */
+    @Serializable
+    @SerialName("app_message")
+    data class AppMessage(val app: String, val to: String, val group: Boolean, val message: String) : Preview
+
+    @Serializable
+    @SerialName("open_app")
+    data class OpenApp(val app: String) : Preview
+
+    @Serializable
+    @SerialName("record")
+    data class Record(val title: String) : Preview
 
     @Serializable
     @SerialName("email")
@@ -262,7 +285,7 @@ data class Message(
 )
 
 @Serializable
-data class Conversation(val id: String, val title: String)
+data class Conversation(val id: String, val title: String, val updatedAt: Time)
 
 @Serializable
 data class SystemStatus(val aiEnabled: Boolean)
@@ -270,6 +293,18 @@ data class SystemStatus(val aiEnabled: Boolean)
 /** The Google account connected on the website. The server sends and schedules with it. */
 @Serializable
 data class GoogleStatus(val available: Boolean, val email: String?, val canSend: Boolean, val canSchedule: Boolean)
+
+@Serializable
+enum class RecordingStatus {
+    @SerialName("processing") Processing,
+    @SerialName("ready") Ready,
+    @SerialName("failed") Failed,
+}
+
+@Serializable
+data class Recording(
+    val id: String, val title: String, val startedAt: Time, val seconds: Int, val status: RecordingStatus, val minutes: String, val error: String?,
+)
 
 @Serializable
 data class Transcript(val text: String, val language: String?)

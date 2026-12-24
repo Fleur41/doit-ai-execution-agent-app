@@ -64,6 +64,7 @@ import com.fleur41.doit.ui.Home
 import com.fleur41.doit.ui.Btn
 import com.fleur41.doit.ui.Kind
 import com.fleur41.doit.ui.Loading
+import com.fleur41.doit.ui.MeetingMinutes
 import com.fleur41.doit.ui.Page
 import com.fleur41.doit.ui.Palette
 import com.fleur41.doit.ui.Planner
@@ -79,6 +80,16 @@ import kotlinx.coroutines.delay
 
 class MainActivity : ComponentActivity() {
     private val app: AppModel by viewModels()
+
+    override fun onStart() {
+        super.onStart()
+        app.visible = true
+    }
+
+    override fun onStop() {
+        app.visible = false
+        super.onStop()
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         val bars = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
@@ -163,6 +174,7 @@ private fun SignedIn(app: AppModel, user: User, busy: Boolean) {
             composable("progress") { Progress(app, work) }
             composable("assistant") { Assistant(app, user, busy, back, ::open) }
             composable("focus") { Focus(app, user, work, busy, back) }
+            composable("meetings") { MeetingMinutes(app, user, busy, back) }
             composable("settings") { Settings(app, user, busy, back) }
             composable("task?id={id}") { TaskEditor(app, user, work, it.arguments?.getString("id"), busy, back) }
         }

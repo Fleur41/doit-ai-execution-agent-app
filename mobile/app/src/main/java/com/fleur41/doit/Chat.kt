@@ -5,6 +5,7 @@ import android.content.Context
 import com.fleur41.doit.data.ApiException
 import com.fleur41.doit.data.Conversation
 import com.fleur41.doit.data.Execution
+import com.fleur41.doit.data.ExecutionStatus
 import com.fleur41.doit.data.Message
 import com.fleur41.doit.data.Page
 import com.fleur41.doit.data.Preview
@@ -32,7 +33,7 @@ data class ChatState(
     val sending: Outgoing? = null,
     val error: String? = null,
     val transcribing: Boolean = false,
-    val previous: Conversation? = null,
+    val previous: List<Conversation> = emptyList(),
 ) {
     val waiting get() = transcribing || (sending != null && error == null)
     val blank get() = messages.isEmpty() && sending == null
@@ -42,7 +43,7 @@ data class ChatState(
 class Chat(context: Context, private val app: AppModel, private val scope: CoroutineScope) {
     private val _state = MutableStateFlow(ChatState())
     val state: StateFlow<ChatState> = _state.asStateFlow()
-    val recorder = Recorder(context, scope, ::transcribe) { app.notify("That was too short to hear. Please try again.") }
+    val recorder = Recorder(context, scope, ::transcribe, app::notify)
     private var work: Job? = null
 
     private val user get() = (app.session.value as? SessionState.SignedIn)?.user
@@ -57,8 +58,8 @@ class Chat(context: Context, private val app: AppModel, private val scope: Corou
         work = scope.launch {
             try {
                 if (id == null) {
-                    val latest = app.api.get<Page<Conversation>>("/agent/conversations").items.firstOrNull()
-                    _state.update { it.copy(previous = latest) }
+                    val previous = app.api.get<Page<Conversation>>("/agent/conversations").items
+                    _state.update { it.copy(previous = previous) }
                 } else {
                     val messages = app.api.get<List<Message>>("/agent/conversations/$id/messages")
                     _state.update { it.copy(messages = messages) }
@@ -88,7 +89,10 @@ class Chat(context: Context, private val app: AppModel, private val scope: Corou
                 val mine = Message(message.id, reply.conversationId, "user", message.text, null, emptyList())
                 _state.update { it.copy(conversation = reply.conversationId, messages = it.messages + mine + reply, sending = null) }
                 app.reload()
-                if (message.spokenIn != null && reply.engine != "error" && user?.preferences?.voiceReplies == true) {
+                // Asked to open an app, DOIT does so at once: nothing is changed or sent.
+                val wanted = reply.executions.lastOrNull { it.status == ExecutionStatus.Proposed && it.preview is Preview.OpenApp }
+                if (wanted != null && app.visible) openApp(wanted, (wanted.preview as Preview.OpenApp).app)
+                else if (message.spokenIn != null && reply.engine != "error" && user?.preferences?.voiceReplies == true) {
                     app.speaker.speak(reply.content, message.spokenIn)
                 }
             } catch (e: ApiException) {
@@ -137,6 +141,10 @@ class Chat(context: Context, private val app: AppModel, private val scope: Corou
     /** The server sends the email or adds the meeting, using the connected Google account. */
     fun withGoogle(e: Execution, to: String = "") =
         app.change({ post<Execution>("/agent/executions/${e.id}/approve", body("google" to true, "to" to to)) }, ::replace)
+
+    fun openApp(e: Execution, name: String) = act(e) { app.phone.openApp(name) }
+
+    fun sendIn(e: Execution, name: String, number: String, message: String) = act(e) { app.phone.sendIn(name, number, message) }
 
     fun edit(execution: Execution, tasks: List<TaskDraft>, minutes: Int, then: () -> Unit) = app.change({
         patch<Execution>("/agent/executions/${execution.id}", body("tasks" to json.encodeToJsonElement(tasks), "available_minutes" to minutes))

@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
@@ -33,6 +34,7 @@ import com.fleur41.doit.Work
 import com.fleur41.doit.data.FocusSession
 import com.fleur41.doit.data.User
 import com.fleur41.doit.data.body
+import com.fleur41.doit.data.dueLabel
 import com.fleur41.doit.data.duration
 import com.fleur41.doit.data.remaining
 import com.fleur41.doit.data.timer
@@ -119,4 +121,22 @@ private fun Setup(app: AppModel, user: User, work: Work, busy: Boolean) {
     Labelled("Length") { Choice((listOf(15, 25, 50, 90) + user.preferences.focusMinutes).distinct().sorted().map { it to "$it min" }, minutes) { minutes = it } }
     Labelled("Task") { Choice(listOf<Pair<String?, String>>(null to "No specific task") + work.open.orEmpty().take(8).map { it.id to it.title }, task) { task = it } }
     Btn("Start focusing", { app.startFocus(task, minutes) }, Modifier.fillMaxWidth(), icon = Icons.Rounded.PlayArrow, working = busy)
+    LaunchedEffect(Unit) { app.loadFocusHistory() }
+    val history by app.focusHistory.collectAsState()
+    Panel {
+        Txt("This week", weight = FontWeight.Bold)
+        work.week?.let {
+            val sessions = if (it.focusSessions == 1) "session" else "sessions"
+            val interruptions = if (it.interruptions == 1) "interruption" else "interruptions"
+            Txt("${duration(it.focusMinutes)} across ${it.focusSessions} finished $sessions, ${it.interruptions} $interruptions", size = 14, color = Palette.Muted)
+        }
+        for (s in history.orEmpty()) Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Txt(s.taskTitle ?: "Focus session", size = 14, weight = FontWeight.SemiBold)
+                Txt(dueLabel(s.startedAt, app.zone(user)) + if (s.status == "abandoned") " · stopped early" else "", size = 13, color = Palette.Muted)
+            }
+            Txt(duration(s.focusedSeconds / 60.0), size = 14)
+        }
+        if (history?.isEmpty() == true) Txt("Your sessions will be listed here.", size = 14, color = Palette.Muted)
+    }
 }

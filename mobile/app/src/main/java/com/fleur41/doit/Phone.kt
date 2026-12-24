@@ -17,7 +17,9 @@ import android.provider.CalendarContract.Calendars
 import android.provider.CalendarContract.Events
 import android.provider.CalendarContract.Instances
 import android.provider.ContactsContract.CommonDataKinds
+import android.telephony.PhoneNumberUtils
 import android.telephony.SmsManager
+import android.telephony.TelephonyManager
 import com.fleur41.doit.data.ApiException
 import com.fleur41.doit.data.CalendarEvent
 import com.fleur41.doit.data.Preview
@@ -30,10 +32,30 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.ZoneOffset
+import java.util.Locale
 import java.util.concurrent.atomic.AtomicInteger
 
 private const val CALENDAR_DAYS = 14L
 private const val SENT = "com.fleur41.doit.SENT"
+
+/** Names people use for a kind of app rather than for one app. */
+private val KINDS = mapOf(
+    "browser" to Intent.CATEGORY_APP_BROWSER, "internet" to Intent.CATEGORY_APP_BROWSER, "email" to Intent.CATEGORY_APP_EMAIL, "mail" to Intent.CATEGORY_APP_EMAIL,
+    "maps" to Intent.CATEGORY_APP_MAPS, "music" to Intent.CATEGORY_APP_MUSIC, "gallery" to Intent.CATEGORY_APP_GALLERY, "photos" to Intent.CATEGORY_APP_GALLERY,
+    "messages" to Intent.CATEGORY_APP_MESSAGING, "contacts" to Intent.CATEGORY_APP_CONTACTS, "calendar" to Intent.CATEGORY_APP_CALENDAR,
+    "calculator" to Intent.CATEGORY_APP_CALCULATOR,
+)
+
+/** "whats app" finds "WhatsApp", and "maps" finds "Google Maps". An exact name wins over a part of one. */
+fun bestMatch(wanted: String, names: Collection<String>): String? {
+    fun String.plain() = lowercase().filter(Char::isLetterOrDigit)
+    val name = wanted.plain().removeSuffix("app").ifEmpty { wanted.plain() }
+    val full = wanted.plain()
+    if (full.isEmpty()) return null
+    val sorted = names.sortedBy { it.length }
+    return sorted.find { it.plain() == full } ?: sorted.find { it.plain() == name } ?: sorted.find { it.plain().startsWith(full) }
+        ?: sorted.find { n -> full.length > 2 && n.lowercase().split(' ', '-').any { it.plain() == full } }
+}
 
 /** A person's phone number or email address, from the contacts. */
 data class Contact(val name: String, val address: String)
@@ -133,6 +155,36 @@ class Phone(private val context: Context) {
     /** For phones and tablets that cannot send texts themselves, or when the permission is refused. */
     fun openText(number: String, message: String) =
         open(Intent(Intent.ACTION_SENDTO, Uri.fromParts("smsto", number, null)).putExtra("sms_body", message), "No messaging app was found.")
+
+    /** Apps on the phone by the name under their icon. */
+    private fun apps(): Map<String, String> = context.packageManager.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0)
+        .associate { it.loadLabel(context.packageManager).toString() to it.activityInfo.packageName }
+
+    private fun find(app: String): String? = apps().let { it[bestMatch(app, it.keys)] }
+
+    fun openApp(name: String) {
+        val launch = find(name)?.let(context.packageManager::getLaunchIntentForPackage)
+            ?: KINDS[name.trim().lowercase()]?.let { Intent.makeMainSelectorActivity(Intent.ACTION_MAIN, it) }
+            ?: throw ApiException("$name isn't on this phone.", 0)
+        open(launch, "$name isn't on this phone.")
+    }
+
+    /** Opens the app with the message filled in. With a number, WhatsApp goes straight to that person; otherwise the user picks who gets it. */
+    fun sendIn(app: String, number: String, message: String) {
+        val target = find(app) ?: throw ApiException("$app isn't on this phone.", 0)
+        val digits = if (target.startsWith("com.whatsapp")) international(number) else null
+        val intent = if (digits != null) Intent(Intent.ACTION_VIEW, Uri.parse("https://wa.me/$digits?text=${Uri.encode(message)}"))
+        else Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, message)
+        open(intent.setPackage(target), "$app can't take a message from another app.")
+    }
+
+    /** WhatsApp needs the country code. Numbers without one belong to the SIM card's country. */
+    private fun international(number: String): String? {
+        if (number.isBlank()) return null
+        val phone = context.getSystemService(TelephonyManager::class.java)
+        val country = listOf(phone?.simCountryIso, phone?.networkCountryIso, Locale.getDefault().country).firstOrNull { !it.isNullOrBlank() }.orEmpty()
+        return PhoneNumberUtils.formatNumberToE164(number, country.uppercase())?.removePrefix("+")
+    }
 
     fun openEmail(address: String, subject: String, body: String) = open(
         Intent(Intent.ACTION_SENDTO, Uri.parse("mailto:")).putExtra(Intent.EXTRA_EMAIL, listOf(address).filter { it.isNotBlank() }.toTypedArray())

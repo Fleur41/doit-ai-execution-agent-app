@@ -8,10 +8,12 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.db.session import new_session
-from app.models import FocusSession, User, UserPreference
+from app.models import FocusSession, Recording, User, UserPreference
 from app.models.enums import FocusStatus
 from app.services.focus.service import FocusService
 from app.services.notifications.service import NotificationService, users_with_due_blocks
+from app.services.recordings.service import RecordingService, unfinished
+from app.services.sarvam.client import get_sarvam
 from app.workers.celery_app import celery_app
 
 log = logging.getLogger("doit.jobs")
@@ -55,3 +57,17 @@ def accountability() -> None:
         service.check_ins()
 
     _for_each(users, check)
+
+
+@celery_app.task(time_limit=300)
+def write_minutes() -> None:
+    """Every few seconds: collect finished transcripts and write their minutes."""
+    with new_session() as db:
+        waiting = unfinished(db)
+    for recording_id in waiting:
+        with new_session() as db:
+            try:
+                if (recording := db.get(Recording, recording_id)) and (user := db.get(User, recording.user_id)):
+                    RecordingService(db, user, get_sarvam()).advance(recording)
+            except Exception:
+                log.exception("minutes failed", extra={"ctx": {"recording_id": str(recording_id)}})

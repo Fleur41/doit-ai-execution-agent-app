@@ -11,12 +11,15 @@ import com.fleur41.doit.data.FocusSession
 import com.fleur41.doit.data.GoogleStatus
 import com.fleur41.doit.data.Page
 import com.fleur41.doit.data.PlanDay
+import com.fleur41.doit.data.Recording
 import com.fleur41.doit.data.Reminders
 import com.fleur41.doit.data.Summary
 import com.fleur41.doit.data.SystemStatus
 import com.fleur41.doit.data.Task
 import com.fleur41.doit.data.User
 import com.fleur41.doit.data.body
+import com.fleur41.doit.voice.MeetingFile
+import com.fleur41.doit.voice.MeetingService
 import com.fleur41.doit.voice.Speaker
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -24,6 +27,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonObject
@@ -78,19 +83,37 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     /** The phone's calendar and the connected Google calendar, or null when there is neither. */
     val meetings = MutableStateFlow<List<CalendarEvent>?>(null)
 
+    /** False while another app is in front. Android then does not let DOIT open anything. */
+    var visible = false
+
+    val recordings = MutableStateFlow<List<Recording>?>(null)
+
+    /** Recordings still on this phone, and why the last one could not be sent. */
+    val unsent = MutableStateFlow<List<MeetingFile>>(emptyList())
+    val sending = MutableStateFlow(false)
+    val sendError = MutableStateFlow<String?>(null)
+
     val google = MutableStateFlow<GoogleStatus?>(null)
+    val focusHistory = MutableStateFlow<List<FocusSession>?>(null)
 
     val speaker = Speaker(app, viewModelScope, api, ::notify)
     val chat = Chat(app, this, viewModelScope)
 
     init {
         restore()
+        viewModelScope.launch {
+            // Runs at the start, and whenever a recording stops, also from the notification.
+            MeetingService.state.map { it == null }.distinctUntilChanged().collect { idle -> if (idle) sendMeetings() }
+        }
+        viewModelScope.launch {
+            MeetingService.failed.collect { if (MeetingService.takeFailure()) notify("The microphone is not available. Close other apps that use it and try again.") }
+        }
     }
 
     fun notify(text: String) {
         _notice.value = text
         viewModelScope.launch {
-            delay(4000)
+            delay(maxOf(4000L, text.length * 70L))
             _notice.compareAndSet(text, null)
         }
     }
@@ -104,6 +127,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
                 SessionState.Offline(e.message.orEmpty())
             }
             _busy.value = false
+            sendMeetings()
         }
     }
 
@@ -134,6 +158,8 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         breakUntil.value = null
         briefing.value = null
         google.value = null
+        focusHistory.value = null
+        recordings.value = null
         meetings.value = null
         _session.value = SessionState.SignedOut
     }
@@ -141,6 +167,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     suspend fun refresh() {
         val onPhone = phone.meetings()
         if (google.value?.canSchedule != true) meetings.value = onPhone
+        viewModelScope.launch { loadRecordings() }
         viewModelScope.launch { loadGoogle(onPhone) } // on its own, so that a slow Google does not hold up the screens
         try {
             coroutineScope {
@@ -177,6 +204,47 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    suspend fun loadRecordings() {
+        try {
+            recordings.value = api.get<List<Recording>>("/recordings")
+        } catch (_: ApiException) {
+            // refresh() reports connection problems
+        }
+    }
+
+    suspend fun loadFocusHistory() {
+        try {
+            focusHistory.value = api.get<Page<FocusSession>>("/focus/sessions?limit=10").items
+        } catch (_: ApiException) {
+            // refresh() reports connection problems
+        }
+    }
+
+    /** Hands finished recordings to the server. Each one stays on the phone until that has worked. */
+    fun sendMeetings() {
+        unsent.value = MeetingService.waiting(getApplication())
+        if (session.value !is SessionState.SignedIn || unsent.value.isEmpty() || !sending.compareAndSet(expect = false, update = true)) return
+        viewModelScope.launch {
+            sendError.value = null
+            try {
+                for (meeting in unsent.value) {
+                    api.sendMeeting(meeting, MeetingService.audio(getApplication(), meeting.id))
+                    MeetingService.forget(getApplication(), meeting.id)
+                }
+            } catch (e: ApiException) {
+                sendError.value = e.message
+            }
+            unsent.value = MeetingService.waiting(getApplication())
+            loadRecordings()
+            sending.value = false
+        }
+    }
+
+    fun forgetMeeting(id: String) {
+        MeetingService.forget(getApplication(), id)
+        unsent.value = MeetingService.waiting(getApplication())
+    }
+
     fun reload() {
         viewModelScope.launch { refresh() }
     }
@@ -198,6 +266,11 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     fun savePreferences(fields: JsonObject, then: () -> Unit = {}) = change({ patch<User>("/users/me/preferences", fields) }) {
         _session.value = SessionState.SignedIn(it)
         then()
+    }
+
+    fun saveName(name: String) = change({ patch<User>("/users/me", body("full_name" to name.trim())) }) {
+        _session.value = SessionState.SignedIn(it)
+        notify("Name updated.")
     }
 
     fun openDay(day: LocalDate?) {

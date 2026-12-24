@@ -7,14 +7,18 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.Email
+import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -40,14 +44,14 @@ import java.time.ZoneId
 
 /** Asks for permissions, then runs `then` whatever the answer was: every action has a way to work without them. */
 @Composable
-private fun rememberPermissions(app: AppModel, vararg names: String, then: () -> Unit): () -> Unit {
+fun rememberPermissions(app: AppModel, vararg names: String, then: () -> Unit): () -> Unit {
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { then() }
     return { if (names.all(app.phone::may)) then() else launcher.launch(arrayOf(*names)) }
 }
 
 /** A text, email or meeting that the agent prepared. It goes out only when the user taps the button here. */
 @Composable
-fun DeviceAction(app: AppModel, e: Execution, zone: ZoneId, busy: Boolean) = Panel(line = Palette.Violet) {
+fun DeviceAction(app: AppModel, e: Execution, zone: ZoneId, busy: Boolean, openRecorder: () -> Unit) = Panel(line = Palette.Violet) {
     Title(e.summary, size = 17)
     when (val p = e.preview) {
         is Preview.Text -> {
@@ -55,6 +59,26 @@ fun DeviceAction(app: AppModel, e: Execution, zone: ZoneId, busy: Boolean) = Pan
             Quote(p.message)
             val send = rememberPermissions(app, Manifest.permission.SEND_SMS) { app.chat.sendText(e, to, p.message) }
             Btn("Send text", send, Modifier.fillMaxWidth(), icon = Icons.AutoMirrored.Rounded.Send, enabled = to.isNotBlank(), working = busy)
+        }
+        is Preview.AppMessage -> {
+            // Only WhatsApp can open the chat with one person. Everywhere else, and for groups, the user picks it there.
+            val direct = !p.group && p.app.replace(" ", "").startsWith("whatsapp", ignoreCase = true)
+            val to = if (direct && p.to.isNotBlank()) recipient(app, p.to, "Phone number", KeyboardType.Phone, { n -> n.count(Char::isDigit) >= 3 && n.none(Char::isLetter) }, app.phone::numbers) else ""
+            Quote(p.message)
+            Txt(
+                if (to.isNotBlank()) "It opens with the message filled in. You tap Send there." else "Choose ${p.to.ifBlank { "who gets it" }} in ${p.app}, then tap Send there.",
+                size = 13, color = Palette.Muted,
+            )
+            Btn("Open in ${p.app}", { app.chat.sendIn(e, p.app, to, p.message) }, Modifier.fillMaxWidth(), icon = Icons.AutoMirrored.Rounded.Send, working = busy)
+        }
+        is Preview.OpenApp -> Btn("Open ${p.app}", { app.chat.openApp(e, p.app) }, Modifier.fillMaxWidth(), working = busy)
+        is Preview.Record -> {
+            Txt("DOIT records what is said and writes the minutes. Tell everyone that you are recording.", size = 14, color = Palette.Muted)
+            val start = rememberRecording(app, p.title) {
+                app.chat.decide(e, true)
+                openRecorder()
+            }
+            Btn("Start recording", start, Modifier.fillMaxWidth(), icon = Icons.Rounded.Mic, working = busy)
         }
         is Preview.Email -> {
             val to = recipient(app, p.to, "Email address", KeyboardType.Email, { '@' in it }, app.phone::emails)
@@ -82,8 +106,11 @@ fun DeviceAction(app: AppModel, e: Execution, zone: ZoneId, busy: Boolean) = Pan
     if (e.status == ExecutionStatus.Proposed) Btn("No thanks", { app.chat.decide(e, false) }, Modifier.fillMaxWidth(), Kind.Ghost, enabled = !busy, small = true)
 }
 
+/** Long texts, such as minutes, scroll inside, so that the button below stays in reach. */
 @Composable
-private fun Quote(text: String) = Txt(text, Modifier.fillMaxWidth().background(Palette.Raised, RoundedCornerShape(18.dp)).padding(16.dp), size = 14)
+private fun Quote(text: String) = Txt(
+    text, Modifier.fillMaxWidth().background(Palette.Raised, RoundedCornerShape(18.dp)).heightIn(max = 260.dp).verticalScroll(rememberScrollState()).padding(16.dp), size = 14,
+)
 
 /** Turns "Mum" into a number or address from the contacts. The user always sees where the message will go. */
 @Composable

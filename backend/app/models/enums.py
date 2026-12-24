@@ -55,6 +55,13 @@ class ReminderKind(StrEnum):
     focus = "focus"
     recovery = "recovery"
     weekly = "weekly"
+    minutes = "minutes"
+
+
+class RecordingStatus(StrEnum):
+    processing = "processing"
+    ready = "ready"
+    failed = "failed"
 
 
 class MessageRole(StrEnum):

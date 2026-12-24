@@ -5,6 +5,7 @@ import {
   AudioLines,
   Bell,
   CalendarClock,
+  Captions,
   ChartNoAxesColumn,
   House,
   ListTodo,
@@ -27,6 +28,7 @@ import { useNow } from "@/hooks/use-now";
 import { useSignOut, useUser } from "@/hooks/use-user";
 import { focusRemaining } from "@/lib/focus";
 import { clock, dueLabel } from "@/lib/format";
+import { useMeetingRecorder } from "@/lib/meeting-recorder";
 import { useActiveFocus, useMarkRemindersRead, useReminders } from "@/services/queries";
 import type { FocusSession } from "@/types/api";
 
@@ -36,6 +38,7 @@ const NAV: { href: string; label: string; icon: LucideIcon }[] = [
   { href: "/assistant", label: "Assistant", icon: AudioLines },
   { href: "/planner", label: "Planner", icon: CalendarClock },
   { href: "/focus", label: "Focus", icon: Timer },
+  { href: "/meetings", label: "Minutes", icon: Captions },
   { href: "/analytics", label: "Progress", icon: ChartNoAxesColumn },
 ];
 
@@ -90,6 +93,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
             <Logo />
           </Link>
           <div className="ml-auto flex items-center gap-1">
+            <RecordingPill />
             {focus && path !== "/focus" && <FocusPill session={focus} />}
             <Reminders timezone={user.preferences.timezone} />
             <Button
@@ -110,7 +114,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
         aria-label="Main"
         className="fixed inset-x-4 bottom-[max(1rem,env(safe-area-inset-bottom))] z-30 mx-auto flex h-17 max-w-md items-center justify-between rounded-full border bg-card px-3 shadow-xl lg:hidden"
       >
-        {[NAV[0], NAV[1], NAV[2], NAV[3], NAV[5]].map(({ href, label, icon: Icon }) =>
+        {[NAV[0], NAV[1], NAV[2], NAV[3], NAV[6]].map(({ href, label, icon: Icon }) =>
           href === "/assistant" ? (
             <Link
               key={href}
@@ -163,6 +167,19 @@ function FocusPill({ session }: { session: FocusSession }) {
       <Timer className="size-4" />
       <span className="font-mono tabular-nums">{clock(focusRemaining(session, now))}</span>
       <span className="hidden max-w-40 truncate sm:inline">{session.task_title ?? "Focus"}</span>
+    </Link>
+  );
+}
+
+/** Recording goes on while the user moves around, so it is always in sight. */
+function RecordingPill() {
+  const recorder = useMeetingRecorder();
+  const now = useNow(1000);
+  if (recorder.step === "idle") return null;
+  return (
+    <Link href="/meetings" className="flex items-center gap-2 rounded-full bg-destructive/12 px-3 py-1.5 text-sm text-destructive">
+      <span className="size-2.5 rounded-full bg-destructive" />
+      {recorder.step === "recording" ? `Recording ${clock(Math.max(0, (now - recorder.startedAt) / 1000))}` : "Recording not sent yet"}
     </Link>
   );
 }

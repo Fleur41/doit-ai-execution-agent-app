@@ -1,0 +1,147 @@
+"""From a recorded meeting to its minutes. Sarvam transcribes in the background; the worker picks up the result."""
+
+import json
+import logging
+import shutil
+import tempfile
+import uuid
+from collections.abc import Sequence
+from datetime import datetime, timedelta
+from pathlib import Path
+from typing import BinaryIO
+
+from sqlalchemy import or_, select, update
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
+
+from app.agents.prompts import MINUTES_PROMPT
+from app.core.clock import utcnow, zone
+from app.core.errors import AppError
+from app.models import Recording, User
+from app.models.enums import RecordingStatus, ReminderKind
+from app.repositories.base import get_owned
+from app.services.notifications.service import NotificationService
+from app.services.sarvam.client import AIUnavailable, SarvamService
+from app.services.voice.service import AUDIO_TYPE
+
+log = logging.getLogger("doit.recordings")
+
+MAX_BYTES = 120 * 1024 * 1024
+MAX_SECONDS = 2 * 3600  # Sarvam's limit for one file
+MAX_TRANSCRIPT = 240_000
+CLAIM = timedelta(minutes=6)  # longer than the worker's time limit
+GIVE_UP = timedelta(hours=3)
+
+
+class RecordingService:
+    def __init__(self, db: Session, user: User, sarvam: SarvamService):
+        self.db, self.user, self.sarvam = db, user, sarvam
+
+    def list(self, limit: int = 30) -> Sequence[Recording]:
+        mine = select(Recording).where(Recording.user_id == self.user.id)
+        return self.db.scalars(mine.order_by(Recording.started_at.desc()).limit(limit)).all()
+
+    def get(self, recording_id: uuid.UUID) -> Recording:
+        return get_owned(self.db, Recording, self.user.id, recording_id)
+
+    def delete(self, recording_id: uuid.UUID) -> None:
+        self.db.delete(self.get(recording_id))
+        self.db.commit()
+
+    def add(
+        self, audio: BinaryIO, mime: str, size: int, client_id: uuid.UUID, title: str, started_at: datetime,
+        seconds: int,
+    ) -> Recording:
+        if earlier := self._by_client(client_id):
+            return earlier
+        if not AUDIO_TYPE.match(mime):
+            raise AppError("This audio format is not supported.", code="unsupported_audio")
+        if size > MAX_BYTES or seconds > MAX_SECONDS:
+            raise AppError("That recording is too long. The limit is two hours.", code="audio_too_large")
+        self.db.commit()  # never hold a transaction open during the upload
+        kind = mime.split(";")[0].rsplit("/", 1)[-1].lower().removeprefix("x-")
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / f"meeting.{'m4a' if kind == 'mp4' else kind}"
+            with path.open("wb") as copy:
+                shutil.copyfileobj(audio, copy)
+            job_id = self.sarvam.start_transcript(str(path))
+        when = started_at.astimezone(zone(self.user))
+        recording = Recording(
+            user_id=self.user.id, client_id=client_id, title=title.strip()[:200] or f"Meeting on {when:%d %B}",
+            started_at=started_at, seconds=seconds, status=RecordingStatus.processing, job_id=job_id,
+        )
+        self.db.add(recording)
+        try:
+            self.db.commit()
+        except IntegrityError:
+            self.db.rollback()
+            return self._by_client(client_id)  # type: ignore[return-value]
+        return recording
+
+    def _by_client(self, client_id: uuid.UUID) -> Recording | None:
+        return self.db.scalar(
+            select(Recording).where(Recording.user_id == self.user.id, Recording.client_id == client_id)
+        )
+
+    # --- run by the worker -----------------------------------------------------------------------------------
+
+    def advance(self, recording: Recording) -> None:
+        """Take the next step, if there is one. A failure at Sarvam is tried again at the next run."""
+        now = utcnow()
+        free = or_(Recording.claimed_at.is_(None), Recording.claimed_at < now - CLAIM)
+        claim = update(Recording).where(
+            Recording.id == recording.id, Recording.status == RecordingStatus.processing, free
+        )
+        if self.db.scalar(claim.values(claimed_at=now).returning(Recording.id)) is None:
+            return
+        self.db.commit()
+        try:
+            self._step(recording)
+        except AIUnavailable as exc:
+            log.warning("minutes postponed: %s", exc.message)
+            self.db.rollback()
+        if recording.status == RecordingStatus.processing and now - recording.created_at > GIVE_UP:
+            self._fail(recording, "The minutes could not be written. Please record again.")
+        recording.claimed_at = None
+        self.db.commit()
+        if recording.status == RecordingStatus.ready:
+            NotificationService(self.db, self.user).send(
+                ReminderKind.minutes, f"minutes:{recording.id}", f"Minutes ready: {recording.title}",
+                "Read them and choose who gets them.",
+            )
+
+    def _step(self, recording: Recording) -> None:
+        if not recording.transcript:
+            try:
+                transcript = self.sarvam.transcript(recording.job_id)
+            except AIUnavailable:
+                raise
+            except AppError as exc:
+                return self._fail(recording, exc.message)
+            if transcript is None:
+                return None
+            if not transcript:
+                return self._fail(recording, "No speech was heard in this recording.")
+            recording.transcript = transcript[:MAX_TRANSCRIPT]
+            self.db.commit()
+        about = {
+            "title": recording.title,
+            "date": f"{recording.started_at.astimezone(zone(self.user)):%A, %d %B %Y}",
+            "transcript": recording.transcript,
+        }
+        messages = [
+            {"role": "system", "content": MINUTES_PROMPT.format(language=self.user.preferences.language)},
+            {"role": "user", "content": json.dumps(about, ensure_ascii=False)},
+        ]
+        self.db.commit()
+        recording.minutes = self.sarvam.chat(messages, max_tokens=8192).text
+        recording.status = RecordingStatus.ready
+        return None
+
+    @staticmethod
+    def _fail(recording: Recording, reason: str) -> None:
+        recording.status, recording.error = RecordingStatus.failed, reason[:300]
+
+
+def unfinished(db: Session) -> Sequence[uuid.UUID]:
+    return db.scalars(select(Recording.id).where(Recording.status == RecordingStatus.processing)).all()

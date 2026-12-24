@@ -37,6 +37,8 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonPrimitive
 import java.time.OffsetDateTime
+import java.time.LocalDate
+import kotlinx.serialization.json.JsonObject
 import java.time.ZoneId
 
 private val TOOLS = mapOf(
@@ -48,6 +50,10 @@ private val TOOLS = mapOf(
     "find_free_time" to "Looked for free time",
     "send_text" to "Prepared a text",
     "send_email" to "Prepared an email",
+    "send_in_app" to "Prepared a message",
+    "open_app" to "Opened an app",
+    "record_meeting" to "Offered to record the meeting",
+    "read_minutes" to "Read the minutes",
     "plan_meeting" to "Planned a meeting",
     "get_productivity_summary" to "Checked your progress",
 )
@@ -73,21 +79,26 @@ fun ExecutionCard(e: Execution, app: AppModel, zone: ZoneId, busy: Boolean, open
     val preview = e.preview
     val written = (e.result?.get("text") as? JsonPrimitive)?.content
     if (e.tool == "do_work" && e.status == ExecutionStatus.Executed && written != null) return Panel { WorkText(written) }
+    if (e.result?.containsKey("questions") == true) return // the reply asks them
     if (preview == null) {
         val label = TOOLS[e.tool] ?: e.tool.replace('_', ' ')
         val timer = e.tool == "start_focus_session" && e.status == ExecutionStatus.Executed
         return Receipt(e.status, if (e.status == ExecutionStatus.Failed) "Couldn't do this: ${label.lowercase()}" else label, if (timer) "Open timer" else null) { open("focus") }
     }
     if (e.status == ExecutionStatus.Rejected) return Receipt(e.status, "Declined: ${e.summary}")
-    val onPhone = preview is Preview.Text || preview is Preview.Email || preview is Preview.Meeting
+    val onPhone = preview is Preview.AppMessage || preview is Preview.OpenApp || preview is Preview.Record || preview is Preview.Text || preview is Preview.Email || preview is Preview.Meeting
     if (onPhone && e.status == ExecutionStatus.Executed) {
         val sentTo = (e.result?.get("to") as? JsonPrimitive)?.content
-        return Receipt(e.status, if (sentTo != null) "Sent to $sentTo: ${e.summary}" else if (preview is Preview.Email) "Opened in your email app: ${e.summary}" else "Done: ${e.summary}")
+        return Receipt(e.status, if (sentTo != null) "Sent to $sentTo: ${e.summary}" else if (preview is Preview.AppMessage) "Opened in ${preview.app}: ${e.summary}" else if (preview is Preview.Email) "Opened in your email app: ${e.summary}" else "Done: ${e.summary}")
     }
-    if (onPhone) return DeviceAction(app, e, zone, busy)
+    if (onPhone) return DeviceAction(app, e, zone, busy) { open("meetings") }
     if (e.status == ExecutionStatus.Executed) {
-        val planned = e.result?.get("plan").let { it != null && it != JsonNull }
-        return Receipt(e.status, "Done: ${e.summary}", if (planned) "Open planner" else "Open tasks") { open(if (planned) "planner" else "tasks") }
+        val day = ((e.result?.get("plan") as? JsonObject)?.get("plan_date") as? JsonPrimitive)?.content
+        val planned = day != null
+        return Receipt(e.status, "Done: ${e.summary}", if (planned) "Open planner" else "Open tasks") {
+            if (day != null) app.openDay(LocalDate.parse(day).takeIf { it != LocalDate.now(zone) })
+            open(if (planned) "planner" else "tasks")
+        }
     }
     Panel(line = if (e.destructive) Palette.Red else Palette.Violet) {
         Title(e.summary, size = 17)
@@ -118,11 +129,15 @@ private fun PreviewBody(preview: Preview, zone: ZoneId) {
             Timeline(preview.plan.blocks, zone)
             Warnings(preview.plan.warnings)
         }
+        is Preview.Days -> {
+            Timeline(preview.blocks, zone)
+            Warnings(preview.warnings)
+        }
         is Preview.NewTask -> DraftRow(preview.task, zone)
         is Preview.Changes -> for ((key, value) in preview.after) {
             Txt("${key.replace('_', ' ')}: ${show(key, value, zone)}", color = Palette.Muted)
         }
-        is Preview.Text, is Preview.Email, is Preview.Meeting -> Unit // shown by DeviceAction
+        is Preview.AppMessage, is Preview.OpenApp, is Preview.Record, is Preview.Text, is Preview.Email, is Preview.Meeting -> Unit // shown by DeviceAction
         Preview.Delete -> Txt("This can't be undone.", color = Palette.Muted)
     }
 }
@@ -160,7 +175,7 @@ private fun DraftEditor(preview: Preview.Drafts, busy: Boolean, onCancel: () -> 
         }
         Stepper("Time", t.estimatedMinutes, 5..480, 5, ::duration) { change(t.ref) { copy(estimatedMinutes = it) } }
     }
-    Stepper("Time I have", available, 15..960, 15, ::duration) { available = it }
+    Stepper(if (preview.days > 1) "Time I have each day" else "Time I have", available, 15..960, 15, ::duration) { available = it }
     Btn("Update plan", { onSave(tasks, available) }, Modifier.fillMaxWidth(), enabled = !busy && tasks.isNotEmpty() && tasks.all { it.title.isNotBlank() })
     Btn("Cancel", onCancel, Modifier.fillMaxWidth(), Kind.Ghost, small = true)
 }

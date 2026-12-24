@@ -22,11 +22,12 @@ from app.agents.tools import (
     brief,
     drafts_preview,
     propose_drafts,
+    schedule_drafts,
 )
 from app.core.clock import localize, utcnow, zone
 from app.core.config import get_settings
 from app.core.errors import AppError, Conflict
-from app.models import AgentExecution, Conversation, DailyPlan, Message, User
+from app.models import AgentExecution, Conversation, DailyPlan, Message, Recording, User
 from app.models.enums import ExecutionStatus, MessageRole, PlanStatus
 from app.repositories.base import get_owned
 from app.repositories.tasks import TaskRepository
@@ -131,9 +132,14 @@ class ExecutionAgent:
                 if tool.on_device:
                     self._retire_earlier_versions(message_id, tool.name, outcome.summary)
                 feedback = {"status": "awaiting_approval", "summary": outcome.summary}
-                if tool.name in ("send_text", "send_email"):  # given the whole message, the model repeats it
+                if tool.name in ("send_text", "send_email", "send_in_app"):
+                    # Given the whole message, the model repeats it.
                     feedback["note"] = "The message is on the card. Do not repeat it."
+                    if tool.name == "send_in_app":
+                        feedback["note"] += " Nothing is sent yet: the button opens the app, and they tap Send there."
                     feedback["user_must_fill_in"] = outcome.preview.get("blanks", [])
+                elif tool.name == "open_app":
+                    feedback = {"status": "opening", "note": "Say only: Opening it now."}
                 else:
                     feedback["preview"] = outcome.preview
                     feedback["note"] = "Nothing has changed yet. Say it is ready to approve, not that it is done."
@@ -236,9 +242,9 @@ class ExecutionAgent:
         execution = self._pending(execution_id)
         if execution.tool != "plan_goals":
             raise AppError("This suggestion cannot be edited.", code="not_editable")
-        busy = PlanDrafts.model_validate(execution.arguments).busy
-        args = PlanDrafts(tasks=tidy(data.tasks), available_minutes=data.available_minutes, busy=busy)
-        schedule = PlannerService(self.db, self.user, busy).preview(args.tasks, args.available_minutes)
+        before = PlanDrafts.model_validate(execution.arguments)
+        args = before.model_copy(update={"tasks": tidy(data.tasks), "available_minutes": data.available_minutes})
+        schedule = schedule_drafts(PlannerService(self.db, self.user, args.busy), args)
         execution.arguments = args.model_dump(mode="json")
         execution.preview = drafts_preview(args, schedule)
         self.db.commit()
@@ -297,6 +303,7 @@ class ExecutionAgent:
             "open_tasks": [brief(t) for t in TaskRepository(self.db, self.user.id).open(limit=25)],
             "missed": [b.title for b in self.ctx.planner().unrecovered()],
             "calendar": self._calendar(),
+            "recordings": self._recordings(),
             "earlier_suggestions": [{"what": e.summary, "outcome": e.status} for e in recent],
         }
         self.ctx.last_work = self._last_work(conversation_id)
@@ -315,13 +322,21 @@ class ExecutionAgent:
         events = sorted(self.ctx.calendar, key=lambda e: e.starts_at)[:60]
         return [e.model_dump(mode="json", exclude_defaults=True) for e in events]
 
+    def _recordings(self) -> list[dict[str, Any]]:
+        mine = select(Recording).where(Recording.user_id == self.user.id)
+        rows = self.db.scalars(mine.order_by(Recording.started_at.desc()).limit(5))
+        return [
+            {"id": str(r.id), "title": r.title, "started_at": r.started_at.isoformat(), "minutes": r.status}
+            for r in rows
+        ]
+
     def _last_work(self, conversation_id: uuid.UUID) -> str:
         result = self.db.scalar(
             select(AgentExecution.result)
             .join(Message)
             .where(
                 Message.conversation_id == conversation_id, AgentExecution.tool == "do_work",
-                AgentExecution.status == ExecutionStatus.executed,
+                AgentExecution.status == ExecutionStatus.executed, AgentExecution.result.has_key("text"),
             )
             .order_by(AgentExecution.created_at.desc())
             .limit(1)
@@ -355,10 +370,12 @@ class ExecutionAgent:
                 calls.append(ToolCall(f"past-{e.id}", e.tool, json.dumps(e.arguments, ensure_ascii=False)[:3000]))
         if not calls:
             return []
-        status = {f"past-{e.id}": e.status for e in message.executions}
-        results = [
-            {"role": "tool", "tool_call_id": c.id, "content": json.dumps({"status": status[c.id]})} for c in calls
-        ]
+        status: dict[str, dict[str, str]] = {}
+        for e in message.executions:
+            status[f"past-{e.id}"] = {"status": e.status}
+            if TOOLS[e.tool].needs_approval and e.status != ExecutionStatus.proposed:
+                status[f"past-{e.id}"]["note"] = "This card is used up. If they ask again, call the tool again."
+        results = [{"role": "tool", "tool_call_id": c.id, "content": json.dumps(status[c.id])} for c in calls]
         return [ChatResult("", calls).as_message(), *results]
 
     def _earlier_reply(self, client_id: uuid.UUID) -> Message:

@@ -1,0 +1,128 @@
+package com.fleur41.doit.ui
+
+import android.Manifest
+import android.os.Build
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.Mic
+import androidx.compose.material.icons.rounded.Stop
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import com.fleur41.doit.AppModel
+import com.fleur41.doit.data.Recording
+import com.fleur41.doit.data.RecordingStatus
+import com.fleur41.doit.data.User
+import com.fleur41.doit.data.dueLabel
+import com.fleur41.doit.data.duration
+import com.fleur41.doit.data.timer
+import com.fleur41.doit.voice.MeetingService
+import com.fleur41.doit.voice.NO_SOUND
+import kotlinx.coroutines.delay
+import java.time.Duration
+import java.time.ZoneId
+
+/** Asks for the microphone, starts recording, then runs `then`. */
+@Composable
+fun rememberRecording(app: AppModel, title: String, then: () -> Unit = {}): () -> Unit {
+    val context = LocalContext.current
+    val wanted = if (Build.VERSION.SDK_INT >= 33) arrayOf(Manifest.permission.RECORD_AUDIO, Manifest.permission.POST_NOTIFICATIONS) else arrayOf(Manifest.permission.RECORD_AUDIO)
+    return rememberPermissions(app, *wanted) {
+        if (app.phone.may(Manifest.permission.RECORD_AUDIO)) {
+            app.speaker.stop()
+            MeetingService.start(context, title)
+            then()
+        } else app.notify("The microphone is off for DOIT. You can allow it in your phone's settings.")
+    }
+}
+
+@Composable
+fun MeetingMinutes(app: AppModel, user: User, busy: Boolean, onBack: () -> Unit) = Page("Meeting minutes", onBack) {
+    val context = LocalContext.current
+    val zone = app.zone(user)
+    val recording by MeetingService.state.collectAsState()
+    val recordings by app.recordings.collectAsState()
+    val unsent by app.unsent.collectAsState()
+    val sending by app.sending.collectAsState()
+    val error by app.sendError.collectAsState()
+    var title by rememberSaveable { mutableStateOf("") }
+    val waiting = recordings.orEmpty().any { it.status == RecordingStatus.Processing }
+    LaunchedEffect(waiting) {
+        do {
+            app.loadRecordings()
+            delay(5000)
+        } while (waiting)
+    }
+
+    val current = recording
+    if (current != null) Panel(line = Palette.Red) {
+        val now = rememberNow(1000)
+        Txt("Recording${current.file.title.let { if (it.isEmpty()) "" else ": $it" }}", weight = FontWeight.SemiBold)
+        Title(timer(Duration.between(current.file.startedAt, now).seconds.coerceAtLeast(0).toDouble()), size = 40)
+        if (current.silenced) Txt("Another app is using the microphone, such as a call, so nothing is being recorded. Take the meeting on another device next to this phone.", color = Palette.Orange)
+        else if (current.soundless) Txt(NO_SOUND, color = Palette.Orange)
+        else Txt("You can lock the phone or use other apps.", color = Palette.Muted)
+        Btn("Stop and write the minutes", { MeetingService.stop(context) }, Modifier.fillMaxWidth(), icon = Icons.Rounded.Stop)
+    } else Panel {
+        Field("What is the meeting about? (optional)", title, { title = it.take(200) })
+        val start = rememberRecording(app, title) { title = "" }
+        Btn("Record a meeting", start, Modifier.fillMaxWidth(), icon = Icons.Rounded.Mic)
+        Txt(
+            "Works for a meeting in the room, or on a laptop next to this phone. A call on this phone can't be recorded: Android doesn't allow it. " +
+                "Tell everyone that you are recording. Sarvam AI writes down what is said, and DOIT keeps the text, not the audio.",
+            size = 13, color = Palette.Muted,
+        )
+    }
+
+    if (sending) Panel { Txt("Sending the recording…") }
+    else for (m in unsent) Panel(line = Palette.Orange) {
+        Txt(m.title.ifEmpty { "Recorded ${dueLabel(m.startedAt, zone)}" }, weight = FontWeight.SemiBold)
+        Txt(error ?: "This recording is only on your phone.", color = Palette.Muted)
+        Btn("Send it and write the minutes", app::sendMeetings, Modifier.fillMaxWidth())
+        Btn("Delete it", { app.forgetMeeting(m.id) }, Modifier.fillMaxWidth(), Kind.Ghost, small = true)
+    }
+    for (r in recordings.orEmpty()) MinutesPanel(app, r, zone, busy)
+    if (recordings?.isEmpty() == true && current == null) Txt("Your minutes appear here after your first recording.", color = Palette.Muted)
+}
+
+@Composable
+private fun MinutesPanel(app: AppModel, r: Recording, zone: ZoneId, busy: Boolean) = Panel {
+    var sure by remember(r.id) { mutableStateOf(false) }
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(Modifier.weight(1f)) {
+            Txt(r.title, size = 17, weight = FontWeight.Bold)
+            Txt("${dueLabel(r.startedAt, zone)}, ${duration((r.seconds / 60).coerceAtLeast(1))}", size = 13, color = Palette.Muted)
+        }
+        IconBtn(Icons.Rounded.Delete, "Delete ${r.title}", tint = Palette.Red) { sure = true }
+    }
+    if (sure) Btn("Delete for good", { app.change({ send("DELETE", "/recordings/${r.id}") }) }, Modifier.fillMaxWidth(), Kind.Danger, enabled = !busy, small = true)
+    when (r.status) {
+        RecordingStatus.Processing -> Txt("Writing the minutes. You can leave this page.", color = Palette.Muted)
+        RecordingStatus.Failed -> Txt(r.error.orEmpty(), color = Palette.Red)
+        RecordingStatus.Ready -> WorkText(r.minutes)
+    }
+}
+
+/** On the home screen: the running recording, or the way to start one. */
+@Composable
+fun RecordEntry(open: () -> Unit) {
+    val recording by MeetingService.state.collectAsState()
+    val current = recording
+    if (current == null) return Btn("Take meeting minutes", open, Modifier.fillMaxWidth(), Kind.Soft, Icons.Rounded.Mic)
+    val now = rememberNow(1000)
+    Btn("Recording ${timer(Duration.between(current.file.startedAt, now).seconds.coerceAtLeast(0).toDouble())}", open, Modifier.fillMaxWidth(), Kind.Danger, Icons.Rounded.Mic)
+}

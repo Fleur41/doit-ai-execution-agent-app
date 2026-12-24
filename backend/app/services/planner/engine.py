@@ -84,6 +84,31 @@ def free_slots(
     return slots
 
 
+def spread(items: Sequence[Item], windows: Sequence[tuple[datetime, int]]) -> list[list[Item]]:
+    """Share items out over several days, so that each day gets a fair part of the work.
+
+    Order is kept, so a task never lands before one it depends on. Deadlines pull a task, and what it needs, forward."""
+    ordered, _ = order_items(items, windows[0][0])
+    total, room = sum(i.minutes for i in ordered) or 1, sum(m for _, m in windows)
+    day: dict[str, int] = {}
+    done, today, limit = 0, 0, windows[0][1] / room
+    for item in ordered:
+        # A task belongs to the day in which its middle falls.
+        while today < len(windows) - 1 and (done + item.minutes / 2) / total > limit:
+            today += 1
+            limit += windows[today][1] / room
+        day[item.key] = today
+        done += item.minutes
+    for item in reversed(ordered):
+        if item.deadline:
+            need = timedelta(minutes=item.minutes)
+            in_time = [i for i, (start, _) in enumerate(windows) if start + need <= item.deadline]
+            day[item.key] = min(day[item.key], in_time[-1] if in_time else 0)
+        for ref in item.depends_on & day.keys():
+            day[ref] = min(day[ref], day[item.key])
+    return [[i for i in ordered if day[i.key] == n] for n in range(len(windows))]
+
+
 def _place(
     item: Item, slots: list[tuple[datetime, datetime]], streak: int, focus: int, rest: int
 ) -> tuple[list[Block], list[tuple[datetime, datetime]], int] | None:

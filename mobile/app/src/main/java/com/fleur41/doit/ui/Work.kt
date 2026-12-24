@@ -18,6 +18,7 @@ import androidx.compose.material.icons.rounded.Share
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -59,11 +60,26 @@ fun splitEmail(text: String): Pair<String?, String> {
 @Composable
 fun TaskWork(app: AppModel, task: Task, busy: Boolean) {
     var note by rememberSaveable { mutableStateOf("") }
+    var questions by remember(task.id) { mutableStateOf(emptyList<String>()) }
+    fun run(instructions: String, mayAsk: Boolean = true) =
+        app.change({ post<Task>("/tasks/${task.id}/do", body("instructions" to instructions, "may_ask" to mayAsk)) }) {
+            questions = it.questions
+            if (questions.isEmpty()) note = ""
+        }
+    if (questions.isNotEmpty() && !task.done) {
+        var answers by remember(questions) { mutableStateOf(emptyMap<String, String>()) }
+        val answered = questions.filter { !answers[it].isNullOrBlank() }
+        Txt("DOIT needs to know this first, so that it can write the real thing.", color = Palette.Muted)
+        for (q in questions) Labelled(q) { Field("Your answer", answers[q].orEmpty(), { answers = answers + (q to it.take(1000)) }) }
+        return Btn(
+            if (answered.isEmpty()) "Skip and write it anyway" else "Do it for me",
+            { run("Do this task for me.\n\n" + answered.joinToString("\n\n") { "$it\n${answers[it]?.trim()}" }, mayAsk = false) },
+            Modifier.fillMaxWidth(), icon = Icons.Rounded.AutoAwesome, working = busy,
+        )
+    }
     if (task.output.isNotEmpty()) WorkText(task.output)
     if (task.done) return
     val written = task.output.isNotEmpty()
     Field(if (written) "What should change?" else "Anything DOIT should know? (optional)", note, { note = it.take(2000) })
-    Btn(if (written) "Do it again" else "Do it for me", {
-        app.change({ post<Task>("/tasks/${task.id}/do", body("instructions" to note.trim())) }) { note = "" }
-    }, Modifier.fillMaxWidth(), icon = Icons.Rounded.AutoAwesome, working = busy)
+    Btn(if (written) "Do it again" else "Do it for me", { run(note.trim()) }, Modifier.fillMaxWidth(), icon = Icons.Rounded.AutoAwesome, working = busy)
 }

@@ -144,14 +144,19 @@ export type Preview =
       type: "drafts";
       tasks: TaskDraft[];
       available_minutes: number;
+      days?: number;
       blocks: Block[];
       unscheduled: string[];
       warnings: string[];
     }
   | { type: "plan"; plan: Plan }
+  | { type: "days"; blocks: Block[]; warnings: string[] }
   | { type: "task"; task: TaskDraft }
   | { type: "changes"; title: string; before: Record<string, unknown>; after: Record<string, unknown> }
   | { type: "text"; to: string; message: string }
+  | { type: "app_message"; app: string; to: string; group: boolean; message: string }
+  | { type: "open_app"; app: string }
+  | { type: "record"; title: string }
   | { type: "email"; to: string; subject: string; body: string; blanks: string[]; google?: boolean }
   | {
       type: "meeting";
@@ -206,6 +211,16 @@ export interface CalendarEvent {
   all_day: boolean;
   starts_at: string;
   ends_at: string;
+}
+
+export interface Recording {
+  id: string;
+  title: string;
+  started_at: string;
+  seconds: number;
+  status: "processing" | "ready" | "failed";
+  minutes: string;
+  error: string | null;
 }
 
 export interface SystemStatus {

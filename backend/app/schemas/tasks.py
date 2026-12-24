@@ -41,7 +41,8 @@ class StepUpdate(StrictInput):
 
 
 class DoTask(StrictInput):
-    instructions: str = Field("", max_length=2000)
+    instructions: str = Field("", max_length=4000)
+    may_ask: bool = True  # false: write it with what is known
 
 
 class StepOut(ApiModel):
@@ -65,3 +66,7 @@ class TaskOut(ApiModel):
     output: str
     steps: list[StepOut]
     depends_on_ids: list[uuid.UUID]
+
+
+class TaskWork(TaskOut):
+    questions: list[str] = []  # DOIT needs these answered first, and wrote nothing

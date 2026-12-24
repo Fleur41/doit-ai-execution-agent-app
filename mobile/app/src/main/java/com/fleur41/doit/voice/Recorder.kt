@@ -25,11 +25,12 @@ class Recorder(
     private val context: Context,
     private val scope: CoroutineScope,
     private val onAudio: (File) -> Unit,
-    private val onTooShort: () -> Unit,
+    private val onNothing: (String) -> Unit,
 ) {
     private val file = File(context.cacheDir, "speech.m4a")
     private var recorder: MediaRecorder? = null
     private var meter: Job? = null
+    private var peak = 0
     private var silence: AudioTrack? = null
     private val _level = MutableStateFlow<Float?>(null)
     val level: StateFlow<Float?> = _level.asStateFlow()
@@ -53,12 +54,15 @@ class Recorder(
             return false
         }
         recorder = next
-        if (BuildConfig.DEBUG && Build.HARDWARE == "ranchu") silence = playSilence()
+        if (onEmulator) silence = playSilence()
+        peak = 0
         _level.value = 0f
         meter = scope.launch {
             repeat((MAX_SECONDS * 1000 / TICK_MS).toInt()) {
                 delay(TICK_MS)
-                val loudness = sqrt(next.maxAmplitude / 32_767f)
+                val amplitude = next.maxAmplitude
+                peak = maxOf(peak, amplitude)
+                val loudness = sqrt(amplitude / 32_767f)
                 _level.value = (_level.value ?: 0f) * 0.5f + loudness * 0.5f
             }
             stop()
@@ -74,16 +78,24 @@ class Recorder(
         current.release()
         silence?.release()
         silence = null
-        if (usable && !discard) onAudio(file) else {
+        if (usable && !discard && peak >= AUDIBLE) onAudio(file) else {
             file.delete()
-            if (!discard) onTooShort()
+            if (!discard) onNothing(if (usable) NO_SOUND else "That was too short to hear. Please try again.")
         }
         meter?.cancel()
     }
 }
 
+/** Even a quiet room is louder than this. Below it, the microphone is switched off or not connected. */
+internal const val AUDIBLE = 10
+
+internal val NO_SOUND get() = "No sound came from the microphone. " +
+    if (onEmulator) "Turn it on for the emulator: run \"make mic\"." else "Check that nothing is blocking it or switching it off."
+
+internal val onEmulator = BuildConfig.DEBUG && Build.HARDWARE == "ranchu"
+
 /** The Android emulator stops its microphone when its speaker goes idle after 3 seconds, so keep the speaker busy. */
-private fun playSilence(): AudioTrack? = runCatching {
+internal fun playSilence(): AudioTrack? = runCatching {
     val rate = 44_100
     AudioTrack.Builder()
         .setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).build())

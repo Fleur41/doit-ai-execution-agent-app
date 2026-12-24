@@ -93,12 +93,13 @@ class GoalPlanner:
     def __init__(self, sarvam: SarvamService):
         self.sarvam = sarvam
 
-    def decompose(self, user: User, request: str, available_minutes: int | None) -> list[TaskDraft]:
+    def decompose(self, user: User, request: str, available_minutes: int | None, days: int = 1) -> list[TaskDraft]:
         now = utcnow().astimezone(zone(user))
         context = {
             "now": now.isoformat(timespec="minutes"),
             "weekday": now.strftime("%A"),
-            "work_minutes": _work_minutes(user, available_minutes),
+            "work_minutes": _work_minutes(user, available_minutes and available_minutes * days),
+            "days": days,
             "request": request,
         }
         messages = [
