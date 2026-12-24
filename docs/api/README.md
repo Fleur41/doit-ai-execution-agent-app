@@ -1,0 +1,23 @@
+# API
+
+Base path `/api/v1`. Interactive reference: <http://localhost:8000/docs> (disabled when `ENVIRONMENT=production`).
+
+- **Auth:** `Authorization: Bearer <access token>`. The refresh token is an HttpOnly cookie used only by `/auth/*`.
+- **Errors:** `{"error": {"code", "message", "details", "request_id"}}`. `request_id` matches the `X-Request-ID`
+  header and the server logs.
+- **Lists:** `limit` and `offset` in; `items`, `total`, `limit`, `offset` out.
+- **Times:** ISO 8601. Responses are in UTC.
+
+| Area | Endpoints |
+|---|---|
+| Account | `POST /auth/register` `login` `refresh` `logout`; `GET·PATCH /users/me`; `PATCH /users/me/preferences` |
+| Tasks | `GET·POST /tasks`; `GET·PATCH·DELETE /tasks/{id}`; `PATCH /tasks/{id}/steps/{step}`; `GET /tasks/prioritized` |
+| Planner | `GET /planner/day`; `POST /planner/proposals`; `POST /planner/recover`; `POST /planner/plans/{id}/approve` or `reject`; `POST /planner/blocks/{id}/missed` |
+| Focus | `GET /focus/active`; `GET·POST /focus/sessions`; `POST /focus/sessions/{id}/pause` `resume` `interruptions` `finish` |
+| Agent | `POST /agent/messages`; `GET /agent/conversations[/{id}/messages]`; `PATCH /agent/executions/{id}`; `POST /agent/executions/{id}/approve` or `reject` |
+| Voice | `POST /voice/transcribe` (Saaras); `POST /voice/speak` (Bulbul, returns MP3); `GET /voice/briefing` |
+| Insights | `GET /analytics/summary?days=7`; `GET /reminders`; `POST /reminders/read` |
+| System | `GET /system/status`; `GET /health/ready` |
+
+`POST /agent/messages` takes a `client_id` (UUID). Sending the same id again returns the first reply instead of
+running the agent twice. Approving a suggestion is idempotent too.
