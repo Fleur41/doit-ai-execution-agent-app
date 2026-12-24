@@ -1,0 +1,60 @@
+import uuid
+from typing import Annotated
+
+from fastapi import APIRouter, Depends
+from sqlalchemy import func, select
+
+from app.agents.execution_agent import ExecutionAgent
+from app.api.deps import CurrentUser, Db, Limit, Offset
+from app.core.rate_limit import hit
+from app.models import Conversation, Message
+from app.repositories.base import get_owned
+from app.schemas.agent import ConversationOut, DraftEdit, ExecutionOut, MessageIn, MessageOut
+from app.schemas.common import Page
+from app.services.sarvam.client import SarvamService, get_sarvam
+
+router = APIRouter(prefix="/agent", tags=["agent"])
+
+
+def get_agent(db: Db, user: CurrentUser, sarvam: Annotated[SarvamService, Depends(get_sarvam)]) -> ExecutionAgent:
+    return ExecutionAgent(db, user, sarvam)
+
+
+Agent = Annotated[ExecutionAgent, Depends(get_agent)]
+
+
+@router.post("/messages", response_model=MessageOut)
+def send(data: MessageIn, agent: Agent):
+    hit("agent", str(agent.user.id), 15)
+    return agent.handle(data)
+
+
+@router.get("/conversations", response_model=Page[ConversationOut])
+def conversations(db: Db, user: CurrentUser, limit: Limit = 20, offset: Offset = 0):
+    mine = Conversation.user_id == user.id
+    total = db.scalar(select(func.count()).select_from(Conversation).where(mine))
+    page = select(Conversation).where(mine).order_by(Conversation.updated_at.desc()).limit(limit).offset(offset)
+    return {"items": db.scalars(page).all(), "total": total, "limit": limit, "offset": offset}
+
+
+@router.get("/conversations/{conversation_id}/messages", response_model=list[MessageOut])
+def messages(conversation_id: uuid.UUID, db: Db, user: CurrentUser):
+    """The latest 100 messages, oldest first."""
+    get_owned(db, Conversation, user.id, conversation_id)
+    stmt = select(Message).where(Message.conversation_id == conversation_id, Message.content != "")
+    return list(reversed(db.scalars(stmt.order_by(Message.created_at.desc()).limit(100)).all()))
+
+
+@router.patch("/executions/{execution_id}", response_model=ExecutionOut)
+def edit(execution_id: uuid.UUID, data: DraftEdit, agent: Agent):
+    return agent.edit(execution_id, data)
+
+
+@router.post("/executions/{execution_id}/approve", response_model=ExecutionOut)
+def approve(execution_id: uuid.UUID, agent: Agent):
+    return agent.approve(execution_id)
+
+
+@router.post("/executions/{execution_id}/reject", response_model=ExecutionOut)
+def reject(execution_id: uuid.UUID, agent: Agent):
+    return agent.reject(execution_id)

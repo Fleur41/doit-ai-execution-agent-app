@@ -1,0 +1,279 @@
+"""The tool-calling loop, and the approval gate in front of everything that changes data."""
+
+import json
+import logging
+import time
+import uuid
+from collections.abc import Sequence
+from typing import Any
+
+from pydantic import ValidationError
+from sqlalchemy import func, select
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
+
+from app.agents.prompts import AGENT_PROMPT
+from app.agents.tools import (
+    TOOLS,
+    Context,
+    PlanDrafts,
+    PlanRef,
+    Proposal,
+    brief,
+    drafts_preview,
+    propose_drafts,
+)
+from app.core.clock import utcnow, zone
+from app.core.config import get_settings
+from app.core.errors import AppError, Conflict
+from app.models import AgentExecution, Conversation, Message, User
+from app.models.enums import ExecutionStatus, MessageRole
+from app.repositories.base import get_owned
+from app.repositories.tasks import TaskRepository
+from app.schemas.agent import DraftEdit, MessageIn
+from app.services.ai.basic_planner import basic_drafts, parse_minutes
+from app.services.ai.goal_planner import tidy
+from app.services.planner.service import PlannerService
+from app.services.sarvam.client import AIUnavailable, SarvamService, ToolCall
+
+log = logging.getLogger("doit.agent")
+
+
+class ExecutionAgent:
+    def __init__(self, db: Session, user: User, sarvam: SarvamService):
+        self.db, self.user, self.sarvam = db, user, sarvam
+        self.ctx = Context(db, user, sarvam)
+        self.settings = get_settings()
+
+    # --- conversation ---------------------------------------------------------------------------------------
+
+    def handle(self, data: MessageIn) -> Message:
+        if data.conversation_id:
+            conversation = get_owned(self.db, Conversation, self.user.id, data.conversation_id)
+        else:
+            conversation = Conversation(user_id=self.user.id, title=data.content[:80])
+            self.db.add(conversation)
+            self.db.flush()
+        question = Message(
+            user_id=self.user.id, conversation_id=conversation.id, client_id=data.client_id,
+            role=MessageRole.user, content=data.content, created_at=utcnow(),
+        )
+        self.db.add(question)
+        conversation.updated_at = utcnow()
+        try:
+            self.db.commit()
+        except IntegrityError:
+            self.db.rollback()
+            return self._earlier_reply(data.client_id)
+
+        # The reply row exists before any tool runs, so every execution can point at it.
+        reply = Message(
+            user_id=self.user.id, conversation_id=conversation.id, role=MessageRole.assistant, content="",
+            created_at=utcnow(),
+        )
+        self.db.add(reply)
+        self.db.commit()
+        try:
+            reply.content = self._converse(conversation.id, question, reply.id)
+            reply.engine = self.settings.sarvam_chat_model
+        except AIUnavailable as exc:
+            self.db.rollback()
+            reply.content = self._fallback(data.content, reply.id, exc)
+            reply.engine = "basic"
+        except Exception:
+            self.db.rollback()
+            reply.content = "Something went wrong while I was working on that. Please try again."
+            reply.engine = "error"
+            log.exception("agent run failed")
+        self.db.commit()
+        self.db.refresh(reply)
+        return reply
+
+    def _converse(self, conversation_id: uuid.UUID, question: Message, reply_id: uuid.UUID) -> str:
+        messages: list[dict[str, Any]] = [{"role": "system", "content": self._system_prompt(conversation_id)}]
+        messages += self._history(conversation_id, reply_id)
+        specs = [t.spec() for t in TOOLS.values()]
+        calls_left = self.settings.agent_max_tool_calls
+        while True:
+            self.db.commit()  # never hold a transaction open while waiting for the model
+            answer = self.sarvam.chat(messages, tools=specs if calls_left > 0 else None)
+            if not answer.tool_calls or calls_left <= 0:
+                return answer.text or "I've done as much as I can in one go. What should I do next?"
+            messages.append(answer.as_message())
+            for call in answer.tool_calls:
+                if calls_left > 0:
+                    result = self._invoke(call, reply_id)
+                else:
+                    result = {"error": "Tool limit reached. Answer the user now."}
+                calls_left -= 1
+                content = json.dumps(result, ensure_ascii=False, default=str)
+                messages.append({"role": "tool", "tool_call_id": call.id, "content": content})
+
+    def _invoke(self, call: ToolCall, message_id: uuid.UUID) -> dict[str, Any]:
+        """Validate and run one tool call. Problems are returned to the model rather than raised."""
+        tool, start = TOOLS.get(call.name), time.perf_counter()
+        if tool is None:
+            return {"error": f"There is no tool called {call.name[:40]}."}
+        execution = AgentExecution(user_id=self.user.id, message_id=message_id, tool=tool.name, arguments={})
+        try:
+            args = tool.args.model_validate_json(call.arguments or "{}")
+            execution.arguments = args.model_dump(mode="json", exclude_unset=True)
+            outcome = tool.run(self.ctx, args)
+            if isinstance(outcome, Proposal):
+                self._fill(execution, outcome, destructive=tool.destructive)
+                feedback = {"status": "awaiting_approval", "summary": outcome.summary, "preview": outcome.preview}
+            else:
+                execution.status, execution.result = ExecutionStatus.executed, outcome
+                execution.resolved_at = utcnow()
+                feedback = outcome
+        except AIUnavailable:
+            raise
+        except (AppError, ValidationError) as exc:
+            self.db.rollback()
+            if isinstance(exc, ValidationError):
+                error = "; ".join(f"{'.'.join(map(str, e['loc']))}: {e['msg']}" for e in exc.errors()[:5])
+            else:
+                error = exc.message
+            execution.status, execution.error = ExecutionStatus.failed, error
+            feedback = {"error": error}
+        execution.duration_ms = round((time.perf_counter() - start) * 1000)
+        execution.created_at = utcnow()
+        self.db.add(execution)
+        self.db.commit()
+        ctx = {"tool": tool.name, "status": execution.status, "ms": execution.duration_ms}
+        log.info("tool call", extra={"ctx": ctx})
+        return feedback
+
+    @staticmethod
+    def _fill(execution: AgentExecution, proposal: Proposal, *, destructive: bool = False) -> None:
+        execution.status = ExecutionStatus.proposed
+        execution.summary = proposal.summary[:300]
+        execution.arguments = proposal.arguments
+        execution.preview = proposal.preview
+        execution.destructive = destructive
+
+    def _fallback(self, text: str, message_id: uuid.UUID, reason: AIUnavailable) -> str:
+        """Sarvam is down or not configured: still turn a list of goals into a plan the user can approve."""
+        log.warning("agent fell back to the basic planner: %s", reason.message)
+        already = self.db.scalar(
+            select(func.count()).select_from(AgentExecution).where(AgentExecution.message_id == message_id)
+        )
+        if already:
+            return "I lost my connection part-way through. Everything I managed to do is shown here."
+        available = parse_minutes(text)
+        drafts = basic_drafts(text, available)
+        if not drafts or text.rstrip().endswith("?"):
+            return (
+                "I can't reach Sarvam AI right now, so I can't answer that. "
+                "Your tasks, planner and focus timer still work."
+            )
+        execution = AgentExecution(user_id=self.user.id, message_id=message_id, tool="plan_goals", created_at=utcnow())
+        self._fill(execution, propose_drafts(self.ctx, drafts, available))
+        self.db.add(execution)
+        return (
+            "I can't reach Sarvam AI right now, so I split this up with the basic planner. "
+            "Check the names and times before you approve."
+        )
+
+    # --- approvals ------------------------------------------------------------------------------------------
+
+    def edit(self, execution_id: uuid.UUID, data: DraftEdit) -> AgentExecution:
+        """The user changes the drafts before approving; the schedule is recalculated."""
+        execution = self._pending(execution_id)
+        if execution.tool != "plan_goals":
+            raise AppError("This suggestion cannot be edited.", code="not_editable")
+        args = PlanDrafts(tasks=tidy(data.tasks), available_minutes=data.available_minutes)
+        schedule = PlannerService(self.db, self.user).preview(args.tasks, args.available_minutes)
+        execution.arguments = args.model_dump(mode="json")
+        execution.preview = drafts_preview(args, schedule)
+        self.db.commit()
+        return execution
+
+    def approve(self, execution_id: uuid.UUID) -> AgentExecution:
+        execution = get_owned(self.db, AgentExecution, self.user.id, execution_id, lock=True)
+        if execution.status == ExecutionStatus.executed:
+            return execution  # double click or retry: same outcome, nothing runs twice
+        tool = TOOLS[execution.tool]
+        # `summary` is only set on proposals, so a call that failed validation can never be approved.
+        retryable = execution.status == ExecutionStatus.failed and execution.summary
+        if not (execution.status == ExecutionStatus.proposed or retryable) or not tool.execute:
+            raise Conflict("This suggestion is no longer open.", code="execution_closed")
+        try:
+            args = tool.execute_args.model_validate(execution.arguments)  # type: ignore[union-attr]
+            execution.result = tool.execute(self.ctx, args)
+            execution.status, execution.error = ExecutionStatus.executed, None
+            execution.resolved_at = utcnow()
+            self.db.commit()  # the change and its audit record are saved together or not at all
+        except (AppError, ValidationError) as exc:
+            self.db.rollback()
+            execution = get_owned(self.db, AgentExecution, self.user.id, execution_id, lock=True)
+            execution.status = ExecutionStatus.failed
+            execution.error = exc.message if isinstance(exc, AppError) else "This suggestion is no longer valid."
+            self.db.commit()
+        return execution
+
+    def reject(self, execution_id: uuid.UUID) -> AgentExecution:
+        execution = self._pending(execution_id)
+        if TOOLS[execution.tool].execute_args is PlanRef:
+            PlannerService(self.db, self.user).reject(uuid.UUID(execution.arguments["plan_id"]))
+        execution.status, execution.resolved_at = ExecutionStatus.rejected, utcnow()
+        self.db.commit()
+        return execution
+
+    def _pending(self, execution_id: uuid.UUID) -> AgentExecution:
+        execution = get_owned(self.db, AgentExecution, self.user.id, execution_id, lock=True)
+        if execution.status not in (ExecutionStatus.proposed, ExecutionStatus.failed) or not execution.summary:
+            raise Conflict("This suggestion is no longer open.", code="execution_closed")
+        return execution
+
+    # --- context --------------------------------------------------------------------------------------------
+
+    def _system_prompt(self, conversation_id: uuid.UUID) -> str:
+        now, prefs = utcnow().astimezone(zone(self.user)), self.user.preferences
+        recent = self.db.scalars(
+            select(AgentExecution)
+            .join(Message)
+            .where(Message.conversation_id == conversation_id, AgentExecution.summary != "")
+            .order_by(AgentExecution.created_at.desc())
+            .limit(6)
+        )
+        snapshot = {
+            "open_tasks": [brief(t) for t in TaskRepository(self.db, self.user.id).open(limit=25)],
+            "missed": [b.title for b in PlannerService(self.db, self.user).unrecovered()],
+            "earlier_suggestions": [{"what": e.summary, "outcome": e.status} for e in recent],
+        }
+        return AGENT_PROMPT.format(
+            name=json.dumps(self.user.full_name, ensure_ascii=False), now=now.isoformat(timespec="minutes"),
+            weekday=now.strftime("%A"), timezone=prefs.timezone,
+            work_hours=f"{prefs.work_start:%H:%M} to {prefs.work_end:%H:%M}",
+            snapshot=json.dumps(snapshot, ensure_ascii=False),
+        )
+
+    def _history(self, conversation_id: uuid.UUID, exclude: uuid.UUID) -> list[dict[str, Any]]:
+        rows: Sequence[Message] = self.db.scalars(
+            select(Message)
+            .where(Message.conversation_id == conversation_id, Message.id != exclude, Message.content != "")
+            .order_by(Message.created_at.desc())
+            .limit(self.settings.agent_history_messages)
+        ).all()
+        history = [{"role": m.role, "content": m.content[:4000]} for m in reversed(rows)]
+        while history and history[0]["role"] != MessageRole.user:
+            history.pop(0)  # a conversation must open with the user
+        return history
+
+    def _earlier_reply(self, client_id: uuid.UUID) -> Message:
+        question = self.db.scalars(
+            select(Message).where(Message.user_id == self.user.id, Message.client_id == client_id)
+        ).one()
+        reply = self.db.scalar(
+            select(Message)
+            .where(
+                Message.conversation_id == question.conversation_id, Message.role == MessageRole.assistant,
+                Message.created_at >= question.created_at,
+            )
+            .order_by(Message.created_at)
+            .limit(1)
+        )
+        if reply is None or not reply.content:
+            raise Conflict("I'm still working on that message.", code="in_progress")
+        return reply

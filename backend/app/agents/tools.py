@@ -1,0 +1,265 @@
+"""Everything the model can do. Each tool validates its arguments and acts only for the signed-in user.
+
+`auto` tools run at once: they read, or do something small the user asked for and can undo.
+`approval` tools only build a preview; `execute` runs later, when the user approves.
+"""
+
+import uuid
+from collections.abc import Callable
+from dataclasses import dataclass
+from typing import Any, Literal
+
+from pydantic import BaseModel, Field
+from sqlalchemy.orm import Session
+
+from app.models import DailyPlan, User
+from app.models.enums import OPEN_STATUSES, TaskSource, TaskStatus
+from app.schemas.common import AwareDatetime, StrictInput
+from app.schemas.focus import FocusStart
+from app.schemas.planner import BlockOut, PlanOut, TaskDraft
+from app.schemas.tasks import TaskCreate, TaskOut, TaskUpdate
+from app.services.ai.goal_planner import GoalPlanner, tidy
+from app.services.focus.service import FocusService
+from app.services.planner.engine import Schedule
+from app.services.planner.service import PlannerService
+from app.services.productivity.service import ProductivityService
+from app.services.sarvam.client import SarvamService
+from app.services.tasks.service import TaskService
+
+
+@dataclass
+class Context:
+    db: Session
+    user: User
+    sarvam: SarvamService
+
+
+@dataclass
+class Proposal:
+    summary: str
+    arguments: dict[str, Any]  # exactly what `execute` receives on approval
+    preview: dict[str, Any]
+
+
+class NoArgs(StrictInput):
+    pass
+
+
+class PlanGoalsArgs(StrictInput):
+    request: str = Field(min_length=3, max_length=4000, description="The user's goals, in their own words")
+    available_minutes: int | None = Field(None, ge=10, le=960, description="Only if they said how long they have")
+
+
+class PlanDrafts(StrictInput):
+    tasks: list[TaskDraft] = Field(min_length=1, max_length=12)
+    available_minutes: int = Field(ge=10, le=960)
+
+
+class TaskRef(StrictInput):
+    task_id: uuid.UUID
+
+
+class UpdateTaskArgs(TaskUpdate):
+    task_id: uuid.UUID
+
+
+class ListTasksArgs(StrictInput):
+    status: Literal["open", "completed", "all"] = "open"
+    query: str | None = Field(None, max_length=100)
+
+
+class DailyPlanArgs(StrictInput):
+    available_minutes: int | None = Field(None, ge=10, le=960)
+    start_at: AwareDatetime | None = Field(None, description="ISO 8601 with offset; omit to start now")
+    task_ids: list[uuid.UUID] | None = Field(None, max_length=50, description="Omit to plan every open task")
+
+
+class RescheduleArgs(StrictInput):
+    task_id: uuid.UUID
+    start_at: AwareDatetime = Field(description="New start, ISO 8601 with offset")
+
+
+class PlanRef(StrictInput):
+    plan_id: uuid.UUID
+
+
+class SummaryArgs(StrictInput):
+    days: int = Field(7, ge=1, le=90)
+
+
+# --- helpers -------------------------------------------------------------------------------------------------
+
+
+def dump(model: type[BaseModel], row: object) -> dict[str, Any]:
+    return model.model_validate(row).model_dump(mode="json")
+
+
+def brief(task: Any) -> dict[str, Any]:
+    data = dump(TaskOut, task)
+    keys = ("id", "title", "status", "priority", "estimated_minutes", "deadline")
+    return {k: data[k] for k in keys}
+
+
+def drafts_preview(args: PlanDrafts, schedule: Schedule) -> dict[str, Any]:
+    blocks = [
+        BlockOut(kind=b.kind, title=b.title, starts_at=b.starts_at, ends_at=b.ends_at).model_dump(mode="json")
+        | {"ref": b.key}
+        for b in schedule.blocks
+    ]
+    tasks = [t.model_dump(mode="json") for t in args.tasks]
+    return {
+        "type": "drafts", "tasks": tasks, "available_minutes": args.available_minutes, "blocks": blocks,
+        "unscheduled": [key for key, _ in schedule.unscheduled], "warnings": schedule.warnings,
+    }
+
+
+def propose_drafts(ctx: Context, drafts: list[TaskDraft], available: int | None) -> Proposal:
+    if available is None:  # no limit given: allow for the work plus breaks
+        available = min(960, max(30, int(sum(d.estimated_minutes for d in drafts) * 1.4)))
+    args = PlanDrafts(tasks=drafts, available_minutes=available)
+    schedule = PlannerService(ctx.db, ctx.user).preview(args.tasks, available)
+    count = len(drafts)
+    summary = f"Create {count} task{'s' if count != 1 else ''} and add them to today's plan"
+    return Proposal(summary, args.model_dump(mode="json"), drafts_preview(args, schedule))
+
+
+def _plan_proposal(plan: DailyPlan, summary: str) -> Proposal:
+    return Proposal(summary, {"plan_id": str(plan.id)}, {"type": "plan", "plan": dump(PlanOut, plan)})
+
+
+# --- approval tools: propose, then execute ---------------------------------------------------------------------
+
+
+def _propose_goals(ctx: Context, a: PlanGoalsArgs) -> Proposal:
+    drafts = GoalPlanner(ctx.sarvam).decompose(ctx.user, a.request, a.available_minutes)
+    return propose_drafts(ctx, drafts, a.available_minutes)
+
+
+def _run_goals(ctx: Context, a: PlanDrafts) -> dict[str, Any]:
+    tasks, plan = PlannerService(ctx.db, ctx.user).create_from_drafts(tidy(a.tasks), a.available_minutes)
+    return {"tasks": [brief(t) for t in tasks], "plan": dump(PlanOut, plan)}
+
+
+def _propose_create(ctx: Context, a: TaskCreate) -> Proposal:
+    data = a.model_dump(mode="json")
+    return Proposal(f"Create “{a.title}”", data, {"type": "task", "task": data})
+
+
+def _run_create(ctx: Context, a: TaskCreate) -> dict[str, Any]:
+    return {"tasks": [brief(TaskService(ctx.db, ctx.user).create(a, source=TaskSource.ai, commit=False))]}
+
+
+def _propose_update(ctx: Context, a: UpdateTaskArgs) -> Proposal:
+    task = TaskService(ctx.db, ctx.user).get(a.task_id)
+    changes = a.model_dump(mode="json", exclude_unset=True, exclude={"task_id"})
+    before = {k: v for k, v in dump(TaskOut, task).items() if k in changes}
+    return Proposal(
+        f"Update “{task.title}”", {"task_id": str(a.task_id), **changes},
+        {"type": "changes", "title": task.title, "before": before, "after": changes},
+    )
+
+
+def _run_update(ctx: Context, a: UpdateTaskArgs) -> dict[str, Any]:
+    changes = TaskUpdate(**a.model_dump(exclude_unset=True, exclude={"task_id"}))
+    return {"tasks": [brief(TaskService(ctx.db, ctx.user).update(a.task_id, changes, commit=False))]}
+
+
+def _propose_delete(ctx: Context, a: TaskRef) -> Proposal:
+    task = brief(TaskService(ctx.db, ctx.user).get(a.task_id))
+    return Proposal(f"Delete “{task['title']}”", a.model_dump(mode="json"), {"type": "delete", "task": task})
+
+
+def _run_delete(ctx: Context, a: TaskRef) -> dict[str, Any]:
+    return {"deleted": TaskService(ctx.db, ctx.user).delete(a.task_id, commit=False)}
+
+
+def _propose_day(ctx: Context, a: DailyPlanArgs) -> Proposal:
+    planner = PlannerService(ctx.db, ctx.user)
+    plan = planner.propose(a.task_ids, a.available_minutes, a.start_at, "Suggested by DOIT.", commit=False)
+    return _plan_proposal(plan, f"Use this plan for {plan.plan_date:%A, %d %B}")
+
+
+def _propose_reschedule(ctx: Context, a: RescheduleArgs) -> Proposal:
+    task = TaskService(ctx.db, ctx.user).get(a.task_id)
+    minutes = min(960, int(task.estimated_minutes * 1.5) + 30)
+    plan = PlannerService(ctx.db, ctx.user).propose(
+        [task.id], minutes, a.start_at, f"Move “{task.title}”.", commit=False
+    )
+    return _plan_proposal(plan, f"Move “{task.title}”")
+
+
+def _run_plan(ctx: Context, a: PlanRef) -> dict[str, Any]:
+    return {"plan": dump(PlanOut, PlannerService(ctx.db, ctx.user).approve(a.plan_id, commit=False))}
+
+
+# --- auto tools ------------------------------------------------------------------------------------------------
+
+
+def _list(ctx: Context, a: ListTasksArgs) -> dict[str, Any]:
+    statuses = {"open": OPEN_STATUSES, "completed": (TaskStatus.completed,), "all": None}[a.status]
+    rows, total = TaskService(ctx.db, ctx.user).repo.search(statuses=statuses, query=a.query, limit=30)
+    return {"total": total, "tasks": [brief(t) for t in rows]}
+
+
+def _prioritize(ctx: Context, a: NoArgs) -> dict[str, Any]:
+    return {"in_order": [brief(t) for t in PlannerService(ctx.db, ctx.user).prioritized()[:20]]}
+
+
+def _focus(ctx: Context, a: FocusStart) -> dict[str, Any]:
+    session = FocusService(ctx.db, ctx.user).start(a)
+    return {"started": True, "task": session.task_title, "minutes": session.planned_minutes}
+
+
+def _complete(ctx: Context, a: TaskRef) -> dict[str, Any]:
+    return {"completed": TaskService(ctx.db, ctx.user).complete(a.task_id).title}
+
+
+def _summary(ctx: Context, a: SummaryArgs) -> dict[str, Any]:
+    data = ProductivityService(ctx.db, ctx.user).summary(a.days)
+    return {k: v for k, v in data.items() if k not in ("trend", "hours")}
+
+
+@dataclass(frozen=True)
+class Tool:
+    name: str
+    description: str
+    args: type[BaseModel]
+    run: Callable[[Context, Any], Any]  # auto: returns a result. approval: returns a Proposal.
+    execute: Callable[[Context, Any], dict[str, Any]] | None = None
+    execute_args: type[BaseModel] | None = None
+    destructive: bool = False
+
+    @property
+    def needs_approval(self) -> bool:
+        return self.execute is not None
+
+    def spec(self) -> dict[str, Any]:
+        schema = self.args.model_json_schema()
+        return {
+            "type": "function",
+            "function": {"name": self.name, "description": self.description, "parameters": schema},
+        }
+
+
+TOOLS: dict[str, Tool] = {
+    t.name: t
+    for t in [
+        Tool("plan_goals", "Break new goals into tasks and schedule them. Needs approval.",
+             PlanGoalsArgs, _propose_goals, _run_goals, PlanDrafts),
+        Tool("create_task", "Add one simple task. Needs approval.",
+             TaskCreate, _propose_create, _run_create, TaskCreate),
+        Tool("update_task", "Change fields of a task. Send only what changes. Needs approval.",
+             UpdateTaskArgs, _propose_update, _run_update, UpdateTaskArgs),
+        Tool("delete_task", "Permanently delete a task. Needs approval.",
+             TaskRef, _propose_delete, _run_delete, TaskRef, destructive=True),
+        Tool("list_tasks", "Look up the user's tasks.", ListTasksArgs, _list),
+        Tool("prioritize_tasks", "Open tasks in the order they should be done.", NoArgs, _prioritize),
+        Tool("generate_daily_plan", "Schedule existing tasks around current commitments. Needs approval.",
+             DailyPlanArgs, _propose_day, _run_plan, PlanRef),
+        Tool("reschedule_task", "Move one task to a new start time. Needs approval.",
+             RescheduleArgs, _propose_reschedule, _run_plan, PlanRef),
+        Tool("start_focus_session", "Start the focus timer now, optionally on a task.", FocusStart, _focus),
+        Tool("complete_task", "Mark a task as done, only when the user says it is.", TaskRef, _complete),
+        Tool("get_productivity_summary", "Completed tasks, focus time and streak.", SummaryArgs, _summary),
+    ]
+}
