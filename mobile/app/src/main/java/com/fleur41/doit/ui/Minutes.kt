@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.Stop
@@ -24,6 +25,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.fleur41.doit.AppModel
+import com.fleur41.doit.data.Message
 import com.fleur41.doit.data.Recording
 import com.fleur41.doit.data.RecordingStatus
 import com.fleur41.doit.data.User
@@ -51,7 +53,7 @@ fun rememberRecording(app: AppModel, title: String, then: () -> Unit = {}): () -
 }
 
 @Composable
-fun MeetingMinutes(app: AppModel, user: User, busy: Boolean, onBack: () -> Unit) = Page("Meeting minutes", onBack) {
+fun MeetingMinutes(app: AppModel, user: User, busy: Boolean, onBack: () -> Unit, openChat: () -> Unit) = Page("Meeting minutes", onBack) {
     val context = LocalContext.current
     val zone = app.zone(user)
     val recording by MeetingService.state.collectAsState()
@@ -95,12 +97,12 @@ fun MeetingMinutes(app: AppModel, user: User, busy: Boolean, onBack: () -> Unit)
         Btn("Send it and write the minutes", app::sendMeetings, Modifier.fillMaxWidth())
         Btn("Delete it", { app.forgetMeeting(m.id) }, Modifier.fillMaxWidth(), Kind.Ghost, small = true)
     }
-    for (r in recordings.orEmpty()) MinutesPanel(app, r, zone, busy)
+    for (r in recordings.orEmpty()) MinutesPanel(app, r, zone, busy, openChat)
     if (recordings?.isEmpty() == true && current == null) Txt("Your minutes appear here after your first recording.", color = Palette.Muted)
 }
 
 @Composable
-private fun MinutesPanel(app: AppModel, r: Recording, zone: ZoneId, busy: Boolean) = Panel {
+private fun MinutesPanel(app: AppModel, r: Recording, zone: ZoneId, busy: Boolean, openChat: () -> Unit) = Panel {
     var sure by remember(r.id) { mutableStateOf(false) }
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         Column(Modifier.weight(1f)) {
@@ -113,7 +115,16 @@ private fun MinutesPanel(app: AppModel, r: Recording, zone: ZoneId, busy: Boolea
     when (r.status) {
         RecordingStatus.Processing -> Txt("Writing the minutes. You can leave this page.", color = Palette.Muted)
         RecordingStatus.Failed -> Txt(r.error.orEmpty(), color = Palette.Red)
-        RecordingStatus.Ready -> WorkText(r.minutes)
+        RecordingStatus.Ready -> {
+            WorkText(r.minutes)
+            Btn(if (busy) "Finding every promise…" else "Get it done", {
+                app.change({ post<Message>("/recordings/${r.id}/follow-up") }) {
+                    app.chat.open(it.conversationId)
+                    openChat()
+                }
+            }, Modifier.fillMaxWidth(), icon = Icons.Rounded.Bolt, working = busy)
+            Txt("Your promises become a plan. Everyone else's become a WhatsApp reminder. You approve each one.", size = 13, color = Palette.Muted)
+        }
     }
 }
 

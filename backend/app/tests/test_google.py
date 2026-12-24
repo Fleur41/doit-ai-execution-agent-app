@@ -204,3 +204,33 @@ def test_google_events_reach_the_agent_and_the_planner(client, connected, sarvam
     stamps = [(b["starts_at"], b["ends_at"]) for b in plan["blocks"]]
     limits = [f"{t:%Y-%m-%dT%H:%M:%S}" for t in (begins, ends)]
     assert stamps and all(e[:19] <= limits[0] or s[:19] >= limits[1] for s, e in stamps)
+
+
+def app_start(client) -> tuple[str, str]:
+    started = client.post(f"{G}/connect?app=true").json()
+    return started["ticket"], parse_qs(urlparse(started["url"]).query)["state"][0]
+
+
+def app_finish(client, **answer) -> str:
+    return client.post(f"{G}/finish", json=answer).json()["result"]
+
+
+def test_connect_from_the_app(client, fake, db):
+    ticket, state = app_start(client)
+    page = client.get(f"{G}/callback", params={"state": state, "code": 'a"><script>'}, follow_redirects=False)
+    assert page.status_code == 200 and "package=com.fleur41.doit;end" in page.text and state in page.text
+    assert 'a"><script>' not in page.text and page.headers["cache-control"] == "no-store"
+    assert db.query(GoogleAccount).count() == 0  # the browser alone connects nothing
+
+    assert app_finish(client, ticket=ticket, state=state, code="abc") == "connected"
+    assert client.get(G).json()["email"] == "asha@gmail.com"
+
+
+def test_only_the_app_that_asked_can_finish(client, make_client, fake, db):
+    ticket, state = app_start(client)
+    other = make_client("sam@example.com")
+    assert app_finish(other, ticket=ticket, state=state, code="abc") == "expired"
+    assert app_finish(client, ticket=ticket, state="app.other", code="abc") == "expired"
+    assert app_finish(client, ticket="x", state=state, code="abc") == "expired"
+    assert app_finish(client, ticket=ticket, state=state, error="access_denied") == "cancelled"
+    assert db.query(GoogleAccount).count() == 0

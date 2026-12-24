@@ -5,6 +5,7 @@ import logging
 import time
 import uuid
 from collections.abc import Sequence
+from datetime import timedelta
 from typing import Any
 
 from pydantic import ValidationError
@@ -19,6 +20,7 @@ from app.agents.tools import (
     PlanDrafts,
     PlanRef,
     Proposal,
+    SendInAppArgs,
     brief,
     drafts_preview,
     propose_drafts,
@@ -34,6 +36,7 @@ from app.repositories.tasks import TaskRepository
 from app.schemas.agent import ApproveIn, DraftEdit, MessageIn
 from app.services.ai.basic_planner import basic_drafts, parse_minutes
 from app.services.ai.goal_planner import tidy
+from app.services.ai.promises import Promises, days_needed, find_promises
 from app.services.google.client import merge
 from app.services.planner.service import PlannerService
 from app.services.sarvam.client import AIUnavailable, ChatResult, SarvamService, ToolCall
@@ -91,6 +94,60 @@ class ExecutionAgent:
         self.db.commit()
         self.db.refresh(reply)
         return reply
+
+    def follow_up(self, recording: Recording) -> Message:
+        """After a meeting: the user's own promises become a plan, everyone else's a message to them. All of it waits
+        for approval, like any other suggestion."""
+        self.db.commit()  # never hold a transaction open while waiting for the model
+        found = find_promises(self.sarvam, self.user, recording)
+        title = f"Get “{recording.title}” done"
+        conversation = Conversation(user_id=self.user.id, title=title[:80], updated_at=utcnow())
+        self.db.add(conversation)
+        self.db.flush()
+        common = {"user_id": self.user.id, "conversation_id": conversation.id}
+        question = Message(
+            **common, client_id=uuid.uuid4(), role=MessageRole.user, content=title, created_at=utcnow()
+        )
+        reply = Message(
+            **common, role=MessageRole.assistant, content=self._promised(found), engine=self.settings.sarvam_chat_model,
+            created_at=utcnow() + timedelta(milliseconds=1),
+        )
+        self.db.add_all([question, reply])
+        self.db.flush()
+        proposals = []
+        if found.mine:
+            self.ctx.calendar = self.ctx.google.events()
+            days = days_needed(found.mine, self.user)
+            proposals.append(("plan_goals", propose_drafts(self.ctx, found.mine, None, days)))
+        for o in found.others:
+            args = SendInAppArgs(app="WhatsApp", to=o.person, message=o.message)
+            proposals.append(("send_in_app", TOOLS["send_in_app"].run(self.ctx, args)))
+        for n, (tool, proposal) in enumerate(proposals):
+            at = utcnow() + timedelta(milliseconds=n)  # keeps the cards in this order
+            execution = AgentExecution(user_id=self.user.id, message_id=reply.id, tool=tool, created_at=at)
+            self._fill(execution, proposal)
+            self.db.add(execution)
+        self.db.commit()
+        self.db.refresh(reply)
+        return reply
+
+    @staticmethod
+    def _promised(found: Promises) -> str:
+        nameless = ""
+        if found.nameless:
+            nameless = f" Someone whose name was never said also promised this: {'; '.join(found.nameless)}."
+        if not found.mine and not found.others:
+            return nameless.strip() or "Nobody promised anything in this meeting, so there is nothing to follow up."
+        parts = []
+        if n := len(found.mine):
+            parts.append(f"{n} thing{'s' if n != 1 else ''} for you, planned around your other work")
+        if names := [o.person for o in found.others]:
+            parts.append(f"a WhatsApp reminder for {' and '.join(filter(None, [', '.join(names[:-1]), names[-1]]))}")
+        text = f"From this meeting: {', and '.join(parts)}. Nothing is saved or sent until you approve it."
+        if found.unclear and found.mine:
+            open_jobs = ", ".join(f"“{title}”" for title in found.unclear)
+            text += f" Nobody took this on, so decide who does it: {open_jobs}."
+        return text + nameless
 
     def _converse(self, conversation_id: uuid.UUID, question: Message, reply_id: uuid.UUID) -> str:
         messages: list[dict[str, Any]] = [{"role": "system", "content": self._system_prompt(conversation_id)}]

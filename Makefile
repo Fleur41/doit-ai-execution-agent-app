@@ -18,6 +18,7 @@ migration: ; $(TEST) run --rm backend sh -c 'alembic upgrade head && alembic rev
 # Installs and opens the Android app on the connected phone or emulator. Run `make up` first.
 mobile:
 	$(ADB) reverse tcp:$(or $(BACKEND_PORT),8000) tcp:$(or $(BACKEND_PORT),8000)
+	$(ADB) reverse tcp:$(or $(FRONTEND_PORT),3000) tcp:$(or $(FRONTEND_PORT),3000)  # Google sends the phone back here
 	cd mobile && ./gradlew installDebug -PdoitServer=http://localhost:$(or $(BACKEND_PORT),8000)
 	$(ADB) shell am start -n com.fleur41.doit/.MainActivity
 # An emulator hears only silence until the computer's microphone is connected to it.

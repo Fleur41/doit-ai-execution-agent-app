@@ -30,7 +30,9 @@ is free and takes about ten minutes, once.
 8. Open <http://localhost:3000/settings> (`localhost`, not `127.0.0.1`), press **Connect Google** and **tick both boxes**: send
    email, and see and edit events.
 
-The Android app uses the same connection after its next refresh.
+Or connect in the Android app: **Settings**, **Connect Google**. It opens Google in the phone's browser and returns to DOIT. The
+emulator, or a phone on USB, must have been set up with `make mobile`, because Google sends the browser back to
+`localhost:3000`. Connecting once, in either place, is enough for both.
 
 ## What DOIT can do with it
 

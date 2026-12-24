@@ -290,7 +290,13 @@ data class Conversation(val id: String, val title: String, val updatedAt: Time)
 @Serializable
 data class SystemStatus(val aiEnabled: Boolean)
 
-/** The Google account connected on the website. The server sends and schedules with it. */
+@Serializable
+data class GoogleStart(val url: String, val ticket: String)
+
+@Serializable
+data class GoogleResult(val result: String)
+
+/** The connected Google account. The server sends and schedules with it. */
 @Serializable
 data class GoogleStatus(val available: Boolean, val email: String?, val canSend: Boolean, val canSchedule: Boolean)
 

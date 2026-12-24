@@ -148,6 +148,8 @@ private fun DraftRow(t: TaskDraft, zone: ZoneId) = Row(horizontalArrangement = A
     Column(Modifier.weight(1f)) {
         Txt(t.title, weight = FontWeight.SemiBold)
         Txt("${duration(t.estimatedMinutes)} · ${t.priority.name.lowercase()} priority", size = 13, color = Palette.Lilac)
+        // A task that was promised in a meeting shows the sentence it rests on.
+        if (t.description.startsWith("From the meeting: ")) Txt(t.description.removePrefix("From the meeting: "), size = 14, color = Palette.Lilac)
         for (step in t.steps) Txt("• $step", size = 13, color = Palette.Muted)
         t.deadline?.let { Txt("Due ${dueLabel(it, zone)}", size = 13, color = Palette.Orange) }
     }

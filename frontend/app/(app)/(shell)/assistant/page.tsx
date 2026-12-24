@@ -4,7 +4,8 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { motion } from "framer-motion";
 import { ArrowUp, Loader2, Plus, Volume2, VolumeX } from "lucide-react";
 import Link from "next/link";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useSearchParams } from "next/navigation";
+import { Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 
 import { ExecutionCard } from "@/components/app/execution-card";
@@ -42,10 +43,18 @@ interface Outgoing {
 }
 
 export default function AssistantPage() {
+  return (
+    <Suspense>
+      <Assistant />
+    </Suspense>
+  );
+}
+
+function Assistant() {
   const prefs = useUser().preferences;
   const client = useQueryClient();
   const refresh = useRefreshWork();
-  const [conversation, setConversation] = useState<string | null>(null);
+  const [conversation, setConversation] = useState<string | null>(useSearchParams().get("conversation"));
   const [draft, setDraft] = useState("");
   const [transcribing, setTranscribing] = useState(false);
   const { data: status } = useSystemStatus();

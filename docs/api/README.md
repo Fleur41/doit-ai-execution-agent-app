@@ -17,8 +17,8 @@ Base path `/api/v1`. Interactive reference: <http://localhost:8000/docs> (disabl
 | Agent | `POST /agent/messages`; `GET /agent/conversations[/{id}/messages]`; `PATCH /agent/executions/{id}`; `POST /agent/executions/{id}/approve` or `reject` |
 | Voice | `POST /voice/transcribe` (Saaras); `POST /voice/speak` (Bulbul, returns MP3); `GET /voice/briefing` |
 | Insights | `GET /analytics/summary?days=7`; `GET /reminders`; `POST /reminders/read` |
-| Meeting minutes | `POST /recordings` (audio upload); `GET /recordings[/{id}]`; `DELETE /recordings/{id}` |
-| Google | `GET /google`; `GET /google/events`; `POST /google/connect`; `GET /google/callback`; `DELETE /google` |
+| Meeting minutes | `POST /recordings` (audio upload); `GET /recordings[/{id}]`; `DELETE /recordings/{id}`; `POST /recordings/{id}/follow-up` |
+| Google | `GET /google`; `GET /google/events`; `POST /google/connect`; `GET /google/callback`; `POST /google/finish` (Android app); `DELETE /google` |
 | System | `GET /system/status`; `GET /health/ready` |
 
 `POST /agent/messages` takes a `client_id` (UUID). Sending the same id again returns the first reply instead of

@@ -1,5 +1,11 @@
 package com.fleur41.doit
 
+import kotlinx.coroutines.flow.first
+import com.fleur41.doit.ui.Theme
+import com.fleur41.doit.data.GoogleResult
+import com.fleur41.doit.data.GoogleStart
+import androidx.core.content.edit
+import android.content.Context
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -79,6 +85,9 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     val briefing = MutableStateFlow<Briefing?>(null)
 
     val phone = Phone(app)
+
+    private val settings = app.getSharedPreferences("settings", Context.MODE_PRIVATE)
+    val theme = MutableStateFlow(Theme.entries.find { it.name == settings.getString("theme", null) } ?: Theme.Dark)
 
     /** The phone's calendar and the connected Google calendar, or null when there is neither. */
     val meetings = MutableStateFlow<List<CalendarEvent>?>(null)
@@ -202,6 +211,40 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         } catch (_: ApiException) {
             meetings.value = onPhone // refresh() reports connection problems
         }
+    }
+
+    /** Asks the server for Google's address. The ticket is saved, because Android may close DOIT behind the browser. */
+    fun connectGoogle(show: (String) -> Boolean) = change({ post<GoogleStart>("/google/connect?app=true") }) {
+        settings.edit { putString("google_ticket", it.ticket) }
+        if (!show(it.url)) notify("There is no browser on this phone.")
+    }
+
+    fun finishGoogle(answer: Map<String, String>) {
+        val ticket = settings.getString("google_ticket", null) ?: return
+        settings.edit { remove("google_ticket") } // each ticket works once
+        viewModelScope.launch {
+            session.first { it is SessionState.SignedIn }
+            val result = try {
+                api.post<GoogleResult>("/google/finish", body(*answer.toList().toTypedArray(), "ticket" to ticket)).result
+            } catch (e: ApiException) {
+                return@launch notify(e.message.orEmpty())
+            }
+            notify(
+                when (result) {
+                    "connected" -> "Google is connected."
+                    "partly" -> "Google is connected, but not everything was allowed."
+                    "cancelled" -> "Google was not connected."
+                    "expired" -> "That took too long. Please connect again."
+                    else -> "Google did not accept the sign-in. Please connect again."
+                },
+            )
+            refresh()
+        }
+    }
+
+    fun useTheme(theme: Theme) {
+        settings.edit { putString("theme", theme.name) }
+        this.theme.value = theme
     }
 
     suspend fun loadRecordings() {

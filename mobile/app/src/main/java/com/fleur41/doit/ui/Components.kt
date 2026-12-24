@@ -88,7 +88,7 @@ fun Title(text: String, modifier: Modifier = Modifier, size: Int = 28, align: Te
 @Composable
 fun Backdrop(content: @Composable BoxScope.() -> Unit) = Box(
     Modifier.fillMaxSize().background(Palette.Background)
-        .background(Brush.verticalGradient(0f to Color(0xFF2C1257), 0.2f to Color(0xFF150C26), 0.45f to Palette.Background)),
+        .background(Brush.verticalGradient(0f to Palette.Glow[0], 0.2f to Palette.Glow[1], 0.45f to Palette.Background)),
     content = content,
 )
 
@@ -133,7 +133,7 @@ fun Btn(
     working: Boolean = false,
 ) {
     val shape = RoundedCornerShape(if (small) 14.dp else 18.dp)
-    val color = when (kind) { Kind.Primary, Kind.Soft -> Palette.Text; Kind.Ghost -> Palette.Lilac; Kind.Danger -> Palette.Red }
+    val color = when (kind) { Kind.Primary -> Palette.OnAccent; Kind.Soft -> Palette.Text; Kind.Ghost -> Palette.Lilac; Kind.Danger -> Palette.Red }
     val fill = when (kind) {
         Kind.Primary -> Modifier.background(Palette.Accent)
         Kind.Soft -> Modifier.background(Palette.Raised)
@@ -169,7 +169,7 @@ fun <T> Choice(options: List<Pair<T, String>>, value: T, onChange: (T) -> Unit) 
                     .border(BorderStroke(1.dp, if (on) Palette.Violet else Palette.Line), CircleShape)
                     .selectable(on, role = Role.RadioButton) { onChange(option) }.heightIn(min = 44.dp).padding(horizontal = 16.dp),
                 Alignment.Center,
-            ) { Txt(label, size = 14, weight = FontWeight.SemiBold, color = if (on) Palette.Text else Palette.Muted) }
+            ) { Txt(label, size = 14, weight = FontWeight.SemiBold, color = if (on) Palette.OnAccent else Palette.Muted) }
         }
     }
 

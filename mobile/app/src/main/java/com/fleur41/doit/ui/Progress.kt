@@ -61,7 +61,7 @@ fun Progress(app: AppModel, work: Work) = Page("Your progress", tabs = true) {
     Bars("Focus time", data.trend, { it.focusMinutes }) { duration(it) }
     Bars("Tasks completed", data.trend, { it.tasksCompleted.toDouble() }) { "${it.roundToInt()} done" }
     val best = data.hours.maxByOrNull { it.focusMinutes }
-    if (best != null && best.focusMinutes > 0) Panel(fill = Color(0xFF12241F), line = Palette.Green.copy(alpha = 0.3f)) {
+    if (best != null && best.focusMinutes > 0) Panel(fill = Palette.Praise, line = Palette.Green.copy(alpha = 0.3f)) {
         Txt("You focus most around ${(best.hour + 11) % 12 + 1} ${if (best.hour < 12) "am" else "pm"}", weight = FontWeight.Bold)
         Txt("Keep that hour for the hardest thing on your list.", color = Palette.Muted)
     }
@@ -85,7 +85,7 @@ private fun Bars(title: String, points: List<DayPoint>, value: (DayPoint) -> Dou
                 Arrangement.spacedBy(8.dp), Alignment.CenterHorizontally,
             ) {
                 val shape = RoundedCornerShape(14.dp)
-                Box(Modifier.widthIn(max = 28.dp).fillMaxWidth().height(150.dp).clip(shape).background(if (i == picked) Color(0xFF3A2A57) else Palette.Raised), Alignment.BottomCenter) {
+                Box(Modifier.widthIn(max = 28.dp).fillMaxWidth().height(150.dp).clip(shape).background(if (i == picked) Palette.Picked else Palette.Raised), Alignment.BottomCenter) {
                     if (value(p) > 0) Box(Modifier.fillMaxWidth().fillMaxHeight((value(p) / max).toFloat().coerceAtLeast(0.08f)).background(Palette.Accent, shape))
                 }
                 if (wide) Txt(p.day.show("EEE"), size = 12, color = if (i == picked) Palette.Text else Palette.Muted)

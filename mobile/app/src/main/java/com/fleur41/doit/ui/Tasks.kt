@@ -63,7 +63,7 @@ private fun TaskCard(app: AppModel, t: Task, zone: ZoneId, busy: Boolean, open: 
     var expanded by rememberSaveable { mutableStateOf(false) }
     val now = rememberNow(60_000)
     val overdue = !t.done && t.deadline != null && t.deadline < now
-    val ticks = CheckboxDefaults.colors(checkedColor = Palette.Violet, uncheckedColor = Palette.Muted, checkmarkColor = Palette.Text)
+    val ticks = CheckboxDefaults.colors(checkedColor = Palette.Violet, uncheckedColor = Palette.Muted, checkmarkColor = Palette.OnAccent)
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         Checkbox(
             t.done, { app.change({ send("PATCH", "/tasks/${t.id}", body("status" to if (it) "completed" else "pending")) }) },

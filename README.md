@@ -6,6 +6,17 @@ Say what you want to achieve. DOIT breaks it down with **Sarvam 105B**, builds a
 have, creates the tasks once you approve, keeps you focused, and re-plans when you fall behind. Speak to it with
 **Saaras**; it answers with **Bulbul**.
 
+## From a meeting to finished work
+
+Record a meeting, read the minutes, then tap **Get it done**. DOIT works out who the speakers are from how they address
+each other and finds every promise:
+
+- **Yours** become tasks with deadlines, planned around your other work. Each one quotes the sentence where you agreed to it.
+- **Other people's** become a WhatsApp message to each of them, written for you.
+- **Nobody's** ("somebody has to test this") are pointed out, so that they are not forgotten.
+
+Nothing is saved or sent until you approve it. [docs/demo.md](docs/demo.md) shows it in three minutes.
+
 ## Quick start
 
 Requires Docker.
@@ -61,7 +72,7 @@ its browser tab, in Chrome or Edge on a computer. Tell everyone that you are rec
 the text. Recordings can be up to two hours, in English and the Indian languages Sarvam supports.
 
 Contacts and texting are part of the Android app, which can also use the phone's
-calendar. **Connect Google** in the website's Settings to send email from Gmail and use Google Calendar in both apps; the
+calendar. **Connect Google** in Settings, on the website or in the app, to send email from Gmail and use Google Calendar in both apps; the
 server needs a [one-time setup](docs/google.md) first. Without it, emails and meetings open filled in, in your own apps. When a
 calendar is connected, the titles, times and places of your next two weeks go to the AI with each message. Contacts stay on the phone.
 

@@ -87,6 +87,15 @@ export const useSystemStatus = () =>
     staleTime: Infinity,
   });
 
+/** Turns the promises made in a meeting into suggestions, in a new conversation. */
+export function useFollowUp() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => api.post<Message>(`/recordings/${id}/follow-up`),
+    onSuccess: () => client.invalidateQueries({ queryKey: ["conversations"] }),
+  });
+}
+
 export const useRecordings = () =>
   useQuery({
     queryKey: ["recordings"],

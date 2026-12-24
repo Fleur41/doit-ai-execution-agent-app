@@ -1,6 +1,7 @@
 """Recorded meetings: upload, minutes, and passing them on."""
 
 import io
+import json
 import uuid
 from datetime import timedelta
 
@@ -151,3 +152,85 @@ def test_upload_survives_a_lost_connection(sarvam, monkeypatch, tmp_path):
     with pytest.raises(AIUnavailable):
         sarvam.service().start_transcript(str(tmp_path / "a.aac"))
     assert len(sarvam.requests) == 3
+
+
+def promises(**found):
+    """Who the speakers are, then what they promised."""
+    return [text('{"found": []}')] * 2 + [text(json.dumps({"promises": [], "messages": []} | found))]
+
+
+def promise(title, who="Asha", **extra):
+    base = {"sentence": 1, "who": who, "steps": ["Start"], "minutes": 30, "priority": "high", "day": None}
+    base |= {"before": False, "time": None}
+    return base | {"title": title} | extra
+
+
+def test_a_meeting_becomes_a_plan_and_messages(client, sarvam, speech, db):
+    rec = ready(client, sarvam, speech)
+    others = [
+        {"person": "Daniel", "message": "Thanks for today. You will fix the payment page by Thursday."},
+        {"person": "Speaker 2", "message": "x"}, {"person": "daniel", "message": "again"},
+        {"person": "", "message": ""},
+    ]
+    venue = promise("Book the venue", who="", minutes=32)
+    said = [venue, promise("Fix it", who="Daniel"), promise("x", who="Speaker 2")]
+    sarvam.replies = promises(promises=said, messages=others)
+    reply = client.post(f"{URL}/{rec['id']}/follow-up").json()
+    plan, message = reply["executions"]
+    assert "Daniel" in reply["content"] and "decide who does it: “Book the venue”" in reply["content"]
+    assert "never said also promised this: x." in reply["content"]
+    assert plan["preview"]["tasks"][0]["title"] == "Book the venue" and plan["status"] == "proposed"
+    assert plan["preview"]["tasks"][0]["description"] == "From the meeting: “We launch on Monday.”"
+    assert plan["preview"]["tasks"][0]["estimated_minutes"] == 30
+    assert message["preview"]["app"] == "WhatsApp" and message["preview"]["to"] == "Daniel"
+    assert client.get("/api/v1/tasks").json()["total"] == 0
+
+    assert decide(client, plan).json()["status"] == "executed"
+    assert client.get("/api/v1/tasks").json()["total"] == 1
+    shown = client.get(f"/api/v1/agent/conversations/{reply['conversation_id']}/messages").json()
+    assert [m["role"] for m in shown] == ["user", "assistant"] and len(shown[1]["executions"]) == 2
+
+
+def test_a_meeting_without_promises(client, sarvam, speech):
+    rec = ready(client, sarvam, speech)
+    sarvam.replies = promises()
+    reply = client.post(f"{URL}/{rec['id']}/follow-up").json()
+    assert reply["executions"] == [] and "nothing to follow up" in reply["content"]
+
+
+def test_follow_up_needs_own_and_finished_minutes(client, make_client, sarvam, speech):
+    waiting = upload(client).json()
+    assert client.post(f"{URL}/{waiting['id']}/follow-up").status_code == 400
+    assert make_client("sam@example.com").post(f"{URL}/{waiting['id']}/follow-up").status_code == 404
+
+
+def test_deadlines_come_from_the_calendar_and_quotes_are_checked(client, sarvam, speech):
+    rec = ready(client, sarvam, speech)
+    due, after = ((utcnow() + timedelta(days=n)).date().isoformat() for n in (2, 3))
+    call = promise("Call Sam", day=after, before=True, sentence=99)
+    mine = [call, promise("Write", day=due, time="noonish"), promise("")]
+    sarvam.replies = [text("?")] * 2 + [text("{}"), promises(promises=mine)[2]]  # the first answer is unusable
+    tasks = client.post(f"{URL}/{rec['id']}/follow-up").json()["executions"][0]["preview"]["tasks"]
+    assert len(tasks) == 2 and all(t["deadline"].startswith(f"{due}T17:00") for t in tasks)
+    assert tasks[0]["description"] == ""
+
+
+def test_names_replace_speaker_numbers(client, sarvam, speech):
+    speech.said = (
+        "Speaker 1: Daniel, the page?\nSpeaker 2: I will fix it. Speaker 1: is not a line.\n"
+        "Speaker 1: Thanks. Mercy is ill.\nSpeaker 3: Peter?\nSpeaker 4: Yes.\nSpeaker 3: Thank you Paul."
+    )
+    rec = ready(client, sarvam, speech)
+    found = [
+        {"line": 1, "words": "", "name": "Daniel", "kind": "question"},
+        {"line": 3, "words": "", "name": "Mercy", "kind": "mention"},
+        {"line": 3, "words": "", "name": "Invented", "kind": "question"},
+        {"line": 4, "words": "", "name": "Peter", "kind": "question"},
+        {"line": 6, "words": "", "name": "Paul", "kind": "reply"},  # so Speaker 4 could be either
+        {"line": 99, "words": "", "name": "Daniel", "kind": "reply"},
+    ]
+    sarvam.replies = [text(json.dumps({"found": found}))] * 2 + promises()[2:]
+    client.post(f"{URL}/{rec['id']}/follow-up")
+    seen = json.loads(json.loads(sarvam.requests[-1].content)["messages"][1]["content"])["transcript"]
+    assert seen[1:4] == ["2. Daniel: I will fix it.", "3. Daniel: Speaker 1: is not a line.", "4. Speaker 1: Thanks."]
+    assert seen[-1] == "8. Speaker 3: Thank you Paul." and "Speaker 4: Yes." in seen[-2]

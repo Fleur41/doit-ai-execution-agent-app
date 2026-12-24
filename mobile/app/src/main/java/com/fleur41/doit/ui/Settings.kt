@@ -14,11 +14,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.fleur41.doit.AppModel
+import com.fleur41.doit.openInBrowser
 import com.fleur41.doit.data.User
 
 @Composable
@@ -31,16 +33,35 @@ fun Settings(app: AppModel, user: User, busy: Boolean, onBack: () -> Unit) = Pag
         Txt(user.email, color = Palette.Muted)
         if (name.isNotBlank() && name.trim() != user.fullName) Btn("Save name", { app.saveName(name) }, Modifier.fillMaxWidth(), Kind.Soft, enabled = !busy)
     }
+    val theme by app.theme.collectAsState()
+    Panel {
+        Txt("Appearance", weight = FontWeight.SemiBold)
+        Choice(listOf(Theme.Light to "Light", Theme.Dark to "Dark", Theme.Automatic to "Automatic"), theme, app::useTheme)
+    }
     DayForm(prefs) { prefs = it }
     Panel {
         Toggle("Read replies aloud when I speak", prefs.voiceReplies) { prefs = prefs.copy(voiceReplies = it) }
         Toggle("Send me reminders", prefs.remindersEnabled) { prefs = prefs.copy(remindersEnabled = it) }
     }
     val google by app.google.collectAsState()
-    google?.takeIf { it.available }?.let {
+    val context = LocalContext.current
+    google?.let {
+        val missing = listOfNotNull("sending email".takeIf { _ -> !it.canSend }, "your calendar".takeIf { _ -> !it.canSchedule }).joinToString(" and ")
         Panel {
             Txt("Gmail and Google Calendar", weight = FontWeight.SemiBold)
-            Txt(it.email?.let { email -> "Connected as $email" } ?: "Connect Google in Settings on the DOIT website. It then works here too.", size = 14, color = Palette.Muted)
+            it.email?.let { email -> Txt("Connected as $email") }
+            Txt(
+                when {
+                    !it.available -> "Google is not set up on this server yet. The steps are in docs/google.md in the project."
+                    it.email != null && missing.isNotEmpty() -> "Google did not allow $missing. Connect again and tick every box."
+                    else -> "DOIT sends an email or adds a meeting only when you tap the button. It cannot read your email. The titles, times and places of your next two weeks of events go to the AI with each message."
+                },
+                size = 14, color = if (it.email != null && missing.isNotEmpty()) Palette.Orange else Palette.Muted,
+            )
+            if (it.available && missing.isNotEmpty()) Btn(
+                if (it.email == null) "Connect Google" else "Connect again", { app.connectGoogle { url -> openInBrowser(context, url) } },
+                Modifier.fillMaxWidth(), working = busy,
+            )
             if (it.email != null) Btn(if (sure) "Tap again to disconnect" else "Disconnect", {
                 if (sure) app.change({ send("DELETE", "/google") })
                 sure = !sure
@@ -56,5 +77,5 @@ fun Settings(app: AppModel, user: User, busy: Boolean, onBack: () -> Unit) = Pag
 private fun Toggle(label: String, on: Boolean, onChange: (Boolean) -> Unit) =
     Row(Modifier.heightIn(min = 48.dp).toggleable(on, role = Role.Switch, onValueChange = onChange), verticalAlignment = Alignment.CenterVertically) {
         Txt(label, Modifier.weight(1f), weight = FontWeight.Medium)
-        Switch(on, null, colors = SwitchDefaults.colors(checkedTrackColor = Palette.Violet, checkedThumbColor = Palette.Text, uncheckedTrackColor = Palette.Raised))
+        Switch(on, null, colors = SwitchDefaults.colors(checkedTrackColor = Palette.Violet, checkedThumbColor = Palette.OnAccent, uncheckedTrackColor = Palette.Raised))
     }

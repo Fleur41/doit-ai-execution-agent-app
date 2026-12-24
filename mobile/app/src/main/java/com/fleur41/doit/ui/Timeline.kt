@@ -95,9 +95,9 @@ private fun BlockRow(b: Block, zone: ZoneId, current: Boolean, onFocus: ((Block)
             Box(Modifier.width(3.dp).fillMaxHeight().padding(vertical = 12.dp).background(accent, RoundedCornerShape(3.dp)))
             Column(Modifier.weight(1f).padding(start = 13.dp, top = 12.dp, bottom = 10.dp)) {
                 val done = b.status == BlockStatus.Completed
-                Txt(b.title, weight = FontWeight.SemiBold, color = if (done) Palette.Muted else Palette.Text, style = if (done) Struck else TextStyle.Default)
+                Txt(b.title, weight = FontWeight.SemiBold, color = if (current) Palette.OnAccent else if (done) Palette.Muted else Palette.Text, style = if (done) Struck else TextStyle.Default)
                 val (note, tint) = when {
-                    current -> " · now" to Palette.Text
+                    current -> " · now" to Palette.OnAccent
                     done -> " · done" to Palette.Green
                     b.status == BlockStatus.Missed -> " · missed" to Palette.Orange
                     else -> "" to Palette.Muted
@@ -106,7 +106,7 @@ private fun BlockRow(b: Block, zone: ZoneId, current: Boolean, onFocus: ((Block)
                 if (scheduled && onSkip != null) Box(
                     Modifier.heightIn(min = 40.dp).clickable(role = Role.Button) { onSkip(b) }.semantics { contentDescription = "Can't do ${b.title}" },
                     Alignment.CenterStart,
-                ) { Txt("Can't do it", size = 13, weight = FontWeight.SemiBold, color = if (current) Palette.Text else Palette.Lilac) }
+                ) { Txt("Can't do it", size = 13, weight = FontWeight.SemiBold, color = if (current) Palette.OnAccent else Palette.Lilac) }
             }
             if (scheduled && onFocus != null) IconBtn(Icons.Rounded.PlayArrow, "Focus on ${b.title}", Modifier.padding(end = 12.dp), fill = Palette.Background.copy(alpha = 0.45f)) { onFocus(b) }
         }

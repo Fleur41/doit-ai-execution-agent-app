@@ -74,7 +74,7 @@ fun Home(app: AppModel, user: User, work: Work, busy: Boolean, open: (String) ->
             Modifier.size(48.dp).clip(CircleShape).background(Palette.Accent).clickable(role = Role.Button) { open("settings") }
                 .semantics { contentDescription = "Settings" },
             Alignment.Center,
-        ) { Txt(user.fullName.trim().take(1).uppercase(), weight = FontWeight.Bold, size = 18) }
+        ) { Txt(user.fullName.trim().take(1).uppercase(), weight = FontWeight.Bold, size = 18, color = Palette.OnAccent) }
         Column(Modifier.weight(1f)) {
             val greeting = when (local.hour) { in 0..4 -> "Still up"; in 5..11 -> "Good morning"; in 12..17 -> "Good afternoon"; else -> "Good evening" }
             Txt(greeting, size = 13, color = Palette.Muted)
@@ -105,7 +105,7 @@ fun Home(app: AppModel, user: User, work: Work, busy: Boolean, open: (String) ->
 
     val today = work.week?.today
     Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(28.dp)).background(Brush.linearGradient(listOf(Color(0xFF34175F), Color(0xFF191029)))).padding(20.dp),
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(28.dp)).background(Brush.linearGradient(Palette.Hero)).padding(20.dp),
         Arrangement.spacedBy(20.dp), Alignment.CenterVertically,
     ) {
         Ring(116.dp, (today?.completionRate ?: 0.0).toFloat()) {
@@ -130,9 +130,9 @@ fun Home(app: AppModel, user: User, work: Work, busy: Boolean, open: (String) ->
             Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(Palette.Accent).clickable(role = Role.Button) { open("focus") }.padding(16.dp),
             Arrangement.spacedBy(12.dp), Alignment.CenterVertically,
         ) {
-            Icon(Icons.Rounded.Timer, null)
-            Txt(session.taskTitle ?: "Focus session", Modifier.weight(1f), weight = FontWeight.SemiBold)
-            Txt(timer(session.remaining(now)), size = 20, weight = FontWeight.Bold)
+            Icon(Icons.Rounded.Timer, null, tint = Palette.OnAccent)
+            Txt(session.taskTitle ?: "Focus session", Modifier.weight(1f), weight = FontWeight.SemiBold, color = Palette.OnAccent)
+            Txt(timer(session.remaining(now)), size = 20, weight = FontWeight.Bold, color = Palette.OnAccent)
         }
     }
     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {

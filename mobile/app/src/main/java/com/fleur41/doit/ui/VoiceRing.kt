@@ -53,7 +53,7 @@ fun VoiceRing(size: Dp, level: Float?, label: String, enabled: Boolean = true, o
         BARS.forEachIndexed { i, tall ->
             val height = r * (0.1f + tall * (if (level == null) 0.26f else 0.08f + swell * 0.5f))
             drawRoundRect(
-                Color(0xFFEDB4FF), Offset(center.x + (i - 2) * width * 2.1f - width / 2, center.y - height / 2),
+                Palette.RingBars, Offset(center.x + (i - 2) * width * 2.1f - width / 2, center.y - height / 2),
                 Size(width, height), CornerRadius(width),
             )
         }

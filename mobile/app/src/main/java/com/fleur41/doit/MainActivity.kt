@@ -1,5 +1,8 @@
 package com.fleur41.doit
 
+import android.app.UiModeManager
+import android.content.Intent
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
@@ -46,6 +49,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -74,6 +78,7 @@ import com.fleur41.doit.ui.Setup
 import com.fleur41.doit.ui.SignIn
 import com.fleur41.doit.ui.TaskEditor
 import com.fleur41.doit.ui.Tasks
+import com.fleur41.doit.ui.Theme
 import com.fleur41.doit.ui.Txt
 import com.fleur41.doit.ui.Welcome
 import kotlinx.coroutines.delay
@@ -86,17 +91,41 @@ class MainActivity : ComponentActivity() {
         app.visible = true
     }
 
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        googleAnswer(intent.data)?.let(app::finishGoogle)
+    }
+
+    /** The first moment of the next start, before DOIT draws anything itself, then has the right colour too. */
+    private fun startWith(theme: Theme) {
+        if (Build.VERSION.SDK_INT < 31) return
+        getSystemService(UiModeManager::class.java).setApplicationNightMode(
+            when (theme) {
+                Theme.Light -> UiModeManager.MODE_NIGHT_NO
+                Theme.Dark -> UiModeManager.MODE_NIGHT_YES
+                Theme.Automatic -> UiModeManager.MODE_NIGHT_AUTO
+            },
+        )
+    }
+
     override fun onStop() {
         app.visible = false
         super.onStop()
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        val bars = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
-        enableEdgeToEdge(bars, bars)
         super.onCreate(savedInstanceState)
+        if (savedInstanceState == null) googleAnswer(intent.data)?.let(app::finishGoogle)
         setContent {
-            DoitTheme {
+            val theme by app.theme.collectAsStateWithLifecycle()
+            DoitTheme(theme) {
+                val light = Palette.light
+                LaunchedEffect(light, LocalConfiguration.current.uiMode) { // Android resets the bars when this changes
+                    val clear = android.graphics.Color.TRANSPARENT
+                    val bars = if (light) SystemBarStyle.light(clear, clear) else SystemBarStyle.dark(clear)
+                    enableEdgeToEdge(bars, bars)
+                }
+                LaunchedEffect(theme) { startWith(theme) }
                 Box {
                     Root(app)
                     val notice by app.notice.collectAsStateWithLifecycle()
@@ -174,7 +203,7 @@ private fun SignedIn(app: AppModel, user: User, busy: Boolean) {
             composable("progress") { Progress(app, work) }
             composable("assistant") { Assistant(app, user, busy, back, ::open) }
             composable("focus") { Focus(app, user, work, busy, back) }
-            composable("meetings") { MeetingMinutes(app, user, busy, back) }
+            composable("meetings") { MeetingMinutes(app, user, busy, back) { open("assistant") } }
             composable("settings") { Settings(app, user, busy, back) }
             composable("task?id={id}") { TaskEditor(app, user, work, it.arguments?.getString("id"), busy, back) }
         }
@@ -188,7 +217,7 @@ private fun BoxScope.BottomBar(route: String?, open: (String) -> Unit) = Box(
     Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(horizontal = 20.dp, vertical = 12.dp),
 ) {
     Row(
-        Modifier.fillMaxWidth().height(68.dp).background(Color(0xFF1C1429), CircleShape).border(1.dp, Palette.Line, CircleShape).padding(horizontal = 12.dp),
+        Modifier.fillMaxWidth().height(68.dp).background(Palette.Bar, CircleShape).border(1.dp, Palette.Line, CircleShape).padding(horizontal = 12.dp),
         Arrangement.SpaceBetween, Alignment.CenterVertically,
     ) {
         @Composable
@@ -205,7 +234,7 @@ private fun BoxScope.BottomBar(route: String?, open: (String) -> Unit) = Box(
             Modifier.offset(y = (-14).dp).shadow(22.dp, CircleShape, ambientColor = Palette.Pink, spotColor = Palette.Pink).size(70.dp).clip(CircleShape)
                 .background(Palette.Accent).clickable(role = Role.Button) { open("assistant") },
             Alignment.Center,
-        ) { Icon(Icons.Rounded.GraphicEq, "Talk to DOIT", Modifier.size(32.dp)) }
+        ) { Icon(Icons.Rounded.GraphicEq, "Talk to DOIT", Modifier.size(32.dp), Palette.OnAccent) }
         tab(2)
         tab(3)
     }

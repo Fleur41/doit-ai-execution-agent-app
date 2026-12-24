@@ -95,7 +95,7 @@ fun Assistant(app: AppModel, user: User, busy: Boolean, onBack: () -> Unit, open
         context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED -> listen()
         else -> permission.launch(Manifest.permission.RECORD_AUDIO)
     }
-    LaunchedEffect(Unit) { if (state.blank && !state.waiting) chat.open(null) }
+    LaunchedEffect(Unit) { if (state.conversation == null && state.blank && !state.waiting) chat.open(null) }
     DisposableEffect(Unit) {
         onDispose {
             chat.recorder.stop(discard = true)
@@ -202,7 +202,7 @@ private fun Conversation(app: AppModel, user: User, state: ChatState, busy: Bool
 private fun Said(text: String) = Box(Modifier.fillMaxWidth(), Alignment.CenterEnd) {
     Txt(
         text, Modifier.widthIn(max = 310.dp).clip(RoundedCornerShape(22.dp, 22.dp, 6.dp, 22.dp)).background(Palette.Accent).padding(horizontal = 16.dp, vertical = 12.dp),
-        weight = FontWeight.Medium,
+        weight = FontWeight.Medium, color = Palette.OnAccent,
     )
 }
 
@@ -234,7 +234,7 @@ private fun Composer(state: ChatState, voiceReady: Boolean, toggleMic: () -> Uni
         },
         Alignment.Center,
     ) {
-        if (state.waiting) CircularProgressIndicator(Modifier.size(20.dp), Palette.Text, 2.dp)
-        else if (typed) Icon(Icons.Rounded.ArrowUpward, "Send") else Icon(Icons.Rounded.Mic, "Speak")
+        if (state.waiting) CircularProgressIndicator(Modifier.size(20.dp), Palette.OnAccent, 2.dp)
+        else if (typed) Icon(Icons.Rounded.ArrowUpward, "Send", tint = Palette.OnAccent) else Icon(Icons.Rounded.Mic, "Speak", tint = Palette.OnAccent)
     }
 }

@@ -1,8 +1,8 @@
 "use client";
 
 import { useQueryClient } from "@tanstack/react-query";
-import { Loader2, Mic, MonitorSpeaker, Square, Trash2 } from "lucide-react";
-import { useSearchParams } from "next/navigation";
+import { Loader2, Mic, MonitorSpeaker, Square, Trash2, Zap } from "lucide-react";
+import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useState } from "react";
 import { toast } from "sonner";
 
@@ -16,7 +16,7 @@ import { useUser } from "@/hooks/use-user";
 import { errorMessage } from "@/lib/api";
 import { clock, dueLabel, duration } from "@/lib/format";
 import { discardMeeting, sendMeeting, startMeeting, stopMeeting, useMeetingRecorder } from "@/lib/meeting-recorder";
-import { useDeleteRecording, useRecordings } from "@/services/queries";
+import { useDeleteRecording, useFollowUp, useRecordings } from "@/services/queries";
 import type { Recording } from "@/types/api";
 
 export default function MeetingsPage() {
@@ -113,6 +113,8 @@ function Minutes({ recording: r }: { recording: Recording }) {
   const { timezone } = useUser().preferences;
   const remove = useDeleteRecording();
   const [sure, setSure] = useState(false);
+  const followUp = useFollowUp();
+  const router = useRouter();
   return (
     <section className="panel grid gap-3 p-6" aria-label={r.title}>
       <div className="flex items-start gap-3">
@@ -138,7 +140,24 @@ function Minutes({ recording: r }: { recording: Recording }) {
         </p>
       )}
       {r.status === "failed" && <p className="text-destructive">{r.error}</p>}
-      {r.status === "ready" && <WorkText text={r.minutes} />}
+      {r.status === "ready" && (
+        <>
+          <WorkText text={r.minutes} />
+          <div className="grid gap-2 border-t pt-4">
+            <Button
+              size="lg"
+              disabled={followUp.isPending}
+              onClick={() => followUp.mutate(r.id, { onSuccess: (m) => router.push(`/assistant?conversation=${m.conversation_id}`) })}
+            >
+              {followUp.isPending ? <Loader2 className="animate-spin" /> : <Zap />}
+              {followUp.isPending ? "Finding every promise…" : "Get it done"}
+            </Button>
+            <p className="text-center text-sm text-muted-foreground">
+              Your promises become a plan. Everyone else&apos;s become a WhatsApp reminder. You approve each one.
+            </p>
+          </div>
+        </>
+      )}
     </section>
   );
 }
