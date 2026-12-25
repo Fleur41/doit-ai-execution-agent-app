@@ -1,9 +1,11 @@
 "use client";
 
+import { cn } from "cn";
 import { useState } from "react";
 
 import { DailyBars } from "@/components/app/bar-chart";
 import { PageHeader } from "@/components/app/page-header";
+import { Ring } from "@/components/app/ring";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { calendarDay, duration } from "@/lib/format";
@@ -44,6 +46,7 @@ export default function AnalyticsPage() {
           </TabsList>
         </Tabs>
       </PageHeader>
+      <DayScore today={data.today} yesterday={data.trend.at(-2)} />
       <dl className="panel grid grid-cols-2 gap-x-4 gap-y-6 p-6 sm:grid-cols-3 lg:grid-cols-5">
         {stats.map(([label, value]) => (
           <div key={label}>
@@ -69,5 +72,37 @@ export default function AnalyticsPage() {
         </div>
       </div>
     </>
+  );
+}
+
+/** How much of the day's plan is done, out of 100. Null when nothing was planned. */
+const score = (day?: DayPoint) => (day?.completion_rate == null ? null : Math.round(day.completion_rate * 100));
+
+/** Today's score, and how it compares with yesterday. A lower one is not called a loss, because the day is not over. */
+function DayScore({ today, yesterday }: { today: DayPoint; yesterday?: DayPoint }) {
+  const now = score(today);
+  const before = score(yesterday);
+  const better = now !== null && before !== null && now > before;
+  return (
+    <section className="mb-6 flex items-center gap-6 rounded-3xl bg-[linear-gradient(135deg,oklch(0.29_0.13_298),oklch(0.18_0.05_298))] p-6 text-white">
+      <Ring value={(now ?? 0) / 100} className="size-32 shrink-0 [&_circle:first-of-type]:stroke-white/12">
+        <p className="text-3xl font-semibold">{now ?? "–"}</p>
+        <p className="text-xs text-white/70">Score</p>
+      </Ring>
+      <div className="grid justify-items-start gap-1.5">
+        <p className="text-sm text-white/70">{calendarDay(today.day, { weekday: "short", day: "numeric", month: "short" })}</p>
+        <h2 className="text-xl font-semibold">Today&apos;s score</h2>
+        <p className="text-sm text-white/80">
+          {now === null
+            ? "Plan your day to get a score."
+            : `${today.tasks_completed} of ${today.tasks_planned} tasks done, ${duration(today.focus_minutes)} of focus`}
+        </p>
+        {before !== null && (
+          <p className={cn("rounded-full bg-white/12 px-3 py-1 text-sm font-medium", better && "bg-emerald-400/15 text-emerald-300")}>
+            {better ? `+${now - before} from yesterday` : now === before ? "Same as yesterday" : `Yesterday: ${before}`}
+          </p>
+        )}
+      </div>
+    </section>
   );
 }
