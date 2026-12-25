@@ -1,81 +1,98 @@
 package com.fleur41.doit.data
 
-import kotlinx.serialization.ExperimentalSerializationApi
-import kotlinx.serialization.KSerializer
-import kotlinx.serialization.SerialName
-import kotlinx.serialization.Serializable
-import kotlinx.serialization.descriptors.PrimitiveKind
-import kotlinx.serialization.descriptors.PrimitiveSerialDescriptor
-import kotlinx.serialization.encoding.Decoder
-import kotlinx.serialization.encoding.Encoder
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonNamingStrategy
-import kotlinx.serialization.json.JsonObject
+import com.squareup.moshi.Json
+import com.squareup.moshi.JsonAdapter
+import com.squareup.moshi.JsonClass
+import com.squareup.moshi.JsonReader
+import com.squareup.moshi.JsonWriter
+import com.squareup.moshi.Moshi
+import com.squareup.moshi.adapter
+import com.squareup.moshi.adapters.PolymorphicJsonAdapterFactory
 import java.time.Instant
 import java.time.LocalDate
 import java.time.OffsetDateTime
 
-/** The backend speaks snake_case and may add fields that this version does not know yet. */
-@OptIn(ExperimentalSerializationApi::class)
-val json = Json {
-    ignoreUnknownKeys = true
-    encodeDefaults = true
-    namingStrategy = JsonNamingStrategy.SnakeCase
+private object InstantAdapter : JsonAdapter<Instant>() {
+    override fun fromJson(reader: JsonReader): Instant = OffsetDateTime.parse(reader.nextString()).toInstant()
+    override fun toJson(writer: JsonWriter, value: Instant?) { writer.value(value?.toString()) }
 }
 
-object InstantSerializer : KSerializer<Instant> {
-    override val descriptor = PrimitiveSerialDescriptor("Instant", PrimitiveKind.STRING)
-    override fun serialize(encoder: Encoder, value: Instant) = encoder.encodeString(value.toString())
-    override fun deserialize(decoder: Decoder): Instant = OffsetDateTime.parse(decoder.decodeString()).toInstant()
+private object DateAdapter : JsonAdapter<LocalDate>() {
+    override fun fromJson(reader: JsonReader): LocalDate = LocalDate.parse(reader.nextString())
+    override fun toJson(writer: JsonWriter, value: LocalDate?) { writer.value(value?.toString()) }
 }
 
-object DateSerializer : KSerializer<LocalDate> {
-    override val descriptor = PrimitiveSerialDescriptor("LocalDate", PrimitiveKind.STRING)
-    override fun serialize(encoder: Encoder, value: LocalDate) = encoder.encodeString(value.toString())
-    override fun deserialize(decoder: Decoder): LocalDate = LocalDate.parse(decoder.decodeString())
-}
+/** Reads and writes the backend's JSON. Fields that this version does not know yet are ignored. */
+val moshi: Moshi = Moshi.Builder()
+    .add(Instant::class.java, InstantAdapter.nullSafe())
+    .add(LocalDate::class.java, DateAdapter.nullSafe())
+    .add(
+        PolymorphicJsonAdapterFactory.of(Preview::class.java, "type")
+            .withSubtype(Preview.Drafts::class.java, "drafts")
+            .withSubtype(Preview.DayPlan::class.java, "plan")
+            .withSubtype(Preview.Days::class.java, "days")
+            .withSubtype(Preview.NewTask::class.java, "task")
+            .withSubtype(Preview.Changes::class.java, "changes")
+            .withSubtype(Preview.Text::class.java, "text")
+            .withSubtype(Preview.AppMessage::class.java, "app_message")
+            .withSubtype(Preview.OpenApp::class.java, "open_app")
+            .withSubtype(Preview.Record::class.java, "record")
+            .withSubtype(Preview.Email::class.java, "email")
+            .withSubtype(Preview.Meeting::class.java, "meeting")
+            .withSubtype(Preview.Delete::class.java, "delete"),
+    )
+    .build()
 
-typealias Time = @Serializable(with = InstantSerializer::class) Instant
-typealias Day = @Serializable(with = DateSerializer::class) LocalDate
+@OptIn(ExperimentalStdlibApi::class)
+inline fun <reified T> T.toJson(): String = moshi.adapter<T>().serializeNulls().toJson(this)
 
-@Serializable
+/** Null when the text cannot be read, for example because an older version of the app wrote it. */
+@OptIn(ExperimentalStdlibApi::class)
+inline fun <reified T> fromJson(text: String): T? = runCatching { moshi.adapter<T>().fromJson(text) }.getOrNull()
+
+/** A JSON object. Property names are written exactly as the backend expects them. */
+typealias Fields = Map<String, Any?>
+
+fun body(vararg fields: Pair<String, Any?>): Fields = mapOf(*fields)
+
+@JsonClass(generateAdapter = true)
 data class Preferences(
     val timezone: String,
     val language: String,
-    val workStart: String,
-    val workEnd: String,
-    val focusMinutes: Int,
-    val breakMinutes: Int,
-    val voiceReplies: Boolean,
-    val remindersEnabled: Boolean,
+    @Json(name = "work_start") val workStart: String,
+    @Json(name = "work_end") val workEnd: String,
+    @Json(name = "focus_minutes") val focusMinutes: Int,
+    @Json(name = "break_minutes") val breakMinutes: Int,
+    @Json(name = "voice_replies") val voiceReplies: Boolean,
+    @Json(name = "reminders_enabled") val remindersEnabled: Boolean,
     val onboarded: Boolean,
 )
 
-@Serializable
-data class User(val id: String, val email: String, val fullName: String, val preferences: Preferences)
+@JsonClass(generateAdapter = true)
+data class User(val id: String, val email: String, @Json(name = "full_name") val fullName: String, val preferences: Preferences)
 
-@Serializable
-data class Session(val accessToken: String, val user: User)
+@JsonClass(generateAdapter = true)
+data class Session(@Json(name = "access_token") val accessToken: String, val user: User)
 
-@Serializable
+@JsonClass(generateAdapter = false)
 enum class Priority {
-    @SerialName("low") Low,
-    @SerialName("medium") Medium,
-    @SerialName("high") High,
-    @SerialName("urgent") Urgent,
+    @Json(name = "low") Low,
+    @Json(name = "medium") Medium,
+    @Json(name = "high") High,
+    @Json(name = "urgent") Urgent,
 }
 
-@Serializable
-data class Step(val id: String, val title: String, val isDone: Boolean)
+@JsonClass(generateAdapter = true)
+data class Step(val id: String, val title: String, @Json(name = "is_done") val isDone: Boolean)
 
-@Serializable
+@JsonClass(generateAdapter = true)
 data class Task(
     val id: String,
     val title: String,
     val status: String,
     val priority: Priority,
-    val estimatedMinutes: Int,
-    val deadline: Time?,
+    @Json(name = "estimated_minutes") val estimatedMinutes: Int,
+    val deadline: Instant?,
     val steps: List<Step>,
     val output: String = "",
     val questions: List<String> = emptyList(), // DOIT needs these answered before it can write
@@ -83,164 +100,155 @@ data class Task(
     val done get() = status == "completed"
 }
 
-@Serializable
+@JsonClass(generateAdapter = true)
 data class Page<T>(val items: List<T>, val total: Int)
 
-@Serializable
+@JsonClass(generateAdapter = false)
 enum class BlockStatus {
-    @SerialName("scheduled") Scheduled,
-    @SerialName("completed") Completed,
-    @SerialName("missed") Missed,
+    @Json(name = "scheduled") Scheduled,
+    @Json(name = "completed") Completed,
+    @Json(name = "missed") Missed,
 }
 
-@Serializable
+@JsonClass(generateAdapter = true)
 data class Block(
     val id: String?,
-    val taskId: String?,
+    @Json(name = "task_id") val taskId: String?,
     val kind: String,
     val status: BlockStatus,
     val title: String,
-    val startsAt: Time,
-    val endsAt: Time,
+    @Json(name = "starts_at") val startsAt: Instant,
+    @Json(name = "ends_at") val endsAt: Instant,
 ) {
     val isBreak get() = kind == "break"
 }
 
-@Serializable
+@JsonClass(generateAdapter = true)
 data class Plan(
     val id: String,
-    val planDate: Day,
-    val availableMinutes: Int,
+    @Json(name = "plan_date") val planDate: LocalDate,
+    @Json(name = "available_minutes") val availableMinutes: Int,
     val reason: String,
     val warnings: List<String>,
     val blocks: List<Block>,
 )
 
-@Serializable
-data class PlanDay(val day: Day, val active: Plan?, val proposal: Plan?, val missed: List<Block>)
+@JsonClass(generateAdapter = true)
+data class PlanDay(val day: LocalDate, val active: Plan?, val proposal: Plan?, val missed: List<Block>)
 
-@Serializable
+@JsonClass(generateAdapter = true)
 data class Interruption(val id: String, val reason: String)
 
-@Serializable
+@JsonClass(generateAdapter = true)
 data class FocusSession(
     val id: String,
-    val taskId: String?,
-    val taskTitle: String?,
-    val plannedMinutes: Int,
-    val breakMinutes: Int,
-    val startedAt: Time,
-    val pausedAt: Time?,
-    val pausedSeconds: Double,
+    @Json(name = "task_id") val taskId: String?,
+    @Json(name = "task_title") val taskTitle: String?,
+    @Json(name = "planned_minutes") val plannedMinutes: Int,
+    @Json(name = "break_minutes") val breakMinutes: Int,
+    @Json(name = "started_at") val startedAt: Instant,
+    @Json(name = "paused_at") val pausedAt: Instant?,
+    @Json(name = "paused_seconds") val pausedSeconds: Double,
     val interruptions: List<Interruption>,
     val status: String,
-    val focusedSeconds: Int,
+    @Json(name = "focused_seconds") val focusedSeconds: Int,
 )
 
-@Serializable
+@JsonClass(generateAdapter = true)
 data class DayPoint(
-    val day: Day,
-    val tasksCompleted: Int,
-    val tasksPlanned: Int,
-    val completionRate: Double?,
-    val focusMinutes: Double,
+    val day: LocalDate,
+    @Json(name = "tasks_completed") val tasksCompleted: Int,
+    @Json(name = "tasks_planned") val tasksPlanned: Int,
+    @Json(name = "completion_rate") val completionRate: Double?,
+    @Json(name = "focus_minutes") val focusMinutes: Double,
 )
 
-@Serializable
-data class HourPoint(val hour: Int, val focusMinutes: Double)
+@JsonClass(generateAdapter = true)
+data class HourPoint(val hour: Int, @Json(name = "focus_minutes") val focusMinutes: Double)
 
-@Serializable
+@JsonClass(generateAdapter = true)
 data class Summary(
     val today: DayPoint,
-    val tasksCompleted: Int,
-    val completionRate: Double?,
-    val focusMinutes: Double,
-    val focusSessions: Int,
+    @Json(name = "tasks_completed") val tasksCompleted: Int,
+    @Json(name = "completion_rate") val completionRate: Double?,
+    @Json(name = "focus_minutes") val focusMinutes: Double,
+    @Json(name = "focus_sessions") val focusSessions: Int,
     val interruptions: Int,
-    val streakDays: Int,
+    @Json(name = "streak_days") val streakDays: Int,
     val trend: List<DayPoint>,
     val hours: List<HourPoint>,
 )
 
-@Serializable
-data class Reminder(val id: String, val title: String, val body: String, val createdAt: Time, val readAt: Time?)
+@JsonClass(generateAdapter = true)
+data class Reminder(
+    val id: String, val title: String, val body: String, @Json(name = "created_at") val createdAt: Instant, @Json(name = "read_at") val readAt: Instant?,
+    val kind: String = "", @Json(name = "task_id") val taskId: String? = null,
+)
 
-@Serializable
+@JsonClass(generateAdapter = true)
 data class Reminders(val items: List<Reminder>, val unread: Int)
 
-@Serializable
+@JsonClass(generateAdapter = true)
 data class TaskDraft(
     val ref: String = "", // a single new task has no links to others
     val title: String,
     val description: String,
     val category: String,
     val priority: Priority,
-    val estimatedMinutes: Int,
-    val deadline: Time?,
+    @Json(name = "estimated_minutes") val estimatedMinutes: Int,
+    val deadline: Instant?,
     val steps: List<String>,
-    val dependsOn: List<String> = emptyList(),
+    @Json(name = "depends_on") val dependsOn: List<String> = emptyList(),
 )
 
 /** A meeting on the phone's calendar. */
-@Serializable
-data class CalendarEvent(val title: String, val startsAt: Time, val endsAt: Time, val place: String, val allDay: Boolean)
+@JsonClass(generateAdapter = true)
+data class CalendarEvent(val title: String, @Json(name = "starts_at") val startsAt: Instant, @Json(name = "ends_at") val endsAt: Instant, val place: String, @Json(name = "all_day") val allDay: Boolean)
 
 /** What an agent suggestion would do, shown before the user approves it. */
-@Serializable
 sealed interface Preview {
-    @Serializable
-    @SerialName("drafts")
+    @JsonClass(generateAdapter = true)
     data class Drafts(
         val tasks: List<TaskDraft>,
-        val availableMinutes: Int, val days: Int = 1,
+        @Json(name = "available_minutes") val availableMinutes: Int, val days: Int = 1,
         val blocks: List<Block>,
         val warnings: List<String>,
     ) : Preview
 
-    @Serializable
-    @SerialName("plan")
+    @JsonClass(generateAdapter = true)
     data class DayPlan(val plan: Plan) : Preview
 
     /** Tasks spread over several days. */
-    @Serializable
-    @SerialName("days")
+    @JsonClass(generateAdapter = true)
     data class Days(val blocks: List<Block>, val warnings: List<String>) : Preview
 
-    @Serializable
-    @SerialName("task")
+    @JsonClass(generateAdapter = true)
     data class NewTask(val task: TaskDraft) : Preview
 
-    @Serializable
-    @SerialName("changes")
-    data class Changes(val title: String, val before: JsonObject, val after: JsonObject) : Preview
+    @JsonClass(generateAdapter = true)
+    data class Changes(val title: String, val before: Fields, val after: Fields) : Preview
 
-    @Serializable
-    @SerialName("text")
+    @JsonClass(generateAdapter = true)
     data class Text(val to: String, val message: String) : Preview
 
     /** A message in an app such as WhatsApp. The user sends it there. */
-    @Serializable
-    @SerialName("app_message")
+    @JsonClass(generateAdapter = true)
     data class AppMessage(val app: String, val to: String, val group: Boolean, val message: String) : Preview
 
-    @Serializable
-    @SerialName("open_app")
+    @JsonClass(generateAdapter = true)
     data class OpenApp(val app: String) : Preview
 
-    @Serializable
-    @SerialName("record")
+    @JsonClass(generateAdapter = true)
     data class Record(val title: String) : Preview
 
-    @Serializable
-    @SerialName("email")
+    @JsonClass(generateAdapter = true)
     data class Email(val to: String, val subject: String, val body: String, val blanks: List<String>, val google: Boolean = false) : Preview
 
-    @Serializable
-    @SerialName("meeting")
+    @JsonClass(generateAdapter = true)
     data class Meeting(
         val title: String,
-        val startsAt: Time,
-        val endsAt: Time,
+        @Json(name = "starts_at") val startsAt: Instant,
+        @Json(name = "ends_at") val endsAt: Instant,
         val people: List<String>,
         val place: String,
         val agenda: String,
@@ -249,20 +257,19 @@ sealed interface Preview {
         val guests: List<String> = emptyList(),
     ) : Preview
 
-    @Serializable
-    @SerialName("delete")
-    data object Delete : Preview
+    @JsonClass(generateAdapter = true)
+    data class Delete(val type: String = "delete") : Preview
 }
 
-@Serializable
+@JsonClass(generateAdapter = false)
 enum class ExecutionStatus {
-    @SerialName("proposed") Proposed,
-    @SerialName("executed") Executed,
-    @SerialName("rejected") Rejected,
-    @SerialName("failed") Failed,
+    @Json(name = "proposed") Proposed,
+    @Json(name = "executed") Executed,
+    @Json(name = "rejected") Rejected,
+    @Json(name = "failed") Failed,
 }
 
-@Serializable
+@JsonClass(generateAdapter = true)
 data class Execution(
     val id: String,
     val tool: String,
@@ -270,56 +277,56 @@ data class Execution(
     val destructive: Boolean,
     val status: ExecutionStatus,
     val preview: Preview?,
-    val result: JsonObject?,
+    val result: Fields?,
     val error: String?,
 )
 
-@Serializable
+@JsonClass(generateAdapter = true)
 data class Message(
     val id: String,
-    val conversationId: String,
+    @Json(name = "conversation_id") val conversationId: String,
     val role: String,
     val content: String,
     val engine: String?,
     val executions: List<Execution>,
 )
 
-@Serializable
-data class Conversation(val id: String, val title: String, val updatedAt: Time)
+@JsonClass(generateAdapter = true)
+data class Conversation(val id: String, val title: String, @Json(name = "updated_at") val updatedAt: Instant)
 
-@Serializable
-data class SystemStatus(val aiEnabled: Boolean)
+@JsonClass(generateAdapter = true)
+data class SystemStatus(@Json(name = "ai_enabled") val aiEnabled: Boolean)
 
-@Serializable
+@JsonClass(generateAdapter = true)
 data class GoogleStart(val url: String, val ticket: String)
 
-@Serializable
+@JsonClass(generateAdapter = true)
 data class GoogleResult(val result: String)
 
 /** The connected Google account. The server sends and schedules with it. */
-@Serializable
-data class GoogleStatus(val available: Boolean, val email: String?, val canSend: Boolean, val canSchedule: Boolean)
+@JsonClass(generateAdapter = true)
+data class GoogleStatus(val available: Boolean, val email: String?, @Json(name = "can_send") val canSend: Boolean, @Json(name = "can_schedule") val canSchedule: Boolean)
 
-@Serializable
+@JsonClass(generateAdapter = false)
 enum class RecordingStatus {
-    @SerialName("processing") Processing,
-    @SerialName("ready") Ready,
-    @SerialName("failed") Failed,
+    @Json(name = "processing") Processing,
+    @Json(name = "ready") Ready,
+    @Json(name = "failed") Failed,
 }
 
 /** Something another person promised the user in a meeting. */
-@Serializable
-data class Commitment(val id: String, val person: String, val what: String, val dueAt: Time?)
+@JsonClass(generateAdapter = true)
+data class Commitment(val id: String, val person: String, val what: String, @Json(name = "due_at") val dueAt: Instant?)
 
-@Serializable
+@JsonClass(generateAdapter = true)
 data class Recording(
-    val id: String, val title: String, val startedAt: Time, val seconds: Int, val status: RecordingStatus, val minutes: String, val error: String?,
+    val id: String, val title: String, @Json(name = "started_at") val startedAt: Instant, val seconds: Int, val status: RecordingStatus, val minutes: String, val error: String?,
 )
 
-@Serializable
+@JsonClass(generateAdapter = true)
 data class Transcript(val text: String, val language: String?)
 
-@Serializable
+@JsonClass(generateAdapter = true)
 data class Briefing(val text: String, val language: String)
 
 val LANGUAGES = linkedMapOf(

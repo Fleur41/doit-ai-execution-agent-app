@@ -1,5 +1,14 @@
 package com.fleur41.doit.ui
 
+import androidx.paging.compose.itemKey
+import androidx.paging.compose.collectAsLazyPagingItems
+import androidx.paging.LoadState
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -34,7 +43,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
 import com.fleur41.doit.AppModel
-import com.fleur41.doit.Work
 import com.fleur41.doit.data.Priority
 import com.fleur41.doit.data.Task
 import com.fleur41.doit.data.User
@@ -46,17 +54,28 @@ import java.time.Instant
 import java.time.ZoneId
 
 @Composable
-fun Tasks(app: AppModel, user: User, work: Work, busy: Boolean, open: (String) -> Unit) =
-    Page("Tasks", tabs = true, action = { IconBtn(Icons.Rounded.Add, "New task") { open("task") } }) {
-        var done by rememberSaveable { mutableStateOf(false) }
+fun Tasks(app: AppModel, user: User, busy: Boolean, open: (String) -> Unit) = Backdrop {
+    var done by rememberSaveable { mutableStateOf(false) }
+    val unfinished = app.openTasks.collectAsLazyPagingItems()
+    val finished = app.doneTasks.collectAsLazyPagingItems()
+    val tasks = if (done) finished else unfinished
+    val older = tasks.loadState.mediator?.append
+    val lists = listOf(rememberLazyListState(), rememberLazyListState()) // each keeps its own place
+    Column(Modifier.fillMaxSize().safeDrawingPadding().padding(start = 20.dp, end = 20.dp, top = 12.dp), Arrangement.spacedBy(18.dp)) {
+        TopBar("Tasks", null) { IconBtn(Icons.Rounded.Add, "New task") { open("task") } }
         Choice(listOf(false to "To do", true to "Done"), done) { done = it }
-        val tasks = if (done) work.done else work.open
-        when {
-            tasks == null -> LoadingOr(work.error, app::reload)
-            tasks.isEmpty() -> Panel { Txt(if (done) "Finished tasks will show up here." else "Nothing to do. Add a task, or tell DOIT what's on your mind.", color = Palette.Muted) }
-            else -> for (t in tasks) androidx.compose.runtime.key(t.id) { TaskCard(app, t, app.zone(user), busy, open) }
+        LazyColumn(Modifier.weight(1f), lists[if (done) 1 else 0], PaddingValues(bottom = 116.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
+            items(tasks.itemCount, tasks.itemKey { it.id }) { i -> tasks[i]?.let { TaskCard(app, it, app.zone(user), busy, open) } }
+            when {
+                older is LoadState.Error -> item("error") { LoadingOr(older.error.message, tasks::retry) }
+                older?.endOfPaginationReached != true -> item("loading") { Loading() }
+                tasks.itemCount == 0 -> item("empty") {
+                    Panel { Txt(if (done) "Finished tasks will show up here." else "Nothing to do. Add a task, or tell DOIT what's on your mind.", color = Palette.Muted) }
+                }
+            }
         }
     }
+}
 
 @Composable
 private fun TaskCard(app: AppModel, t: Task, zone: ZoneId, busy: Boolean, open: (String) -> Unit) = Panel {
@@ -66,7 +85,7 @@ private fun TaskCard(app: AppModel, t: Task, zone: ZoneId, busy: Boolean, open: 
     val ticks = CheckboxDefaults.colors(checkedColor = Palette.Violet, uncheckedColor = Palette.Muted, checkmarkColor = Palette.OnAccent)
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         Checkbox(
-            t.done, { app.change({ send("PATCH", "/tasks/${t.id}", body("status" to if (it) "completed" else "pending")) }) },
+            t.done, { app.change({ changeTask(t.id, body("status" to if (it) "completed" else "pending")) }) },
             Modifier.semantics { contentDescription = "${if (t.done) "Reopen" else "Complete"} ${t.title}" }, !busy, ticks,
         )
         Column(
@@ -88,7 +107,7 @@ private fun TaskCard(app: AppModel, t: Task, zone: ZoneId, busy: Boolean, open: 
     if (expanded) {
         for (s in t.steps) Row(verticalAlignment = Alignment.CenterVertically) {
             Checkbox(
-                s.isDone, { app.change({ send("PATCH", "/tasks/${t.id}/steps/${s.id}", body("is_done" to it)) }) },
+                s.isDone, { app.change({ changeStep(t.id, s.id, body("is_done" to it)) }) },
                 Modifier.semantics { contentDescription = s.title }, !busy, ticks,
             )
             Txt(s.title, size = 14, color = if (s.isDone) Palette.Muted else Palette.Text)
@@ -99,13 +118,22 @@ private fun TaskCard(app: AppModel, t: Task, zone: ZoneId, busy: Boolean, open: 
 }
 
 @Composable
-fun TaskEditor(app: AppModel, user: User, work: Work, id: String?, busy: Boolean, onBack: () -> Unit) =
+fun TaskEditor(app: AppModel, user: User, id: String?, busy: Boolean, onBack: () -> Unit) =
     Page(if (id == null) "New task" else "Edit task", onBack) {
-        val task = remember(id) { (work.open.orEmpty() + work.done.orEmpty()).find { it.id == id } }
-        if (id != null && task == null) {
-            Txt("This task no longer exists.")
-            return@Page
+        var looked by remember { mutableStateOf(id == null) }
+        var task by remember { mutableStateOf<Task?>(null) }
+        LaunchedEffect(id) {
+            if (id != null) task = app.tasks.find(id)
+            looked = true
         }
+        if (!looked) Loading()
+        else if (id != null && task == null) Txt("This task no longer exists.")
+        else TaskForm(app, user, task, busy, onBack)
+    }
+
+@Composable
+private fun TaskForm(app: AppModel, user: User, task: Task?, busy: Boolean, onBack: () -> Unit) =
+    Column(verticalArrangement = Arrangement.spacedBy(18.dp)) {
         val zone = app.zone(user)
         var title by rememberSaveable { mutableStateOf(task?.title.orEmpty()) }
         var minutes by rememberSaveable { mutableIntStateOf(task?.estimatedMinutes ?: 30) }
@@ -134,7 +162,7 @@ fun TaskEditor(app: AppModel, user: User, work: Work, id: String?, busy: Boolean
                 "title" to title.trim(), "estimated_minutes" to minutes, "priority" to priority.name.lowercase(), "deadline" to deadline,
                 "steps" to steps.lines().map { it.trim() }.filter { it.isNotEmpty() }.take(12),
             )
-            app.change({ if (task == null) send("POST", "/tasks", fields) else send("PATCH", "/tasks/${task.id}", fields) }) { onBack() }
+            app.change({ if (task == null) addTask(fields) else changeTask(task.id, fields) }) { onBack() }
         }, Modifier.fillMaxWidth(), enabled = title.isNotBlank(), working = busy)
         if (task != null) Btn("Delete task", { deleting = true }, Modifier.fillMaxWidth(), Kind.Danger, enabled = !busy)
 
@@ -145,7 +173,7 @@ fun TaskEditor(app: AppModel, user: User, work: Work, id: String?, busy: Boolean
             confirmButton = {
                 Btn("Delete", {
                     deleting = false
-                    app.change({ send("DELETE", "/tasks/${task.id}") }) { onBack() }
+                    app.change({ deleteTask(task.id) }) { onBack() }
                 }, kind = Kind.Danger, small = true)
             },
             dismissButton = { Btn("Keep it", { deleting = false }, kind = Kind.Ghost, small = true) },

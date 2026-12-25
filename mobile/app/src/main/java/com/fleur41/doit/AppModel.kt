@@ -1,44 +1,47 @@
 package com.fleur41.doit
 
-import kotlinx.coroutines.flow.first
-import com.fleur41.doit.ui.Theme
-import com.fleur41.doit.data.GoogleResult
-import com.fleur41.doit.data.Commitment
-import com.fleur41.doit.data.GoogleStart
-import androidx.core.content.edit
-import android.content.Context
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
-import com.fleur41.doit.data.Api
+import androidx.paging.cachedIn
 import com.fleur41.doit.data.ApiException
 import com.fleur41.doit.data.Briefing
 import com.fleur41.doit.data.CalendarEvent
+import com.fleur41.doit.data.Commitment
+import com.fleur41.doit.data.DoitService
+import com.fleur41.doit.data.Fields
 import com.fleur41.doit.data.FocusSession
 import com.fleur41.doit.data.GoogleStatus
-import com.fleur41.doit.data.Page
 import com.fleur41.doit.data.PlanDay
 import com.fleur41.doit.data.Recording
 import com.fleur41.doit.data.Reminders
+import com.fleur41.doit.data.Session
 import com.fleur41.doit.data.Summary
-import com.fleur41.doit.data.SystemStatus
 import com.fleur41.doit.data.Task
 import com.fleur41.doit.data.User
 import com.fleur41.doit.data.body
+import com.fleur41.doit.data.load
+import com.fleur41.doit.data.save
+import com.fleur41.doit.ui.Theme
 import com.fleur41.doit.voice.MeetingFile
 import com.fleur41.doit.voice.MeetingService
 import com.fleur41.doit.voice.Speaker
+import com.fleur41.doit.work.Jobs
+import com.fleur41.doit.work.SAVED_TODAY
+import com.fleur41.doit.work.SAVED_USER
+import com.fleur41.doit.work.Sending
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import kotlinx.serialization.json.JsonObject
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -55,17 +58,26 @@ data class Work(
     val today: PlanDay? = null,
     val day: PlanDay? = null,
     val open: List<Task>? = null,
-    val done: List<Task>? = null,
     val week: Summary? = null,
     val summary: Summary? = null,
     val focus: FocusSession? = null,
     val reminders: Reminders? = null,
     val owed: List<Commitment> = emptyList(),
     val error: String? = null,
+    /** When this was loaded. Still shown while the server cannot be reached. */
+    val savedAt: Instant? = null,
 )
 
+private const val SAVED_WEEK = "week"
+private const val SAVED_OWED = "owed"
+private const val SAVED_REMINDERS = "reminders"
+
 class AppModel(app: Application) : AndroidViewModel(app) {
-    val api = Api(app)
+    private val shared = app.doit
+    val api = shared.api
+    val settings = shared.settings
+    val tasks = shared.tasks
+    private val saved = shared.database.snapshots()
 
     private val _session = MutableStateFlow<SessionState>(SessionState.Loading)
     val session: StateFlow<SessionState> = _session.asStateFlow()
@@ -88,8 +100,15 @@ class AppModel(app: Application) : AndroidViewModel(app) {
 
     val phone = Phone(app)
 
-    private val settings = app.getSharedPreferences("settings", Context.MODE_PRIVATE)
-    val theme = MutableStateFlow(Theme.entries.find { it.name == settings.getString("theme", null) } ?: Theme.Dark)
+    /** Null for the first moment, while it is read. Nothing is drawn until then, so that the wrong colours never flash. */
+    val theme: StateFlow<Theme?> = settings.theme.stateIn(viewModelScope, SharingStarted.Eagerly, null)
+    val server: StateFlow<String> = settings.server.stateIn(viewModelScope, SharingStarted.Eagerly, BuildConfig.SERVER_URL)
+
+    val openTasks = tasks.paged(finished = false).cachedIn(viewModelScope)
+    val doneTasks = tasks.paged(finished = true).cachedIn(viewModelScope)
+
+    /** The screen a notification asked for, until it has been opened. */
+    val wanted = MutableStateFlow<String?>(null)
 
     /** The phone's calendar and the connected Google calendar, or null when there is neither. */
     val meetings = MutableStateFlow<List<CalendarEvent>?>(null)
@@ -99,10 +118,9 @@ class AppModel(app: Application) : AndroidViewModel(app) {
 
     val recordings = MutableStateFlow<List<Recording>?>(null)
 
-    /** Recordings still on this phone, and why the last one could not be sent. */
+    /** Recordings still on this phone, and how sending them is going. */
     val unsent = MutableStateFlow<List<MeetingFile>>(emptyList())
-    val sending = MutableStateFlow(false)
-    val sendError = MutableStateFlow<String?>(null)
+    val sending: StateFlow<Sending> = Jobs.sending(app).stateIn(viewModelScope, SharingStarted.Eagerly, Sending())
 
     val google = MutableStateFlow<GoogleStatus?>(null)
     val focusHistory = MutableStateFlow<List<FocusSession>?>(null)
@@ -113,9 +131,12 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     init {
         restore()
         viewModelScope.launch {
-            // Runs at the start, and whenever a recording stops, also from the notification.
-            MeetingService.state.map { it == null }.distinctUntilChanged().collect { idle -> if (idle) sendMeetings() }
+            combine(MeetingService.state, sending) { _, _ -> }.collect {
+                unsent.value = MeetingService.waiting(getApplication())
+                if (session.value is SessionState.SignedIn) loadRecordings()
+            }
         }
+        viewModelScope.launch { shared.changed.collect { if (session.value is SessionState.SignedIn) refresh() } }
         viewModelScope.launch {
             MeetingService.failed.collect { if (MeetingService.takeFailure()) notify("The microphone is not available. Close other apps that use it and try again.") }
         }
@@ -132,14 +153,37 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     fun restore() {
         viewModelScope.launch {
             _busy.value = true
-            _session.value = try {
-                api.restore()?.let(SessionState::SignedIn) ?: SessionState.SignedOut
+            try {
+                val user = api.restore()
+                if (user == null) forget() else enter(user)
             } catch (e: ApiException) {
-                SessionState.Offline(e.message.orEmpty())
+                val user = saved.load<User>(SAVED_USER)
+                if (user == null) _session.value = SessionState.Offline(e.message.orEmpty())
+                else {
+                    showSaved(user, e.message)
+                    _session.value = SessionState.SignedIn(user)
+                }
             }
             _busy.value = false
-            sendMeetings()
         }
+    }
+
+    private suspend fun enter(user: User) {
+        saved.save(SAVED_USER, user)
+        _session.value = SessionState.SignedIn(user)
+        Jobs.start(getApplication())
+        if (MeetingService.waiting(getApplication()).isNotEmpty()) Jobs.sendRecordings(getApplication())
+    }
+
+    /** Yesterday's plan would mislead, so only what was loaded today is shown. */
+    private suspend fun showSaved(user: User, error: String?) {
+        val row = saved.find(SAVED_TODAY)
+        val today = saved.load<PlanDay>(SAVED_TODAY)?.takeIf { it.day == LocalDate.now(zone(user)) }
+        _work.value = Work(
+            today = today, day = today, open = tasks.savedOpen(), week = saved.load<Summary>(SAVED_WEEK).takeIf { today != null },
+            reminders = saved.load<Reminders>(SAVED_REMINDERS), owed = saved.load<List<Commitment>>(SAVED_OWED).orEmpty(),
+            error = error, savedAt = row?.savedAt,
+        )
     }
 
     fun useAnotherServer() {
@@ -147,8 +191,10 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** Returns an error message, or null when signed in. */
-    suspend fun signIn(path: String, fields: JsonObject): String? = try {
-        _session.value = SessionState.SignedIn(api.signIn(path, fields))
+    suspend fun signIn(request: suspend DoitService.() -> Session): String? = try {
+        val user = api.signIn(request)
+        shared.forgetAccount() // whoever used this phone before
+        enter(user)
         null
     } catch (e: ApiException) {
         e.message
@@ -161,9 +207,10 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    private fun forget() {
+    private suspend fun forget() {
         speaker.stop()
         chat.open(null)
+        shared.forgetAccount()
         _work.value = Work()
         plannerDay.value = null
         breakUntil.value = null
@@ -184,51 +231,63 @@ class AppModel(app: Application) : AndroidViewModel(app) {
             coroutineScope {
                 val day = plannerDay.value
                 val days = progressDays.value
-                val today = async { api.get<PlanDay>("/planner/day") }
-                val other = day?.let { async { api.get<PlanDay>("/planner/day?day=$it") } }
-                val open = async { api.get<Page<Task>>("/tasks?status=open&limit=100") }
-                val done = async { api.get<Page<Task>>("/tasks?status=completed&limit=100") }
-                val week = async { api.get<Summary>("/analytics/summary?days=7") }
-                val summary = if (days == 7) week else async { api.get<Summary>("/analytics/summary?days=$days") }
-                val focus = async { api.get<FocusSession?>("/focus/active") }
-                val reminders = async { api.get<Reminders>("/reminders") }
-                val owed = async { api.get<List<Commitment>>("/commitments") }
-                if (!_voiceReady.value) _voiceReady.value = api.get<SystemStatus>("/system/status").aiEnabled
+                val today = async { api.call { planDay() } }
+                val other = day?.let { async { api.call { planDay(it) } } }
+                val open = async { tasks.refresh() }
+                val week = async { api.call { summary(7) } }
+                val summary = if (days == 7) week else async { api.call { summary(days) } }
+                val focus = async { api.call { activeFocus() }.body() }
+                val reminders = async { api.call { reminders() } }
+                val owed = async { api.call { commitments() } }
+                if (!_voiceReady.value) _voiceReady.value = api.call { status() }.aiEnabled
                 _work.value = Work(
-                    today.await(), (other ?: today).await(), open.await().items, done.await().items,
-                    week.await(), summary.await(), focus.await(), reminders.await(), owed.await(),
+                    today.await(), (other ?: today).await(), open.await(), week.await(), summary.await(), focus.await(),
+                    reminders.await(), owed.await(), savedAt = Instant.now(),
                 )
+                keep(_work.value)
             }
         } catch (e: ApiException) {
             if (e.status == 401) forget() else _work.update { it.copy(error = e.message) }
         }
     }
 
+    /** For the next time without a connection, and for the notifications. */
+    private suspend fun keep(work: Work) {
+        saved.save(SAVED_TODAY, work.today)
+        saved.save(SAVED_WEEK, work.week)
+        saved.save(SAVED_REMINDERS, work.reminders)
+        saved.save(SAVED_OWED, work.owed)
+        shared.alerts.focus(work.focus)
+        if (work.today != announced) Jobs.remindOf(getApplication(), work.today)
+        announced = work.today
+    }
+
+    /** The plan whose notices are set. */
+    private var announced: PlanDay? = null
+
     private suspend fun loadGoogle(onPhone: List<CalendarEvent>?) {
         try {
-            val status = api.get<GoogleStatus>("/google")
+            val status = api.call { google() }
             google.value = status
             // Both usually show the same calendar, so a meeting can be in each.
             meetings.value = if (!status.canSchedule) onPhone
-            else (onPhone.orEmpty() + api.get<List<CalendarEvent>>("/google/events")).distinctBy { Triple(it.title, it.startsAt, it.endsAt) }.sortedBy { it.startsAt }
+            else (onPhone.orEmpty() + api.call { googleEvents() }).distinctBy { Triple(it.title, it.startsAt, it.endsAt) }.sortedBy { it.startsAt }
         } catch (_: ApiException) {
             meetings.value = onPhone // refresh() reports connection problems
         }
     }
 
     /** Asks the server for Google's address. The ticket is saved, because Android may close DOIT behind the browser. */
-    fun connectGoogle(show: (String) -> Boolean) = change({ post<GoogleStart>("/google/connect?app=true") }) {
-        settings.edit { putString("google_ticket", it.ticket) }
+    fun connectGoogle(show: (String) -> Boolean) = change({ connectGoogle().also { settings.setGoogleTicket(it.ticket) } }) {
         if (!show(it.url)) notify("There is no browser on this phone.")
     }
 
     fun finishGoogle(answer: Map<String, String>) {
-        val ticket = settings.getString("google_ticket", null) ?: return
-        settings.edit { remove("google_ticket") } // each ticket works once
         viewModelScope.launch {
+            val ticket = settings.takeGoogleTicket() ?: return@launch
             session.first { it is SessionState.SignedIn }
             val result = try {
-                api.post<GoogleResult>("/google/finish", body(*answer.toList().toTypedArray(), "ticket" to ticket)).result
+                api.call { finishGoogle(answer + ("ticket" to ticket)) }.result
             } catch (e: ApiException) {
                 return@launch notify(e.message.orEmpty())
             }
@@ -246,13 +305,12 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun useTheme(theme: Theme) {
-        settings.edit { putString("theme", theme.name) }
-        this.theme.value = theme
+        viewModelScope.launch { settings.setTheme(theme) }
     }
 
     suspend fun loadRecordings() {
         try {
-            recordings.value = api.get<List<Recording>>("/recordings")
+            recordings.value = api.call { recordings() }
         } catch (_: ApiException) {
             // refresh() reports connection problems
         }
@@ -260,35 +318,22 @@ class AppModel(app: Application) : AndroidViewModel(app) {
 
     suspend fun loadFocusHistory() {
         try {
-            focusHistory.value = api.get<Page<FocusSession>>("/focus/sessions?limit=10").items
+            focusHistory.value = api.call { focusSessions(10) }.items
         } catch (_: ApiException) {
             // refresh() reports connection problems
         }
     }
 
-    /** Hands finished recordings to the server. Each one stays on the phone until that has worked. */
-    fun sendMeetings() {
-        unsent.value = MeetingService.waiting(getApplication())
-        if (session.value !is SessionState.SignedIn || unsent.value.isEmpty() || !sending.compareAndSet(expect = false, update = true)) return
-        viewModelScope.launch {
-            sendError.value = null
-            try {
-                for (meeting in unsent.value) {
-                    api.sendMeeting(meeting, MeetingService.audio(getApplication(), meeting.id))
-                    MeetingService.forget(getApplication(), meeting.id)
-                }
-            } catch (e: ApiException) {
-                sendError.value = e.message
-            }
-            unsent.value = MeetingService.waiting(getApplication())
-            loadRecordings()
-            sending.value = false
-        }
-    }
+    fun sendMeetings() = Jobs.sendRecordings(getApplication(), now = true)
 
     fun forgetMeeting(id: String) {
         MeetingService.forget(getApplication(), id)
         unsent.value = MeetingService.waiting(getApplication())
+    }
+
+    fun readReminders() {
+        shared.alerts.clearReminders()
+        if ((work.value.reminders?.unread ?: 0) > 0) change({ readReminders() })
     }
 
     fun reload() {
@@ -296,11 +341,11 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** Runs one change, then refreshes everything it may have affected. */
-    fun <T> change(request: suspend Api.() -> T, then: (T) -> Unit = {}) {
+    fun <T> change(request: suspend DoitService.() -> T, then: (T) -> Unit = {}) {
         if (!_busy.compareAndSet(expect = false, update = true)) return
         viewModelScope.launch {
             try {
-                then(api.request())
+                then(api.call(request))
             } catch (e: ApiException) {
                 notify(e.message.orEmpty())
             }
@@ -309,12 +354,12 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun savePreferences(fields: JsonObject, then: () -> Unit = {}) = change({ patch<User>("/users/me/preferences", fields) }) {
+    fun savePreferences(fields: Fields, then: () -> Unit = {}) = change({ savePreferences(fields).also { saved.save(SAVED_USER, it) } }) {
         _session.value = SessionState.SignedIn(it)
         then()
     }
 
-    fun saveName(name: String) = change({ patch<User>("/users/me", body("full_name" to name.trim())) }) {
+    fun saveName(name: String) = change({ saveProfile(body("full_name" to name.trim())).also { saved.save(SAVED_USER, it) } }) {
         _session.value = SessionState.SignedIn(it)
         notify("Name updated.")
     }
@@ -332,14 +377,14 @@ class AppModel(app: Application) : AndroidViewModel(app) {
 
     fun startFocus(taskId: String?, minutes: Int? = null, then: () -> Unit = {}) {
         val fields = if (minutes == null) body("task_id" to taskId) else body("task_id" to taskId, "minutes" to minutes)
-        change({ post<FocusSession>("/focus/sessions", fields) }) { session ->
+        change({ startFocus(fields) }) { session ->
             breakUntil.value = null
             _work.update { it.copy(focus = session) }
             then()
         }
     }
 
-    fun tellMeHowIAmDoing() = change({ get<Briefing>("/voice/briefing") }) {
+    fun tellMeHowIAmDoing() = change({ briefing() }) {
         briefing.value = it
         if (voiceReady.value) speaker.speak(it.text, it.language)
     }

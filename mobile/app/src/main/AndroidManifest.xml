@@ -25,13 +25,17 @@
     </queries>
 
     <application
+        android:name=".DoitApp"
         android:allowBackup="false"
         android:icon="@mipmap/ic_launcher"
         android:label="DOIT"
         android:supportsRtl="true"
         android:theme="@style/Theme.Doit">
+        <!-- singleTop: a tapped notification or Google's answer reaches the screen that is already open, instead of a second
+             copy of it. Not singleTask, which would close Google's sign-in page when someone looks up a code in another app. -->
         <activity
             android:name=".MainActivity"
+            android:launchMode="singleTop"
             android:configChanges="uiMode"
             android:exported="true"
             android:windowSoftInputMode="adjustResize">
@@ -52,6 +56,10 @@
                 <data android:scheme="doit" android:host="google" />
             </intent-filter>
         </activity>
+        <!-- The buttons on notifications, and the end of a focus session. -->
+        <receiver
+            android:name=".alerts.AlertReceiver"
+            android:exported="false" />
         <service
             android:name=".voice.MeetingService"
             android:exported="false"

@@ -7,11 +7,9 @@ import com.fleur41.doit.data.Conversation
 import com.fleur41.doit.data.Execution
 import com.fleur41.doit.data.ExecutionStatus
 import com.fleur41.doit.data.Message
-import com.fleur41.doit.data.Page
 import com.fleur41.doit.data.Preview
 import com.fleur41.doit.data.TaskDraft
 import com.fleur41.doit.data.body
-import com.fleur41.doit.data.json
 import com.fleur41.doit.voice.Recorder
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -20,7 +18,6 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import kotlinx.serialization.json.encodeToJsonElement
 import java.io.File
 import java.util.UUID
 
@@ -58,10 +55,10 @@ class Chat(context: Context, private val app: AppModel, private val scope: Corou
         work = scope.launch {
             try {
                 if (id == null) {
-                    val previous = app.api.get<Page<Conversation>>("/agent/conversations").items
+                    val previous = app.api.call { conversations() }.items
                     _state.update { it.copy(previous = previous) }
                 } else {
-                    val messages = app.api.get<List<Message>>("/agent/conversations/$id/messages")
+                    val messages = app.api.call { messages(id) }
                     _state.update { it.copy(messages = messages) }
                 }
             } catch (e: ApiException) {
@@ -84,8 +81,8 @@ class Chat(context: Context, private val app: AppModel, private val scope: Corou
         work = scope.launch {
             try {
                 val fields = body("content" to message.text, "conversation_id" to _state.value.conversation, "client_id" to message.id,
-                    "calendar" to app.phone.meetings()?.let { json.encodeToJsonElement(it) })
-                val reply = app.api.post<Message>("/agent/messages", fields)
+                    "calendar" to app.phone.meetings())
+                val reply = app.api.call { sendMessage(fields) }
                 val mine = Message(message.id, reply.conversationId, "user", message.text, null, emptyList())
                 _state.update { it.copy(conversation = reply.conversationId, messages = it.messages + mine + reply, sending = null) }
                 app.reload()
@@ -118,7 +115,7 @@ class Chat(context: Context, private val app: AppModel, private val scope: Corou
     }
 
     fun decide(execution: Execution, approve: Boolean) =
-        app.change({ post<Execution>("/agent/executions/${execution.id}/${if (approve) "approve" else "reject"}") }, ::replace)
+        app.change({ if (approve) approve(execution.id) else reject(execution.id) }, ::replace)
 
     fun sendText(e: Execution, number: String, message: String) = act(e) {
         if (app.phone.canText && app.phone.may(Manifest.permission.SEND_SMS)) app.phone.sendText(number, message)
@@ -131,23 +128,23 @@ class Chat(context: Context, private val app: AppModel, private val scope: Corou
 
     /** Does something on the phone once, then records it with the server. */
     private fun act(e: Execution, action: suspend () -> Unit) = app.change({
-        if (!app.phone.hasFinished(e.id)) {
+        if (!app.settings.hasFinished(e.id)) {
             action()
-            app.phone.setFinished(e.id)
+            app.settings.setFinished(e.id)
         }
-        post<Execution>("/agent/executions/${e.id}/approve")
+        approve(e.id)
     }, ::replace)
 
     /** The server sends the email or adds the meeting, using the connected Google account. */
     fun withGoogle(e: Execution, to: String = "") =
-        app.change({ post<Execution>("/agent/executions/${e.id}/approve", body("google" to true, "to" to to)) }, ::replace)
+        app.change({ approve(e.id, body("google" to true, "to" to to)) }, ::replace)
 
     fun openApp(e: Execution, name: String) = act(e) { app.phone.openApp(name) }
 
     fun sendIn(e: Execution, name: String, number: String, message: String) = act(e) { app.phone.sendIn(name, number, message) }
 
     fun edit(execution: Execution, tasks: List<TaskDraft>, minutes: Int, then: () -> Unit) = app.change({
-        patch<Execution>("/agent/executions/${execution.id}", body("tasks" to json.encodeToJsonElement(tasks), "available_minutes" to minutes))
+        editExecution(execution.id, body("tasks" to tasks, "available_minutes" to minutes))
     }) {
         replace(it)
         then()

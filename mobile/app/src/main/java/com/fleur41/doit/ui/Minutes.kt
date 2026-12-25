@@ -25,7 +25,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.fleur41.doit.AppModel
-import com.fleur41.doit.data.Message
 import com.fleur41.doit.data.Recording
 import com.fleur41.doit.data.RecordingStatus
 import com.fleur41.doit.data.User
@@ -60,7 +59,6 @@ fun MeetingMinutes(app: AppModel, user: User, busy: Boolean, onBack: () -> Unit,
     val recordings by app.recordings.collectAsState()
     val unsent by app.unsent.collectAsState()
     val sending by app.sending.collectAsState()
-    val error by app.sendError.collectAsState()
     var title by rememberSaveable { mutableStateOf("") }
     val waiting = recordings.orEmpty().any { it.status == RecordingStatus.Processing }
     LaunchedEffect(waiting) {
@@ -90,11 +88,11 @@ fun MeetingMinutes(app: AppModel, user: User, busy: Boolean, onBack: () -> Unit,
         )
     }
 
-    if (sending) Panel { Txt("Sending the recording…") }
+    if (sending.running) Panel { Txt("Sending the recording…") }
     else for (m in unsent) Panel(line = Palette.Orange) {
         Txt(m.title.ifEmpty { "Recorded ${dueLabel(m.startedAt, zone)}" }, weight = FontWeight.SemiBold)
-        Txt(error ?: "This recording is only on your phone.", color = Palette.Muted)
-        Btn("Send it and write the minutes", app::sendMeetings, Modifier.fillMaxWidth())
+        Txt(sending.error ?: if (sending.waiting) "DOIT sends this by itself once it can be reached." else "This recording is only on your phone.", color = Palette.Muted)
+        Btn(if (sending.waiting) "Try now" else "Send it and write the minutes", app::sendMeetings, Modifier.fillMaxWidth())
         Btn("Delete it", { app.forgetMeeting(m.id) }, Modifier.fillMaxWidth(), Kind.Ghost, small = true)
     }
     for (r in recordings.orEmpty()) MinutesPanel(app, r, zone, busy, openChat)
@@ -111,14 +109,14 @@ private fun MinutesPanel(app: AppModel, r: Recording, zone: ZoneId, busy: Boolea
         }
         IconBtn(Icons.Rounded.Delete, "Delete ${r.title}", tint = Palette.Red) { sure = true }
     }
-    if (sure) Btn("Delete for good", { app.change({ send("DELETE", "/recordings/${r.id}") }) }, Modifier.fillMaxWidth(), Kind.Danger, enabled = !busy, small = true)
+    if (sure) Btn("Delete for good", { app.change({ deleteRecording(r.id) }) }, Modifier.fillMaxWidth(), Kind.Danger, enabled = !busy, small = true)
     when (r.status) {
         RecordingStatus.Processing -> Txt("Writing the minutes. You can leave this page.", color = Palette.Muted)
         RecordingStatus.Failed -> Txt(r.error.orEmpty(), color = Palette.Red)
         RecordingStatus.Ready -> {
-            WorkText(r.minutes)
+            WorkText(app, r.title, r.minutes)
             Btn(if (busy) "Finding every promise…" else "Get it done", {
-                app.change({ post<Message>("/recordings/${r.id}/follow-up") }) {
+                app.change({ followUp(r.id) }) {
                     app.chat.open(it.conversationId)
                     openChat()
                 }

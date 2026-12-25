@@ -9,7 +9,8 @@ import com.fleur41.doit.data.at
 import com.fleur41.doit.data.body
 import com.fleur41.doit.data.dueLabel
 import com.fleur41.doit.data.duration
-import com.fleur41.doit.data.json
+import com.fleur41.doit.data.fromJson
+import com.fleur41.doit.data.toJson
 import com.fleur41.doit.data.remaining
 import com.fleur41.doit.data.timer
 import org.junit.Assert.assertEquals
@@ -51,9 +52,9 @@ class DataTest {
         assertEquals(0.0, session(null).remaining(now.plusSeconds(9000)), 0.01)
     }
 
-    private fun execution(preview: String) = json.decodeFromString<Execution>(
+    private fun execution(preview: String) = fromJson<Execution>(
         """{"id":"e","tool":"t","summary":"s","destructive":false,"status":"proposed","result":null,"error":null,"new_field":1,"preview":$preview}""",
-    ).preview
+    )!!.preview
 
     @Test
     fun everyKindOfSuggestionIsUnderstood() {
@@ -91,14 +92,32 @@ class DataTest {
     @Test
     fun editedDraftsAreSentInTheBackendsFormat() {
         val draft = TaskDraft("T1", "CV", "", "General", Priority.Urgent, 30, null, listOf("a"), emptyList())
-        val sent = json.encodeToString(draft)
+        val sent = draft.toJson()
         assertTrue(sent, """"estimated_minutes":30""" in sent && """"priority":"urgent"""" in sent && """"deadline":null""" in sent)
-        assertEquals("""{"a":null,"b":[1,"x"],"c":true}""", body("a" to null, "b" to listOf(1, "x"), "c" to true).toString())
+        assertEquals("""{"a":null,"b":[1,"x"],"c":true}""", body("a" to null, "b" to listOf(1, "x"), "c" to true).toJson())
     }
 
     @Test
     fun emailsAreSplitIntoSubjectAndMessage() {
         assertEquals("Leaking tap" to "Hello,\nit leaks.", com.fleur41.doit.ui.splitEmail("Subject: Leaking tap\n\nHello,\nit leaks."))
         assertEquals(null to "Milk\nEggs", com.fleur41.doit.ui.splitEmail("Milk\nEggs"))
+    }
+
+    @Test
+    fun changedValuesReadNaturally() {
+        val changes = execution("""{"type":"changes","title":"x","before":{},"after":{"estimated_minutes":45,"deadline":null,"status":"in_progress","steps":["a","b"]}}""") as Preview.Changes
+        assertEquals(listOf("45", "none", "in progress", "a, b"), changes.after.map { (key, value) -> com.fleur41.doit.ui.show(key, value, nairobi) })
+    }
+
+    @Test
+    fun recordingsSavedByTheLastVersionCanStillBeSent() {
+        val old = """{"id":"r1","title":"Budget","started_at":"2026-12-24T11:00:00Z","seconds":90}"""
+        assertEquals(com.fleur41.doit.voice.MeetingFile("r1", "Budget", now, 90), fromJson<com.fleur41.doit.voice.MeetingFile>(old))
+    }
+
+    @Test
+    fun fileNamesAreAcceptedEverywhere() {
+        assertEquals("Budget Q1 Q2.txt", com.fleur41.doit.data.fileName(" Budget: Q1/Q2. "))
+        assertEquals("DOIT.txt", com.fleur41.doit.data.fileName("???"))
     }
 }

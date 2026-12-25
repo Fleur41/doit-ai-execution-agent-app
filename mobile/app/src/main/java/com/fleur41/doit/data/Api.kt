@@ -1,180 +1,170 @@
 package com.fleur41.doit.data
 
-import android.content.Context
 import android.util.Log
-import androidx.core.content.edit
-import com.fleur41.doit.BuildConfig
 import com.fleur41.doit.voice.MeetingFile
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
-import kotlinx.coroutines.withContext
-import kotlinx.serialization.json.JsonArray
-import kotlinx.serialization.json.JsonElement
-import kotlinx.serialization.json.JsonNull
-import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
+import com.squareup.moshi.JsonDataException
+import com.squareup.moshi.JsonEncodingException
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import okhttp3.Authenticator
 import okhttp3.Cookie
 import okhttp3.CookieJar
+import okhttp3.Dispatcher
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import okhttp3.Interceptor
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.MultipartBody
 import okhttp3.OkHttpClient
-import okhttp3.Request
-import okhttp3.RequestBody
 import okhttp3.RequestBody.Companion.asRequestBody
 import okhttp3.RequestBody.Companion.toRequestBody
+import okhttp3.ResponseBody
+import okhttp3.ResponseBody.Companion.toResponseBody
+import retrofit2.Converter
+import retrofit2.Retrofit
+import retrofit2.await
+import retrofit2.converter.moshi.MoshiConverterFactory
 import java.io.File
 import java.io.IOException
+import java.lang.reflect.Type
 import java.util.concurrent.TimeUnit
 
-/** `status` is 0 when the server could not be reached at all. */
-class ApiException(message: String, val status: Int) : Exception(message)
+/** `status` is 0 when the server could not be reached at all, and -1 when its answer made no sense. */
+class ApiException(message: String, val status: Int) : IOException(message) {
+    /** Trying again later may help. */
+    val temporary get() = status == 0 || status >= 500 || status == 429
+}
 
-private val JSON_TYPE = "application/json".toMediaType()
+/** Signs requests, renews the sign-in when it runs out, and turns every failure into an [ApiException]. */
+class Api(private val settings: LocalSettings) {
+    @Volatile private var accessToken: String? = null
+    @Volatile private var built: Pair<String, DoitService>? = null
 
-class Api(context: Context) {
-    private val prefs = context.getSharedPreferences("doit", Context.MODE_PRIVATE)
-
-    /** Keeps the refresh cookie between launches, in storage only this app can read. */
+    /** Keeps the refresh cookie between launches, in storage only this app can read. OkHttp calls this on its own threads. */
     private val cookies = object : CookieJar {
         override fun saveFromResponse(url: HttpUrl, cookies: List<Cookie>) {
             val cookie = cookies.find { it.name == "doit_refresh" } ?: return
-            prefs.edit(commit = true) {
-                if (cookie.expiresAt > System.currentTimeMillis()) putString("cookie", cookie.toString()).putString("cookie_url", url.toString())
-                else remove("cookie").remove("cookie_url")
-            }
+            val live = cookie.expiresAt > System.currentTimeMillis()
+            runBlocking { settings.setCookie(if (live) SavedCookie(cookie.toString(), url.toString()) else null) }
         }
 
         override fun loadForRequest(url: HttpUrl): List<Cookie> {
-            val origin = prefs.getString("cookie_url", null)?.toHttpUrlOrNull() ?: return emptyList()
-            val cookie = Cookie.parse(origin, prefs.getString("cookie", null) ?: return emptyList()) ?: return emptyList()
+            val saved = runBlocking { settings.cookie.first() } ?: return emptyList()
+            val origin = saved.url.toHttpUrlOrNull() ?: return emptyList()
+            val cookie = Cookie.parse(origin, saved.cookie) ?: return emptyList()
             return if (cookie.matches(url) && url.port == origin.port) listOf(cookie) else emptyList()
         }
     }
-    private val http = OkHttpClient.Builder().cookieJar(cookies)
+
+    private val signedAndChecked = Interceptor { chain ->
+        val request = chain.request()
+        val signed = accessToken?.let { request.newBuilder().header("Authorization", "Bearer $it").build() } ?: request
+        try {
+            chain.proceed(signed).use { response ->
+                val bytes = response.body.bytes() // read here, so that a connection lost halfway is reported like any other
+                if (!response.isSuccessful) throw ApiException(errorIn(bytes.decodeToString()), response.code)
+                response.newBuilder().body(bytes.toResponseBody(response.body.contentType())).build()
+            }
+        } catch (e: ApiException) {
+            throw e
+        } catch (_: IOException) {
+            val url = request.url
+            throw ApiException("Can't reach DOIT at ${url.scheme}://${url.host}:${url.port}. Check your connection.", 0)
+        }
+    }
+
+    private val plain = OkHttpClient.Builder().cookieJar(cookies).addInterceptor(signedAndChecked)
+        .dispatcher(Dispatcher().apply { maxRequestsPerHost = 16 }) // one refresh of the screens makes ten requests
         .connectTimeout(8, TimeUnit.SECONDS)
         .callTimeout(120, TimeUnit.SECONDS).readTimeout(120, TimeUnit.SECONDS) // the assistant may think for a while
         .build()
-    private val refreshLock = Mutex()
 
-    @Volatile private var accessToken: String? = null
-
-    var server: String
-        get() = prefs.getString("server", null) ?: BuildConfig.SERVER_URL
-        set(value) {
-            val url = value.trim().trimEnd('/')
-            prefs.edit { if (url.isEmpty()) remove("server") else putString("server", if ("://" in url) url else "http://$url") }
+    /** The access token lasts minutes. Requests that fail together renew it only once. */
+    private val renewing = Authenticator { _, response ->
+        if (response.priorResponse != null || "/auth/" in response.request.url.encodedPath) return@Authenticator null
+        synchronized(this) {
+            val used = response.request.header("Authorization")
+            if (accessToken == null || "Bearer $accessToken" == used) try {
+                keep(service(baseUrl(), plain).refresh().execute().body()!!)
+            } catch (e: ApiException) {
+                if (e.status == 401) return@Authenticator null
+                throw e
+            }
+            response.request.newBuilder().header("Authorization", "Bearer $accessToken").build()
         }
+    }
+    private val http = plain.newBuilder().authenticator(renewing).build()
 
-    suspend fun signIn(path: String, body: JsonObject): User = keep(parse(call("POST", path, body.toBody())))
+    private fun baseUrl() = runBlocking { settings.server.first() }
+
+    private fun service(server: String, client: OkHttpClient): DoitService {
+        val url = "$server/api/v1/".toHttpUrlOrNull() ?: throw ApiException("$server is not a valid server address.", 0)
+        return Retrofit.Builder().baseUrl(url).client(client).addConverterFactory(Readable).build().create(DoitService::class.java)
+    }
+
+    suspend fun <T> call(request: suspend DoitService.() -> T): T {
+        val server = settings.server.first()
+        val service = built?.takeIf { it.first == server }?.second ?: service(server, http).also { built = server to it }
+        return service.request()
+    }
+
+    suspend fun signIn(request: suspend DoitService.() -> Session): User = keep(call(request))
 
     /** Null means nobody is signed in. */
     suspend fun restore(): User? = try {
-        keep(parse(call("POST", "/auth/refresh", emptyBody())))
+        keep(call { refresh().await() })
     } catch (e: ApiException) {
         if (e.status == 401) null else throw e
     }
 
     suspend fun signOut() {
         try {
-            call("POST", "/auth/logout", emptyBody())
+            call { logout() }
         } catch (_: ApiException) {
             // Signing out must work offline too.
         }
         accessToken = null
-        prefs.edit { remove("cookie").remove("cookie_url") }
+        settings.setCookie(null)
     }
 
-    suspend inline fun <reified T> get(path: String): T = parse(request("GET", path, null))
-    suspend inline fun <reified T> post(path: String, body: JsonObject? = null): T = parse(request("POST", path, body))
-    suspend inline fun <reified T> patch(path: String, body: JsonObject): T = parse(request("PATCH", path, body))
-    suspend fun send(method: String, path: String, body: JsonObject? = null) {
-        request(method, path, body)
-    }
-
-    suspend fun transcribe(audio: File): Transcript {
-        val part = audio.asRequestBody("audio/mp4".toMediaType())
-        val form = MultipartBody.Builder().setType(MultipartBody.FORM).addFormDataPart("audio", "speech.m4a", part).build()
-        return parse(authorized("POST", "/voice/transcribe", form))
-    }
+    suspend fun transcribe(audio: File): Transcript =
+        call { transcribe(MultipartBody.Part.createFormData("audio", "speech.m4a", audio.asRequestBody("audio/mp4".toMediaType()))) }
 
     /** Its id lets the server recognise a recording that is sent twice. */
     suspend fun sendMeeting(meeting: MeetingFile, audio: File): Recording {
-        val form = MultipartBody.Builder().setType(MultipartBody.FORM).addFormDataPart("client_id", meeting.id).addFormDataPart("title", meeting.title)
-            .addFormDataPart("started_at", meeting.startedAt.toString()).addFormDataPart("seconds", meeting.seconds.toString())
-            .addFormDataPart("audio", "meeting.aac", audio.asRequestBody("audio/aac".toMediaType())).build()
-        return parse(authorized("POST", "/recordings", form))
+        val about = mapOf("client_id" to meeting.id, "title" to meeting.title, "started_at" to meeting.startedAt, "seconds" to meeting.seconds)
+        return call { sendRecording(about.mapValues { it.value.toString().toRequestBody() }, MultipartBody.Part.createFormData("audio", "meeting.aac", audio.asRequestBody("audio/aac".toMediaType()))) }
     }
 
-    suspend fun speech(text: String, language: String): ByteArray = request(
-        "POST", "/voice/speak", body("text" to text, "language" to language.takeIf(LANGUAGES::containsKey).orEmpty().ifEmpty { "en-IN" }),
-    )
-
-    @PublishedApi
-    internal suspend fun request(method: String, path: String, body: JsonObject?): ByteArray =
-        authorized(method, path, body?.toBody() ?: if (method == "GET" || method == "DELETE") null else emptyBody())
-
-    private suspend fun authorized(method: String, path: String, body: RequestBody?): ByteArray {
-        val used = accessToken
-        return try {
-            call(method, path, body)
-        } catch (e: ApiException) {
-            if (e.status != 401) throw e
-            refreshLock.withLock { if (accessToken == used) keep(parse(call("POST", "/auth/refresh", emptyBody()))) }
-            call(method, path, body)
-        }
-    }
+    suspend fun speech(text: String, language: String): ByteArray =
+        call { speak(body("text" to text, "language" to language.takeIf(LANGUAGES::containsKey).orEmpty().ifEmpty { "en-IN" })) }.bytes()
 
     private fun keep(session: Session): User {
         accessToken = session.accessToken
         return session.user
     }
 
-    private suspend fun call(method: String, path: String, body: RequestBody?): ByteArray = withContext(Dispatchers.IO) {
-        val url = "$server/api/v1$path".toHttpUrlOrNull() ?: throw ApiException("$server is not a valid server address.", 0)
-        val request = Request.Builder().url(url).method(method, body)
-        accessToken?.let { request.header("Authorization", "Bearer $it") }
-        try {
-            http.newCall(request.build()).execute().use { response ->
-                val bytes = response.body.bytes()
-                if (!response.isSuccessful) throw ApiException(errorIn(bytes), response.code)
-                bytes
+    private fun errorIn(text: String): String =
+        (fromJson<Fields>(text)?.get("error") as? Map<*, *>)?.get("message") as? String ?: "Something went wrong."
+}
+
+/** Moshi, except that an answer it cannot read becomes an [ApiException] too. Nulls are sent: they clear a field. */
+private object Readable : Converter.Factory() {
+    private val json = MoshiConverterFactory.create(moshi).withNullSerialization()
+
+    override fun requestBodyConverter(type: Type, parameters: Array<out Annotation>, method: Array<out Annotation>, retrofit: Retrofit) =
+        json.requestBodyConverter(type, parameters, method, retrofit)
+
+    override fun responseBodyConverter(type: Type, annotations: Array<out Annotation>, retrofit: Retrofit): Converter<ResponseBody, *>? {
+        val read = json.responseBodyConverter(type, annotations, retrofit) ?: return null
+        return Converter<ResponseBody, Any?> {
+            try {
+                read.convert(it)
+            } catch (e: Exception) {
+                if (e !is JsonDataException && e !is JsonEncodingException && e !is java.time.DateTimeException) throw e
+                Log.e("DOIT", "unreadable reply", e)
+                throw ApiException("DOIT sent something this version can't read. Please update the app.", -1)
             }
-        } catch (_: IOException) {
-            throw ApiException("Can't reach DOIT at $server. Check your connection.", 0)
         }
     }
-
-    private fun errorIn(bytes: ByteArray): String = runCatching {
-        json.parseToJsonElement(bytes.decodeToString()).jsonObject["error"]!!.jsonObject["message"]!!.jsonPrimitive.content
-    }.getOrDefault("Something went wrong.")
-
-    private fun emptyBody() = ByteArray(0).toRequestBody()
-    private fun JsonObject.toBody() = toString().toRequestBody(JSON_TYPE)
-}
-
-inline fun <reified T> parse(bytes: ByteArray): T = try {
-    json.decodeFromString(bytes.decodeToString())
-} catch (e: IllegalArgumentException) { // also covers SerializationException
-    Log.e("DOIT", "unreadable reply", e)
-    throw ApiException("DOIT sent something this version can't read. Please update the app.", -1)
-}
-
-/** Builds a JSON object. Property names are written exactly as the backend expects them. */
-fun body(vararg fields: Pair<String, Any?>): JsonObject = buildJsonObject {
-    for ((name, value) in fields) put(name, value.toJson())
-}
-
-private fun Any?.toJson(): JsonElement = when (this) {
-    null -> JsonNull
-    is JsonElement -> this
-    is Boolean -> JsonPrimitive(this)
-    is Number -> JsonPrimitive(this)
-    is List<*> -> JsonArray(map { it.toJson() })
-    else -> JsonPrimitive(toString())
 }

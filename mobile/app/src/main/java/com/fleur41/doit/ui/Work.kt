@@ -1,5 +1,16 @@
 package com.fleur41.doit.ui
 
+import java.io.IOException
+import kotlinx.coroutines.launch
+import com.fleur41.doit.data.write
+import com.fleur41.doit.data.saveToDownloads
+import com.fleur41.doit.data.fileName
+import com.fleur41.doit.data.TEXT_FILE
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.material.icons.rounded.Download
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.compose.rememberLauncherForActivityResult
+import android.os.Build
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -30,7 +41,7 @@ import com.fleur41.doit.data.body
 
 /** Text that DOIT wrote, ready to copy or to pass to any other app, such as email or WhatsApp. */
 @Composable
-fun WorkText(text: String) {
+fun WorkText(app: AppModel, title: String, text: String) {
     val context = LocalContext.current
     SelectionContainer {
         Txt(text, Modifier.fillMaxWidth().background(Palette.Raised, RoundedCornerShape(18.dp)).padding(16.dp), size = 14)
@@ -46,6 +57,7 @@ fun WorkText(text: String) {
             if (subject != null) send.putExtra(Intent.EXTRA_SUBJECT, subject)
             context.startActivity(Intent.createChooser(send, null))
         }, Modifier.weight(1f), Kind.Soft, Icons.Rounded.Share, small = true)
+        IconBtn(Icons.Rounded.Download, "Save on this phone", onClick = rememberSaving(app, title, text))
     }
 }
 
@@ -62,7 +74,7 @@ fun TaskWork(app: AppModel, task: Task, busy: Boolean) {
     var note by rememberSaveable { mutableStateOf("") }
     var questions by remember(task.id) { mutableStateOf(emptyList<String>()) }
     fun run(instructions: String, mayAsk: Boolean = true) =
-        app.change({ post<Task>("/tasks/${task.id}/do", body("instructions" to instructions, "may_ask" to mayAsk)) }) {
+        app.change({ doTask(task.id, body("instructions" to instructions, "may_ask" to mayAsk)) }) {
             questions = it.questions
             if (questions.isEmpty()) note = ""
         }
@@ -77,9 +89,37 @@ fun TaskWork(app: AppModel, task: Task, busy: Boolean) {
             Modifier.fillMaxWidth(), icon = Icons.Rounded.AutoAwesome, working = busy,
         )
     }
-    if (task.output.isNotEmpty()) WorkText(task.output)
+    if (task.output.isNotEmpty()) WorkText(app, task.title, task.output)
     if (task.done) return
     val written = task.output.isNotEmpty()
     Field(if (written) "What should change?" else "Anything DOIT should know? (optional)", note, { note = it.take(2000) })
     Btn(if (written) "Do it again" else "Do it for me", { run(note.trim()) }, Modifier.fillMaxWidth(), icon = Icons.Rounded.AutoAwesome, working = busy)
+}
+
+/** Saves in Downloads/DOIT. Before Android 10, asks where to put the file. */
+@Composable
+private fun rememberSaving(app: AppModel, title: String, text: String): () -> Unit {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    fun save(action: suspend () -> String) {
+        scope.launch {
+            app.notify(
+                try {
+                    action()
+                } catch (_: IOException) {
+                    "This phone could not save the file. Check that it has free space."
+                },
+            )
+        }
+    }
+    val pick = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument(TEXT_FILE)) { file ->
+        if (file != null) save {
+            write(context, file, text)
+            "Saved."
+        }
+    }
+    return {
+        if (Build.VERSION.SDK_INT >= 29) save { "Saved as ${saveToDownloads(context, title, text)} in Downloads, folder DOIT." }
+        else pick.launch(fileName(title))
+    }
 }

@@ -126,12 +126,12 @@ fun Warnings(items: List<String>) {
 fun LivePlan(app: AppModel, plan: Plan, zone: ZoneId, openFocus: () -> Unit) = Timeline(
     plan.blocks, zone,
     onFocus = { app.startFocus(it.taskId, then = openFocus) },
-    onSkip = { b -> app.change({ send("POST", "/planner/blocks/${b.id}/missed") }) },
+    onSkip = { b -> app.change({ skipBlock(b.id!!) }) },
 )
 
 @Composable
 fun ProposalCard(app: AppModel, plan: Plan, zone: ZoneId, busy: Boolean) = Panel(line = Palette.Violet) {
-    fun decide(action: String) = app.change({ send("POST", "/planner/plans/${plan.id}/$action") }) {
+    fun decide(action: String) = app.change({ decidePlan(plan.id, action) }) {
         if (action == "approve") app.notify("Your plan is set.")
     }
     Column {
@@ -158,6 +158,6 @@ fun RecoveryCard(app: AppModel, missed: List<Block>, busy: Boolean, openPlanner:
                 Txt("DOIT can find a new time that fits around the rest.", size = 13, color = Palette.Muted, align = TextAlign.Start)
             }
         }
-        Btn("Find a new time", { app.change({ post<Plan>("/planner/recover", com.fleur41.doit.data.body("available_minutes" to null, "busy" to app.busyTimes())) }) { openPlanner(it.planDate) } }, Modifier.fillMaxWidth(), enabled = !busy)
+        Btn("Find a new time", { app.change({ recover(com.fleur41.doit.data.body("available_minutes" to null, "busy" to app.busyTimes())) }) { openPlanner(it.planDate) } }, Modifier.fillMaxWidth(), enabled = !busy)
     }
 }

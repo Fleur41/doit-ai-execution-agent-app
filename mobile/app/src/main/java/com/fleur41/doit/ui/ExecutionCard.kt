@@ -32,13 +32,8 @@ import com.fleur41.doit.data.Preview
 import com.fleur41.doit.data.TaskDraft
 import com.fleur41.doit.data.dueLabel
 import com.fleur41.doit.data.duration
-import kotlinx.serialization.json.JsonArray
-import kotlinx.serialization.json.JsonElement
-import kotlinx.serialization.json.JsonNull
-import kotlinx.serialization.json.JsonPrimitive
 import java.time.OffsetDateTime
 import java.time.LocalDate
-import kotlinx.serialization.json.JsonObject
 import java.time.ZoneId
 
 private val TOOLS = mapOf(
@@ -77,8 +72,8 @@ fun ExecutionCard(e: Execution, app: AppModel, zone: ZoneId, busy: Boolean, open
     val chat = app.chat
     var editing by remember(e.id) { mutableStateOf(false) }
     val preview = e.preview
-    val written = (e.result?.get("text") as? JsonPrimitive)?.content
-    if (e.tool == "do_work" && e.status == ExecutionStatus.Executed && written != null) return Panel { WorkText(written) }
+    val written = e.result?.get("text") as? String
+    if (e.tool == "do_work" && e.status == ExecutionStatus.Executed && written != null) return Panel { WorkText(app, e.summary, written) }
     if (e.result?.containsKey("questions") == true) return // the reply asks them
     if (preview == null) {
         val label = TOOLS[e.tool] ?: e.tool.replace('_', ' ')
@@ -88,12 +83,12 @@ fun ExecutionCard(e: Execution, app: AppModel, zone: ZoneId, busy: Boolean, open
     if (e.status == ExecutionStatus.Rejected) return Receipt(e.status, "Declined: ${e.summary}")
     val onPhone = preview is Preview.AppMessage || preview is Preview.OpenApp || preview is Preview.Record || preview is Preview.Text || preview is Preview.Email || preview is Preview.Meeting
     if (onPhone && e.status == ExecutionStatus.Executed) {
-        val sentTo = (e.result?.get("to") as? JsonPrimitive)?.content
+        val sentTo = e.result?.get("to") as? String
         return Receipt(e.status, if (sentTo != null) "Sent to $sentTo: ${e.summary}" else if (preview is Preview.AppMessage) "Opened in ${preview.app}: ${e.summary}" else if (preview is Preview.Email) "Opened in your email app: ${e.summary}" else "Done: ${e.summary}")
     }
     if (onPhone) return DeviceAction(app, e, zone, busy) { open("meetings") }
     if (e.status == ExecutionStatus.Executed) {
-        val day = ((e.result?.get("plan") as? JsonObject)?.get("plan_date") as? JsonPrimitive)?.content
+        val day = (e.result?.get("plan") as? Map<*, *>)?.get("plan_date") as? String
         val planned = day != null
         return Receipt(e.status, "Done: ${e.summary}", if (planned) "Open planner" else "Open tasks") {
             if (day != null) app.openDay(LocalDate.parse(day).takeIf { it != LocalDate.now(zone) })
@@ -138,7 +133,7 @@ private fun PreviewBody(preview: Preview, zone: ZoneId) {
             Txt("${key.replace('_', ' ')}: ${show(key, value, zone)}", color = Palette.Muted)
         }
         is Preview.AppMessage, is Preview.OpenApp, is Preview.Record, is Preview.Text, is Preview.Email, is Preview.Meeting -> Unit // shown by DeviceAction
-        Preview.Delete -> Txt("This can't be undone.", color = Palette.Muted)
+        is Preview.Delete -> Txt("This can't be undone.", color = Palette.Muted)
     }
 }
 
@@ -155,12 +150,12 @@ private fun DraftRow(t: TaskDraft, zone: ZoneId) = Row(horizontalArrangement = A
     }
 }
 
-private fun show(key: String, value: JsonElement, zone: ZoneId): String = when {
-    value is JsonNull -> "none"
-    value is JsonArray -> value.joinToString { show("", it, zone) }
-    value is JsonPrimitive && key == "deadline" -> dueLabel(OffsetDateTime.parse(value.content).toInstant(), zone)
-    value is JsonPrimitive -> value.content.replace('_', ' ')
-    else -> value.toString()
+internal fun show(key: String, value: Any?, zone: ZoneId): String = when {
+    value == null -> "none"
+    value is List<*> -> value.joinToString { show("", it, zone) }
+    value is String && key == "deadline" -> dueLabel(OffsetDateTime.parse(value).toInstant(), zone)
+    value is Double && value % 1 == 0.0 -> "${value.toLong()}" // Moshi reads every number as a Double
+    else -> value.toString().replace('_', ' ')
 }
 
 @Composable

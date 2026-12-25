@@ -34,9 +34,10 @@ fun Settings(app: AppModel, user: User, busy: Boolean, onBack: () -> Unit) = Pag
         if (name.isNotBlank() && name.trim() != user.fullName) Btn("Save name", { app.saveName(name) }, Modifier.fillMaxWidth(), Kind.Soft, enabled = !busy)
     }
     val theme by app.theme.collectAsState()
+    val server by app.server.collectAsState()
     Panel {
         Txt("Appearance", weight = FontWeight.SemiBold)
-        Choice(listOf(Theme.Light to "Light", Theme.Dark to "Dark", Theme.Automatic to "Automatic"), theme, app::useTheme)
+        Choice(listOf(Theme.Light to "Light", Theme.Dark to "Dark", Theme.Automatic to "Automatic"), theme ?: Theme.Dark, app::useTheme)
     }
     DayForm(prefs) { prefs = it }
     Panel {
@@ -63,14 +64,14 @@ fun Settings(app: AppModel, user: User, busy: Boolean, onBack: () -> Unit) = Pag
                 Modifier.fillMaxWidth(), working = busy,
             )
             if (it.email != null) Btn(if (sure) "Tap again to disconnect" else "Disconnect", {
-                if (sure) app.change({ send("DELETE", "/google") })
+                if (sure) app.change({ disconnectGoogle() })
                 sure = !sure
             }, Modifier.fillMaxWidth(), if (sure) Kind.Danger else Kind.Ghost, enabled = !busy, small = true)
         }
     }
     Btn("Save settings", { app.savePreferences(prefs.fields()) { app.notify("Settings saved.") } }, Modifier.fillMaxWidth(), working = busy)
     Btn("Sign out", app::signOut, Modifier.fillMaxWidth(), Kind.Soft)
-    Txt("Times are in ${prefs.timezone}. Connected to ${app.api.server}", Modifier.fillMaxWidth(), 12, color = Palette.Muted, align = TextAlign.Center)
+    Txt("Times are in ${prefs.timezone}. Connected to $server", Modifier.fillMaxWidth(), 12, color = Palette.Muted, align = TextAlign.Center)
 }
 
 @Composable

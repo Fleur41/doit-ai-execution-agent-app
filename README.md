@@ -110,6 +110,21 @@ make mic              # emulator only: lets it hear your computer's microphone
 Run `make mic` again after restarting the emulator. For a hosted backend, build with
 `./gradlew assembleDebug -PdoitServer=https://your-server`. There is no iPhone app; the web app fits phone screens.
 
+Without a connection, today's plan and your tasks stay readable. Recordings wait on the phone and are sent once the server can be
+reached. Reminders arrive as notifications, and a running focus timer can be paused or finished from its notification.
+
+| Part | Built with |
+|---|---|
+| Screens and navigation | Jetpack Compose, Navigation 2, one `singleTop` activity |
+| State | Kotlin coroutines and Flows |
+| Requests | Retrofit with OkHttp and Moshi (`data/DoitService.kt`, `data/Api.kt`) |
+| Tasks and today's plan, offline | Room, with Paging 3 for the task lists (`data/Database.kt`, `data/TaskStore.kt`) |
+| Settings and sign-in | DataStore (`data/LocalSettings.kt`) |
+| Background work | WorkManager for reminders and recordings (`work/Jobs.kt`), a foreground service for recording |
+| Notifications | Live timer and action buttons, handled by a broadcast receiver (`alerts/`) |
+| Saved minutes and drafts | Scoped storage, in Downloads/DOIT (`data/Documents.kt`) |
+| Tests | JUnit, Robolectric, MockWebServer |
+
 ## How it works
 
 ```mermaid

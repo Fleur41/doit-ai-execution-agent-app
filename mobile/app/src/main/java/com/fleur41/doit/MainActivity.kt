@@ -1,5 +1,6 @@
 package com.fleur41.doit
 
+import android.Manifest
 import android.app.UiModeManager
 import android.content.Intent
 import android.os.Build
@@ -59,6 +60,8 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import com.fleur41.doit.alerts.SCREEN
+import com.fleur41.doit.alerts.SCREENS
 import com.fleur41.doit.data.User
 import com.fleur41.doit.ui.Assistant
 import com.fleur41.doit.ui.Backdrop
@@ -81,6 +84,7 @@ import com.fleur41.doit.ui.Tasks
 import com.fleur41.doit.ui.Theme
 import com.fleur41.doit.ui.Txt
 import com.fleur41.doit.ui.Welcome
+import com.fleur41.doit.ui.rememberPermissions
 import kotlinx.coroutines.delay
 
 class MainActivity : ComponentActivity() {
@@ -93,7 +97,13 @@ class MainActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        arrived(intent)
+    }
+
+    /** From Google, or from a notification. */
+    private fun arrived(intent: Intent) {
         googleAnswer(intent.data)?.let(app::finishGoogle)
+        intent.getStringExtra(SCREEN)?.takeIf(SCREENS::contains)?.let { app.wanted.value = it }
     }
 
     /** The first moment of the next start, before DOIT draws anything itself, then has the right colour too. */
@@ -115,9 +125,10 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        if (savedInstanceState == null) googleAnswer(intent.data)?.let(app::finishGoogle)
+        if (savedInstanceState == null) arrived(intent)
         setContent {
-            val theme by app.theme.collectAsStateWithLifecycle()
+            val saved by app.theme.collectAsStateWithLifecycle()
+            val theme = saved ?: return@setContent
             DoitTheme(theme) {
                 val light = Palette.light
                 LaunchedEffect(light, LocalConfiguration.current.uiMode) { // Android resets the bars when this changes
@@ -195,17 +206,23 @@ private fun SignedIn(app: AppModel, user: User, busy: Boolean) {
         if (TABS.any { it.first == route }) popUpTo("home") { inclusive = route == "home" }
     }
     val back: () -> Unit = { nav.popBackStack() }
+    val wanted by app.wanted.collectAsStateWithLifecycle()
+    LaunchedEffect(wanted) {
+        wanted?.let(::open)
+        app.wanted.value = null
+    }
+    AskForNotifications(app, user)
     Box(Modifier.background(Palette.Background)) {
         NavHost(nav, "home") {
             composable("home") { Home(app, user, work, busy, ::open) }
-            composable("tasks") { Tasks(app, user, work, busy, ::open) }
+            composable("tasks") { Tasks(app, user, busy, ::open) }
             composable("planner") { Planner(app, user, work, busy) { open("focus") } }
             composable("progress") { Progress(app, work) }
             composable("assistant") { Assistant(app, user, busy, back, ::open) }
             composable("focus") { Focus(app, user, work, busy, back) }
             composable("meetings") { MeetingMinutes(app, user, busy, back) { open("assistant") } }
             composable("settings") { Settings(app, user, busy, back) }
-            composable("task?id={id}") { TaskEditor(app, user, work, it.arguments?.getString("id"), busy, back) }
+            composable("task?id={id}") { TaskEditor(app, user, it.arguments?.getString("id"), busy, back) }
         }
         val route = nav.currentBackStackEntryAsState().value?.destination?.route
         if (TABS.any { it.first == route }) BottomBar(route) { open(it) }
@@ -238,4 +255,12 @@ private fun BoxScope.BottomBar(route: String?, open: (String) -> Unit) = Box(
         tab(2)
         tab(3)
     }
+}
+
+/** Asked once, after signing in. Later it can be changed in the phone's settings. */
+@Composable
+private fun AskForNotifications(app: AppModel, user: User) {
+    if (Build.VERSION.SDK_INT < 33 || !user.preferences.remindersEnabled) return
+    val ask = rememberPermissions(app, Manifest.permission.POST_NOTIFICATIONS) {}
+    LaunchedEffect(Unit) { if (!app.phone.may(Manifest.permission.POST_NOTIFICATIONS) && app.settings.firstTimeAskingForNotifications()) ask() }
 }

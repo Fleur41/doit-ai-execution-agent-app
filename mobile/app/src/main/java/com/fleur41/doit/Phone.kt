@@ -62,16 +62,9 @@ data class Contact(val name: String, val address: String)
 
 /** The phone's own calendar, contacts, text messages and email app. Contacts never leave the phone. */
 class Phone(private val context: Context) {
-    private val finished = context.getSharedPreferences("finished-actions", Context.MODE_PRIVATE)
-
     fun may(permission: String) = context.checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED
 
     val canText get() = context.packageManager.hasSystemFeature(PackageManager.FEATURE_TELEPHONY)
-
-    /** Actions that ran, even if telling the server failed. A second tap must not send a text twice. */
-    fun hasFinished(action: String) = finished.getBoolean(action, false)
-
-    fun setFinished(action: String) = finished.edit().putBoolean(action, true).apply()
 
     /** Meetings from today on, or null when the calendar is not connected. */
     suspend fun meetings(): List<CalendarEvent>? = withContext(Dispatchers.IO) {

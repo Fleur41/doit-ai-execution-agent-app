@@ -16,12 +16,14 @@ import android.os.IBinder
 import android.os.Looper
 import com.fleur41.doit.MainActivity
 import com.fleur41.doit.R
-import com.fleur41.doit.data.InstantSerializer
-import com.fleur41.doit.data.json
+import com.fleur41.doit.data.fromJson
+import com.fleur41.doit.data.toJson
+import com.fleur41.doit.work.Jobs
+import com.squareup.moshi.Json
+import com.squareup.moshi.JsonClass
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.serialization.Serializable
 import java.io.File
 import java.time.Duration
 import java.time.Instant
@@ -33,8 +35,8 @@ private const val STOP = "stop"
 private const val TITLE = "title"
 
 /** A meeting recorded on this phone. It stays here until the server has it, also if the app is closed meanwhile. */
-@Serializable
-data class MeetingFile(val id: String, val title: String, @Serializable(InstantSerializer::class) val startedAt: Instant, val seconds: Int = 0)
+@JsonClass(generateAdapter = true)
+data class MeetingFile(val id: String, val title: String, @Json(name = "started_at") val startedAt: Instant, val seconds: Int = 0)
 
 /** `silenced`: Android gives the microphone to another app, such as a call, and this recording gets nothing.
  * `soundless`: nothing at all has come from the microphone since the start. */
@@ -107,6 +109,7 @@ class MeetingService : Service() {
         if (meeting != null) {
             save(this, meeting.copy(seconds = Duration.between(meeting.startedAt, Instant.now()).seconds.toInt().coerceAtLeast(1)))
             _state.value = null
+            Jobs.sendRecordings(this)
         }
     }
 
@@ -115,7 +118,7 @@ class MeetingService : Service() {
             .createNotificationChannel(NotificationChannel(CHANNEL, "Meeting recording", NotificationManager.IMPORTANCE_LOW))
         val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
         val stop = PendingIntent.getService(this, 1, Intent(this, MeetingService::class.java).setAction(STOP), PendingIntent.FLAG_IMMUTABLE)
-        return Notification.Builder(this, CHANNEL).setSmallIcon(R.drawable.ic_check).setContentTitle("Recording ${title.ifEmpty { "the meeting" }}")
+        return Notification.Builder(this, CHANNEL).setSmallIcon(R.drawable.ic_notification).setContentTitle("Recording ${title.ifEmpty { "the meeting" }}")
             .setContentText("DOIT writes the minutes when you stop.").setContentIntent(open).setOngoing(true).setUsesChronometer(true)
             .addAction(Notification.Action.Builder(null, "Stop", stop).build()).build()
     }
@@ -144,11 +147,11 @@ class MeetingService : Service() {
 
         private fun about(context: Context, id: String) = File(folder(context), "$id.json")
 
-        private fun save(context: Context, meeting: MeetingFile) = about(context, meeting.id).writeText(json.encodeToString(meeting))
+        private fun save(context: Context, meeting: MeetingFile) = about(context, meeting.id).writeText(meeting.toJson())
 
         /** Finished recordings that the server does not have yet. */
         fun waiting(context: Context): List<MeetingFile> = folder(context).listFiles { f -> f.extension == "json" }.orEmpty()
-            .mapNotNull { f -> runCatching { json.decodeFromString<MeetingFile>(f.readText()) }.getOrNull() }
+            .mapNotNull { f -> fromJson<MeetingFile>(f.readText()) }
             .filter { it.id != _state.value?.file?.id }
             .map { m ->
                 // The phone switched off while recording: the length comes from the last write.

@@ -64,7 +64,7 @@ fun SignIn(app: AppModel, startCreating: Boolean, onBack: () -> Unit) {
     var name by rememberSaveable { mutableStateOf("") }
     var email by rememberSaveable { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
-    var server by rememberSaveable { mutableStateOf(app.api.server) }
+    var server by rememberSaveable { mutableStateOf(app.server.value) }
     var showServer by rememberSaveable { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var working by remember { mutableStateOf(false) }
@@ -80,10 +80,10 @@ fun SignIn(app: AppModel, startCreating: Boolean, onBack: () -> Unit) {
         if (error != null || working) return
         working = true
         scope.launch {
-            if (server != app.api.server) app.api.server = server
+            if (server != app.server.value) app.settings.setServer(server)
             val login = arrayOf<Pair<String, Any?>>("email" to email.trim(), "password" to password)
-            error = if (creating) app.signIn("/auth/register", body(*login, "full_name" to name.trim(), "timezone" to ZoneId.systemDefault().id))
-            else app.signIn("/auth/login", body(*login))
+            error = if (creating) app.signIn { register(body(*login, "full_name" to name.trim(), "timezone" to ZoneId.systemDefault().id)) }
+            else app.signIn { login(body(*login)) }
             working = false
         }
     }

@@ -1,7 +1,6 @@
 package com.fleur41.doit.ui
 
 import com.fleur41.doit.data.body
-import com.fleur41.doit.data.Message
 import com.fleur41.doit.data.Commitment
 import java.time.ZoneId
 import java.time.Instant
@@ -27,6 +26,7 @@ import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.LocalFireDepartment
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.Notifications
@@ -92,6 +92,15 @@ fun Home(app: AppModel, user: User, work: Work, busy: Boolean, open: (String) ->
         }
     }
 
+    if (work.error != null && work.savedAt != null) Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(Palette.Orange.copy(alpha = 0.13f)).padding(start = 16.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
+        Arrangement.spacedBy(8.dp), Alignment.CenterVertically,
+    ) {
+        Icon(Icons.Rounded.CloudOff, null, Modifier.size(20.dp), Palette.Orange)
+        Txt("DOIT can't be reached. Saved ${dueLabel(work.savedAt, zone, now)}.", Modifier.weight(1f), size = 13)
+        Btn("Try again", app::reload, kind = Kind.Ghost, small = true)
+    }
+
     androidx.compose.material3.Text(
         buildAnnotatedString {
             append("What do you ")
@@ -114,7 +123,8 @@ fun Home(app: AppModel, user: User, work: Work, busy: Boolean, open: (String) ->
         Arrangement.spacedBy(20.dp), Alignment.CenterVertically,
     ) {
         Ring(116.dp, (today?.completionRate ?: 0.0).toFloat()) {
-            Txt(if (today == null) "–" else "${today.tasksCompleted}/${today.tasksPlanned}", size = 26, weight = FontWeight.Bold)
+            val count = if (today == null) "–" else "${today.tasksCompleted}/${today.tasksPlanned}"
+            Txt(count, size = if (count.length > 5) 19 else 26, weight = FontWeight.Bold)
         }
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Txt(local.toLocalDate().show("EEE, d MMM"), size = 13, color = Palette.Lilac)
@@ -175,7 +185,7 @@ fun Home(app: AppModel, user: User, work: Work, busy: Boolean, open: (String) ->
 
     if (reminders) Sheet("Reminders", {
         reminders = false
-        if ((work.reminders?.unread ?: 0) > 0) app.change({ send("POST", "/reminders/read") })
+        app.readReminders()
     }) {
         val items = work.reminders?.items.orEmpty()
         if (items.isEmpty()) Txt("Nothing yet. Reminders about your plan appear here.", color = Palette.Muted)
@@ -205,12 +215,12 @@ private fun WaitingFor(app: AppModel, c: Commitment, zone: ZoneId, now: Instant,
     )
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Btn("Remind ${c.person}", {
-            app.change({ post<Message>("/commitments/${c.id}/nudge") }) {
+            app.change({ nudge(c.id) }) {
                 app.chat.open(it.conversationId)
                 openChat()
             }
         }, Modifier.weight(1f), Kind.Soft, enabled = !busy, small = true)
-        Btn("Done", { app.change({ send("PATCH", "/commitments/${c.id}", body("done" to true)) }) }, Modifier.weight(1f), Kind.Ghost, Icons.Rounded.CheckCircle, enabled = !busy, small = true)
+        Btn("Done", { app.change({ changeCommitment(c.id, body("done" to true)) }) }, Modifier.weight(1f), Kind.Ghost, Icons.Rounded.CheckCircle, enabled = !busy, small = true)
     }
 }
 

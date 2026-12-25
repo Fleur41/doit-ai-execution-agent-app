@@ -1,0 +1,72 @@
+package com.fleur41.doit.alerts
+
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import com.fleur41.doit.DoitApp
+import com.fleur41.doit.data.ApiException
+import com.fleur41.doit.data.body
+import com.fleur41.doit.doit
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
+
+internal const val PAUSE = "pause"
+internal const val RESUME = "resume"
+internal const val FINISH = "finish"
+internal const val FINISH_TASK = "finish-task"
+internal const val START_TASK = "start-task"
+internal const val COMPLETE_TASK = "complete-task"
+internal const val FOCUS_ENDED = "focus-ended"
+internal const val TAG = "tag"
+internal const val SESSION = "session"
+internal const val TITLE = "title"
+
+private const val LIMIT_MS = 9_000L // Android gives a receiver ten seconds
+
+/** Carries out the notification buttons without opening the app. */
+class AlertReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        val app = context.doit
+        val pending = goAsync()
+        CoroutineScope(Dispatchers.Default).launch {
+            try {
+                val finished = withTimeoutOrNull(LIMIT_MS) { if (intent.action == FOCUS_ENDED) focusEnded(app, intent) else press(app, intent) }
+                if (finished == null) if (intent.action == FOCUS_ENDED) app.alerts.timeUp(intent.getStringExtra(SESSION).orEmpty(), intent.getStringExtra(TITLE))
+                else app.alerts.failed("DOIT took too long to answer. Open it to try again.")
+            } catch (e: ApiException) {
+                app.alerts.failed(e.message.orEmpty())
+            } finally {
+                app.changed.tryEmit(Unit)
+                pending.finish()
+            }
+        }
+    }
+
+    private suspend fun press(app: DoitApp, intent: Intent) {
+        val id = intent.data?.schemeSpecificPart ?: return
+        when (intent.action) {
+            PAUSE, RESUME -> app.alerts.focus(app.api.call { changeFocus(id, intent.action!!) })
+            FINISH, FINISH_TASK -> {
+                app.api.call { changeFocus(id, "finish", body("complete_task" to (intent.action == FINISH_TASK))) }
+                app.alerts.focus(null)
+            }
+            START_TASK -> app.alerts.focus(app.api.call { startFocus(body("task_id" to id)) })
+            COMPLETE_TASK -> app.api.call { changeTask(id, body("status" to "completed")) }
+        }
+        intent.getStringExtra(TAG)?.let(app.alerts::dismiss)
+    }
+
+    /** The session may have been paused or finished on the web meanwhile. Without a connection, the alarm rings anyway. */
+    private suspend fun focusEnded(app: DoitApp, intent: Intent) {
+        val session = intent.getStringExtra(SESSION) ?: return
+        try {
+            val current = app.api.call { activeFocus() }.body()
+            if (current?.id != session || current.pausedAt != null) return app.alerts.focus(current)
+        } catch (_: ApiException) {
+            // rings anyway
+        }
+        app.alerts.timeUp(session, intent.getStringExtra(TITLE))
+    }
+}

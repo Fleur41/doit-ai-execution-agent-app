@@ -74,8 +74,8 @@ private fun Running(app: AppModel, s: FocusSession, busy: Boolean) = Centered {
         view.keepScreenOn = true
         onDispose { view.keepScreenOn = false }
     }
-    fun act(action: String, vararg fields: Pair<String, Any?>) = app.change({ send("POST", "/focus/sessions/${s.id}/$action", body(*fields)) })
-    fun finish(rest: Boolean, vararg fields: Pair<String, Any?>) = app.change({ send("POST", "/focus/sessions/${s.id}/finish", body(*fields)) }) {
+    fun act(action: String, vararg fields: Pair<String, Any?>) = app.change({ changeFocus(s.id, action, body(*fields)) })
+    fun finish(rest: Boolean, vararg fields: Pair<String, Any?>) = app.change({ changeFocus(s.id, "finish", body(*fields)) }) {
         app.breakUntil.value = if (rest && s.breakMinutes > 0) Instant.now().plusSeconds(s.breakMinutes * 60L) else null
     }
 
