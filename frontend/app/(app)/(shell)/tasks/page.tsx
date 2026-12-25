@@ -225,6 +225,14 @@ function TaskRow({ task, onEdit, onDelete }: { task: Task; onEdit: () => void; o
               </span>
             )}
           </p>
+          {task.steps.length > 0 && !done && (
+            <span className="mt-2 mb-1 block h-1.5 overflow-hidden rounded-full bg-muted" aria-hidden>
+              <span
+                className="fill-accent-gradient block h-full rounded-full transition-[width] duration-300"
+                style={{ width: `${(stepsDone / task.steps.length) * 100}%` }}
+              />
+            </span>
+          )}
         </div>
         {task.steps.length > 0 && (
           <Button variant="ghost" size="sm" onClick={() => setOpen(!open)} aria-expanded={open}>
