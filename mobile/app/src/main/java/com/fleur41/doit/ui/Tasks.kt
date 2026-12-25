@@ -1,5 +1,8 @@
 package com.fleur41.doit.ui
 
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.runtime.collectAsState
 import androidx.compose.ui.graphics.Color
 import kotlinx.coroutines.delay
@@ -213,6 +216,7 @@ private fun TaskCard(app: AppModel, t: Task, zone: ZoneId, busy: Boolean, open: 
                 Txt(duration(t.estimatedMinutes) + steps + if (t.output.isEmpty()) "" else " · work ready", size = 13, color = Palette.Muted)
                 if (t.deadline != null && !t.done) Txt((if (overdue) "Overdue: " else "Due ") + dueLabel(t.deadline, zone, now), size = 13, color = if (overdue) Palette.Red else Palette.Muted)
             }
+            if (t.steps.isNotEmpty() && !t.done) StepsBar(t.steps.count { it.isDone } / t.steps.size.toFloat())
         }
         if (!t.done) IconBtn(Icons.Rounded.PlayArrow, "Focus on ${t.title}", enabled = !busy) { app.startFocus(t.id) { open("focus") } }
     }
@@ -226,6 +230,15 @@ private fun TaskCard(app: AppModel, t: Task, zone: ZoneId, busy: Boolean, open: 
         }
         TaskWork(app, t, busy)
         Btn("Edit task", { open("task?id=${t.id}") }, Modifier.fillMaxWidth(), Kind.Soft, Icons.Rounded.Edit, small = true)
+    }
+}
+
+/** How far along a task is. The card also says it in words, so a screen reader does not need the bar. */
+@Composable
+private fun StepsBar(done: Float) {
+    val width by animateFloatAsState(done, label = "steps")
+    Box(Modifier.padding(top = 2.dp).fillMaxWidth().height(6.dp).clip(CircleShape).background(Palette.Raised)) {
+        Box(Modifier.fillMaxWidth(width).fillMaxHeight().background(Palette.Accent, CircleShape))
     }
 }
 
