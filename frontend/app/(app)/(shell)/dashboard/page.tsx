@@ -25,6 +25,7 @@ import { toast } from "sonner";
 
 import { LivePlan, ProposalCard, RecoveryBanner } from "@/components/app/plan-cards";
 import { Ring } from "@/components/app/ring";
+import { SuggestionCard } from "@/components/app/suggestion-card";
 import { TaskDialog } from "@/components/app/task-dialog";
 import { WaitingFor } from "@/components/app/waiting-for";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -39,10 +40,12 @@ import { errorMessage } from "@/lib/api";
 import { focusRemaining } from "@/lib/focus";
 import { calendarDay, clock, dayKey, dueLabel, duration, eventsOn, shiftDay, time } from "@/lib/format";
 import { handOff } from "@/lib/handoff";
+import { suggest } from "@/lib/suggestion";
 import {
   useActiveFocus,
   useCommitments,
   useMeetings,
+  useNextTask,
   usePlanDay,
   useReminders,
   useSaveTask,
@@ -61,6 +64,7 @@ export default function DashboardPage() {
   const { data: summary } = useSummary(7);
   const { data: open } = useTasks("open");
   const { data: focus } = useActiveFocus();
+  const { data: first } = useNextTask();
   const { data: reminders } = useReminders();
   const { data: owed } = useCommitments();
   const start = useStartFocus();
@@ -70,6 +74,8 @@ export default function DashboardPage() {
   const today = summary?.today;
   const day = dayKey(new Date(now), timezone);
   const next = plan?.active?.blocks.find((b) => b.kind === "task" && b.status === "scheduled" && Date.parse(b.ends_at) > now);
+  // `focus` is null when no session runs, and undefined until that is known.
+  const suggestion = focus === null && suggest(plan, first, summary?.hours ?? [], user.preferences.focus_minutes, now, timezone);
   const goals = open?.items.filter((t) => t.steps.length > 0).slice(0, 4) ?? [];
 
   return (
@@ -131,6 +137,7 @@ export default function DashboardPage() {
       </form>
 
       {plan && !plan.proposal && <RecoveryBanner missed={plan.missed} />}
+      {suggestion && <SuggestionCard suggestion={suggestion} />}
 
       <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-6 xl:grid-cols-[minmax(0,1fr)_22rem]">
         <div className="grid min-w-0 gap-6">

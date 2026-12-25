@@ -50,6 +50,14 @@ export const useCategories = (status: "open" | "completed") =>
     placeholderData: (previous) => previous,
   });
 
+/** The most important open task, by the same order that DOIT plans with. */
+export const useNextTask = () =>
+  useQuery({
+    queryKey: ["tasks", "next"],
+    queryFn: () => api.get<Task[]>("/tasks/prioritized"),
+    select: (tasks): Task | undefined => tasks[0],
+  });
+
 export const usePlanDay = (day?: string) =>
   useQuery({
     queryKey: ["plan", day ?? "today"],
