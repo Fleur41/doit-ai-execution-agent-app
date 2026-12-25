@@ -21,6 +21,16 @@ fun duration(minutes: Int): String {
     return if (h == 0) "$m min" else if (m == 0) "${h}h" else "${h}h ${m}m"
 }
 
+/** How much of the day's plan is done, out of 100. Null when nothing was planned. */
+val DayPoint.score get() = completionRate?.let { (it * 100).roundToInt() }
+
+/** Today's score next to yesterday's. A lower one is not called a loss, because the day is not over. */
+fun comparison(today: DayPoint, yesterday: DayPoint?): String? {
+    val before = yesterday?.score ?: return null
+    val now = today.score ?: return "Yesterday: $before"
+    return if (now > before) "+${now - before} from yesterday" else if (now == before) "Same as yesterday" else "Yesterday: $before"
+}
+
 fun duration(minutes: Double) = duration(minutes.roundToInt())
 
 fun Block.minutes() = Duration.between(startsAt, endsAt).toMinutes().toInt()

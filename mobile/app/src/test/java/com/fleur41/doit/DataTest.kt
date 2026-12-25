@@ -129,4 +129,15 @@ class DataTest {
         assertEquals(28, february.size) // starts on a Monday and ends on a Sunday
         assertEquals(LocalDate.parse("2027-01-31"), com.fleur41.doit.data.monthGrid(java.time.YearMonth.of(2027, 2), java.time.DayOfWeek.SUNDAY).first())
     }
+
+    @Test
+    fun theScoreIsComparedWithYesterdayWithoutScolding() {
+        fun day(rate: Double?) = com.fleur41.doit.data.DayPoint(LocalDate.parse("2026-12-24"), 0, 0, rate, 0.0)
+        fun compare(today: Double?, yesterday: Double?) = com.fleur41.doit.data.comparison(day(today), day(yesterday))
+        assertEquals("+25 from yesterday", compare(0.75, 0.5))
+        assertEquals("Same as yesterday", compare(0.667, 0.667))
+        assertEquals("Yesterday: 80", compare(0.1, 0.8))
+        assertEquals("Yesterday: 80", compare(null, 0.8))
+        assertEquals(null, compare(0.5, null))
+    }
 }

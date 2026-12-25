@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -23,6 +24,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -31,12 +33,15 @@ import androidx.compose.ui.unit.dp
 import com.fleur41.doit.AppModel
 import com.fleur41.doit.Work
 import com.fleur41.doit.data.DayPoint
+import com.fleur41.doit.data.comparison
 import com.fleur41.doit.data.duration
+import com.fleur41.doit.data.score
 import com.fleur41.doit.data.show
 import kotlin.math.roundToInt
 
 @Composable
 fun Progress(app: AppModel, work: Work) = Page("Your progress", tabs = true) {
+    work.week?.let { DayScore(it.today, it.trend.getOrNull(it.trend.lastIndex - 1)) }
     val days by app.progressDays.collectAsState()
     Choice(listOf(7 to "7 days", 30 to "30 days"), days, app::openPeriod)
     val data = work.summary
@@ -64,6 +69,31 @@ fun Progress(app: AppModel, work: Work) = Page("Your progress", tabs = true) {
     if (best != null && best.focusMinutes > 0) Panel(fill = Palette.Praise, line = Palette.Green.copy(alpha = 0.3f)) {
         Txt("You focus most around ${(best.hour + 11) % 12 + 1} ${if (best.hour < 12) "am" else "pm"}", weight = FontWeight.Bold)
         Txt("Keep that hour for the hardest thing on your list.", color = Palette.Muted)
+    }
+}
+
+/** Today's score, and how it compares with yesterday. */
+@Composable
+private fun DayScore(today: DayPoint, yesterday: DayPoint?) = Row(
+    Modifier.fillMaxWidth().clip(RoundedCornerShape(28.dp)).background(Brush.linearGradient(Palette.Hero)).padding(20.dp),
+    Arrangement.spacedBy(20.dp), Alignment.CenterVertically,
+) {
+    val score = today.score
+    Ring(116.dp, (score ?: 0) / 100f) {
+        Txt(score?.toString() ?: "–", size = 32, weight = FontWeight.Bold)
+        Txt("Score", size = 12, color = Palette.Muted)
+    }
+    Column(Modifier.weight(1f), Arrangement.spacedBy(6.dp)) {
+        Txt(today.day.show("EEE, d MMM"), size = 13, color = Palette.Lilac)
+        Txt("Today's score", size = 20, weight = FontWeight.Bold)
+        Txt(
+            if (score == null) "Plan your day to get a score." else "${today.tasksCompleted} of ${today.tasksPlanned} tasks done, ${duration(today.focusMinutes)} of focus",
+            size = 13, color = Palette.Muted,
+        )
+        comparison(today, yesterday)?.let {
+            val color = if (it.startsWith("+")) Palette.Green else Palette.Lilac
+            Txt(it, Modifier.background(color.copy(alpha = 0.14f), CircleShape).padding(horizontal = 12.dp, vertical = 4.dp), 13, FontWeight.SemiBold, color)
+        }
     }
 }
 
