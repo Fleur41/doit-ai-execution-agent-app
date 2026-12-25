@@ -29,16 +29,40 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useNow } from "@/hooks/use-now";
 import { useUser } from "@/hooks/use-user";
-import { dueLabel, duration } from "@/lib/format";
-import { useDeleteTask, useSaveTask, useStartFocus, useTasks, useToggleStep } from "@/services/queries";
-import type { Task } from "@/types/api";
+import { dueGroup, dueLabel, duration } from "@/lib/format";
+import { useCategories, useDeleteTask, useSaveTask, useStartFocus, useTasks, useToggleStep } from "@/services/queries";
+import type { Priority, Task } from "@/types/api";
+
+const PRIORITIES: [Priority, string][] = [
+  ["urgent", "bg-destructive"],
+  ["high", "bg-destructive"],
+  ["medium", "bg-warning"],
+  ["low", "bg-success"],
+];
+
+/** Neighbours with the same heading, as one list. Finished tasks have no headings. */
+function grouped(tasks: Task[], heading: (task: Task) => string) {
+  const groups: { heading: string; tasks: Task[] }[] = [];
+  for (const task of tasks) {
+    const name = heading(task);
+    if (groups.at(-1)?.heading === name) groups.at(-1)!.tasks.push(task);
+    else groups.push({ heading: name, tasks: [task] });
+  }
+  return groups;
+}
 
 export default function TasksPage() {
   const [status, setStatus] = useState<"open" | "completed">("open");
   const [search, setSearch] = useState("");
   const [editing, setEditing] = useState<Task | "new" | null>(null);
   const [deleting, setDeleting] = useState<Task | null>(null);
-  const { data, isPending, isError, refetch } = useTasks(status, useDeferredValue(search.trim()));
+  const [priority, setPriority] = useState<Priority>();
+  const [category, setCategory] = useState<string>();
+  const { data, isPending, isError, refetch } = useTasks(status, { q: useDeferredValue(search.trim()), priority, category });
+  const { data: used = [] } = useCategories(status);
+  const categories = category && !used.includes(category) ? [...used, category] : used; // the chosen one stays, so it can be switched off
+  const now = useNow(60_000);
+  const { timezone } = useUser().preferences;
   const remove = useDeleteTask();
 
   return (
@@ -66,6 +90,25 @@ export default function TasksPage() {
           />
         </div>
       </div>
+      <div className="mb-6 flex flex-wrap items-center gap-2">
+        <div role="group" aria-label="Priority" className="flex flex-wrap gap-2">
+          {PRIORITIES.map(([p, color]) => (
+            <FilterChip key={p} on={p === priority} onClick={() => setPriority(p === priority ? undefined : p)}>
+              <span className={cn("size-1.5 rounded-full", color)} />
+              <span className="inline-block first-letter:uppercase">{p}</span>
+            </FilterChip>
+          ))}
+        </div>
+        {(categories.length > 1 || category) && (
+          <div role="group" aria-label="Category" className="flex flex-wrap gap-2 sm:border-l sm:pl-2">
+            {categories.map((c) => (
+              <FilterChip key={c} on={c === category} onClick={() => setCategory(c === category ? undefined : c)}>
+                <span className="inline-block first-letter:uppercase">{c}</span>
+              </FilterChip>
+            ))}
+          </div>
+        )}
+      </div>
 
       {isPending && <Skeleton className="h-64 rounded-2xl" />}
       {isError && (
@@ -78,23 +121,30 @@ export default function TasksPage() {
       )}
       {data && !data.items.length && (
         <p className="panel p-10 text-center text-muted-foreground">
-          {search
-            ? "No tasks match that search."
+          {search.trim() || priority || category
+            ? "No tasks match."
             : status === "open"
               ? "Nothing to do. Add a task, or tell the assistant what's on your mind."
               : "Finished tasks will show up here."}
         </p>
       )}
       {!!data?.items.length && (
-        <ul className="panel divide-y">
-          {data.items.map((t) => (
-            <TaskRow key={t.id} task={t} onEdit={() => setEditing(t)} onDelete={() => setDeleting(t)} />
+        <div className="grid gap-6">
+          {grouped(data.items, (t) => (status === "completed" ? "" : dueGroup(t.deadline, timezone, now))).map(({ heading, tasks }) => (
+            <section key={heading} aria-label={heading || undefined}>
+              {heading && <h2 className={cn("mb-2 px-1 font-semibold", heading === "Overdue" ? "text-destructive" : "text-primary")}>{heading}</h2>}
+              <ul className="panel divide-y">
+                {tasks.map((t) => (
+                  <TaskRow key={t.id} task={t} onEdit={() => setEditing(t)} onDelete={() => setDeleting(t)} />
+                ))}
+              </ul>
+            </section>
           ))}
-        </ul>
+        </div>
       )}
       {data && data.total > data.items.length && (
         <p className="mt-3 text-sm text-muted-foreground">
-          Showing the first {data.items.length} of {data.total}. Search to find the rest.
+          Showing the first {data.items.length} of {data.total}. Search or filter to find the rest.
         </p>
       )}
 
@@ -120,6 +170,22 @@ export default function TasksPage() {
         </DialogContent>
       </Dialog>
     </>
+  );
+}
+
+/** Pressing the chosen one again shows everything. */
+function FilterChip({ on, onClick, children }: { on: boolean; onClick: () => void; children: React.ReactNode }) {
+  return (
+    <button
+      onClick={onClick}
+      aria-pressed={on}
+      className={cn(
+        "flex h-9 items-center gap-2 rounded-full border px-3.5 text-sm font-medium text-muted-foreground hover:bg-muted",
+        on && "border-primary bg-accent text-accent-foreground hover:bg-accent",
+      )}
+    >
+      {children}
+    </button>
   );
 }
 

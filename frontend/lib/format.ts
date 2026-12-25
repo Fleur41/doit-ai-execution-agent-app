@@ -23,6 +23,15 @@ export function dueLabel(iso: string, timeZone: string, now = Date.now()): strin
   return `${date}, ${time(iso, timeZone)}`;
 }
 
+/** The heading an open task belongs under. The server sorts by deadline, so each heading comes up once. */
+export function dueGroup(deadline: string | null, timeZone: string, now: number): string {
+  if (!deadline) return "No deadline";
+  if (Date.parse(deadline) < now) return "Overdue";
+  const today = dayKey(new Date(now), timeZone);
+  const day = dayKey(new Date(deadline), timeZone);
+  return day === today ? "Today" : day === shiftDay(today, 1) ? "Tomorrow" : "Later";
+}
+
 /** Calendar dates such as "2027-01-04" have no timezone, so they are formatted in UTC. */
 export const calendarDay = (day: string, options: Intl.DateTimeFormatOptions) =>
   new Intl.DateTimeFormat(undefined, { ...options, timeZone: "UTC" }).format(new Date(`${day}T00:00:00Z`));

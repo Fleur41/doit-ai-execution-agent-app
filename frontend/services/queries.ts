@@ -16,6 +16,7 @@ import type {
   Page,
   Plan,
   PlanDay,
+  Priority,
   Recording,
   Reminder,
   Summary,
@@ -25,10 +26,27 @@ import type {
   User,
 } from "@/types/api";
 
-export const useTasks = (status: "open" | "completed" | "all", q = "") =>
+export interface TaskFilter {
+  q?: string;
+  priority?: Priority;
+  category?: string;
+}
+
+export const useTasks = (status: "open" | "completed" | "all", { q, priority, category }: TaskFilter = {}) =>
   useQuery({
-    queryKey: ["tasks", status, q],
-    queryFn: () => api.get<Page<Task>>(`/tasks?${new URLSearchParams({ status, limit: "100", ...(q && { q }) })}`),
+    queryKey: ["tasks", status, q, priority, category],
+    queryFn: () =>
+      api.get<Page<Task>>(
+        `/tasks?${new URLSearchParams({ status, limit: "100", ...(q && { q }), ...(priority && { priority }), ...(category && { category }) })}`,
+      ),
+    placeholderData: (previous) => previous,
+  });
+
+/** The categories in use, in lower case and most used first. */
+export const useCategories = (status: "open" | "completed") =>
+  useQuery({
+    queryKey: ["tasks", "categories", status],
+    queryFn: () => api.get<string[]>(`/tasks/categories?status=${status}`),
     placeholderData: (previous) => previous,
   });
 
