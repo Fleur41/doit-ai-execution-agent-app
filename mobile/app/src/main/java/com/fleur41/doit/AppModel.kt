@@ -67,6 +67,8 @@ data class Work(
     val focus: FocusSession? = null,
     val reminders: Reminders? = null,
     val owed: List<Commitment> = emptyList(),
+    /** The most important open task, by the same order that DOIT plans with. */
+    val next: Task? = null,
     val error: String? = null,
     /** When this was loaded. Still shown while the server cannot be reached. */
     val savedAt: Instant? = null,
@@ -250,10 +252,11 @@ class AppModel(app: Application) : AndroidViewModel(app) {
                 val focus = async { api.call { activeFocus() }.body() }
                 val reminders = async { api.call { reminders() } }
                 val owed = async { api.call { commitments() } }
+                val next = async { api.call { prioritized() }.firstOrNull() }
                 if (!_voiceReady.value) _voiceReady.value = api.call { status() }.aiEnabled
                 _work.value = Work(
                     today.await(), (other ?: today).await(), open.await(), week.await(), summary.await(), focus.await(),
-                    reminders.await(), owed.await(), savedAt = Instant.now(),
+                    reminders.await(), owed.await(), next.await(), savedAt = Instant.now(),
                 )
                 keep(_work.value)
             }

@@ -24,12 +24,14 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.VolumeOff
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.LocalFireDepartment
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.Notifications
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
@@ -58,11 +60,13 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.fleur41.doit.AppModel
 import com.fleur41.doit.Work
+import com.fleur41.doit.data.Suggestion
 import com.fleur41.doit.data.User
 import com.fleur41.doit.data.dueLabel
 import com.fleur41.doit.data.duration
 import com.fleur41.doit.data.remaining
 import com.fleur41.doit.data.show
+import com.fleur41.doit.data.suggest
 import com.fleur41.doit.data.timer
 
 @Composable
@@ -150,6 +154,9 @@ fun Home(app: AppModel, user: User, work: Work, busy: Boolean, open: (String) ->
             Txt(timer(session.remaining(now)), size = 20, weight = FontWeight.Bold, color = Palette.OnAccent)
         }
     }
+    if (work.focus == null && work.error == null) {
+        suggest(work.today, work.next, work.week?.hours.orEmpty(), user.preferences.focusMinutes, now, zone)?.let { SuggestionCard(app, it, busy) { open("focus") } }
+    }
     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         Quick(Icons.Rounded.Timer, Palette.Lilac, "Focus") { open("focus") }
         Quick(Icons.Rounded.CalendarMonth, Palette.Blue, "Plan") { open("planner") }
@@ -202,6 +209,19 @@ fun Home(app: AppModel, user: User, work: Work, busy: Boolean, open: (String) ->
             }
         }
     }
+}
+
+@Composable
+private fun SuggestionCard(app: AppModel, s: Suggestion, busy: Boolean, openFocus: () -> Unit) = Panel(line = Palette.Violet) {
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Icon(Icons.Rounded.AutoAwesome, null, Modifier.size(18.dp), Palette.Lilac)
+        Txt("DOIT suggests", size = 13, weight = FontWeight.SemiBold, color = Palette.Lilac)
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Txt(s.title, size = 18, weight = FontWeight.Bold)
+        Txt(s.why, size = 13, color = Palette.Muted)
+    }
+    Btn("Focus for ${duration(s.minutes)}", { app.startFocus(s.taskId, s.minutes, openFocus) }, Modifier.fillMaxWidth(), icon = Icons.Rounded.PlayArrow, enabled = !busy)
 }
 
 /** What someone else promised: tick it off, or let DOIT write them a reminder. */
