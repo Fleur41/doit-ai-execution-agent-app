@@ -22,14 +22,23 @@ It runs as a web app and a native Android app, and is built on [Sarvam AI](https
 
 | Today | Planner, in the dark theme |
 |---|---|
-| ![Today's plan, progress and calendar in the web app](docs/screenshots/web-today.png) | ![The day planner in the web app](docs/screenshots/web-planner-dark.png) |
+| ![A suggestion for what to do next, today's plan and progress in the web app](docs/screenshots/web-today.png) | ![A month calendar beside the plan of the chosen day](docs/screenshots/web-planner-dark.png) |
+
+| Tasks | Progress |
+|---|---|
+| ![Tasks grouped by deadline, with filters for priority and category](docs/screenshots/web-tasks.png) | ![Today's score compared with yesterday, and charts of the week](docs/screenshots/web-progress.png) |
 
 **Android app**
 
 <p align="center">
   <img src="docs/screenshots/android-get-it-done.png" width="250" alt="A meeting turned into tasks on the phone">
-  <img src="docs/screenshots/android-today.png" width="250" alt="The Today screen in the light theme">
+  <img src="docs/screenshots/android-today.png" width="250" alt="The Today screen in the light theme, with a suggestion for what to do next">
   <img src="docs/screenshots/android-waiting-for-others.png" width="250" alt="What Daniel promised, now overdue, with a button to remind him">
+</p>
+<p align="center">
+  <img src="docs/screenshots/android-planner.png" width="250" alt="The planner with its month calendar">
+  <img src="docs/screenshots/android-tasks.png" width="250" alt="Tasks grouped by deadline, with search and filters">
+  <img src="docs/screenshots/android-progress.png" width="250" alt="Today's score compared with yesterday">
 </p>
 
 ## Why DOIT
@@ -75,8 +84,15 @@ If a speaker's name was never said, DOIT tells you so instead of guessing. [Try 
 | "Who owes me something?" | Lists what other people promised you and what is late |
 | "Open YouTube" | Opens any app on your phone (Android) |
 
-There is also a focus timer with breaks, a **Do it for me** button that drafts the work of a task, spoken progress updates in 11
-languages, statistics, reminders, and light and dark themes.
+Both apps also have:
+
+- **What to do next:** one suggestion with the reason for it, taken from today's plan or your most important task.
+- **A month calendar** that marks the days with planned work, deadlines and meetings.
+- **Tasks grouped by deadline**, with search, filters for priority and category, and a bar that shows how many steps are done.
+- **A focus timer** that counts today's sessions and lets you choose the break.
+- **A daily score**, compared with yesterday, and charts of your week.
+- **Do it for me**, a button that drafts the work of a task.
+- Spoken progress updates in 11 languages, reminders, and light and dark themes.
 
 ## Getting started
 
