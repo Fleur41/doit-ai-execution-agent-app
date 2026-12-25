@@ -21,12 +21,18 @@ FILTERS = {"open": OPEN_STATUSES, "completed": (TaskStatus.completed,), "all": N
 def list_tasks(
     db: Db, user: CurrentUser, status: Literal["open", "completed", "all"] = "all",
     q: str | None = Query(None, max_length=100), priority: Priority | None = None,
-    limit: Limit = 50, offset: Offset = 0,
+    category: str | None = Query(None, max_length=40), limit: Limit = 50, offset: Offset = 0,
 ):
     items, total = TaskService(db, user).repo.search(
-        statuses=FILTERS[status], query=q, priority=priority, limit=limit, offset=offset
+        statuses=FILTERS[status], query=q, priority=priority, category=category, limit=limit, offset=offset
     )
     return {"items": items, "total": total, "limit": limit, "offset": offset}
+
+
+@router.get("/categories", response_model=list[str])
+def categories(db: Db, user: CurrentUser, status: Literal["open", "completed", "all"] = "all"):
+    """The categories in use, most used first. "work" and "Work" are the same one."""
+    return TaskService(db, user).repo.categories(FILTERS[status])
 
 
 @router.get("/prioritized", response_model=list[TaskOut])

@@ -95,6 +95,7 @@ data class Task(
     val deadline: Instant?,
     val steps: List<Step>,
     val output: String = "",
+    val category: String = "General",
     val questions: List<String> = emptyList(), // DOIT needs these answered before it can write
 ) {
     val done get() = status == "completed"

@@ -1,5 +1,7 @@
 package com.fleur41.doit.ui
 
+import androidx.compose.runtime.collectAsState
+import androidx.compose.ui.graphics.Color
 import kotlinx.coroutines.delay
 import com.fleur41.doit.data.TaskFilter
 import androidx.paging.compose.LazyPagingItems
@@ -82,16 +84,22 @@ fun Tasks(app: AppModel, user: User, busy: Boolean, open: (String) -> Unit) = Ba
     var typed by rememberSaveable { mutableStateOf("") }
     var query by rememberSaveable { mutableStateOf("") }
     var priority by rememberSaveable { mutableStateOf<Priority?>(null) }
+    var category by rememberSaveable { mutableStateOf<String?>(null) }
+    var categories by remember { mutableStateOf(emptyList<String>()) }
+    val work by app.work.collectAsState()
+    LaunchedEffect(done, work.savedAt) { categories = app.tasks.categories(done) }
     LaunchedEffect(typed) {
         if (typed.isNotBlank()) delay(300) // asks once someone stops typing, not after every letter
         query = typed.trim()
     }
-    val filter = TaskFilter(done, query, priority)
+    val filter = TaskFilter(done, query, priority, category)
     Column(Modifier.fillMaxSize().safeDrawingPadding().padding(start = 20.dp, end = 20.dp, top = 12.dp), Arrangement.spacedBy(14.dp)) {
         TopBar("Tasks", null) { IconBtn(Icons.Rounded.Add, "New task") { open("task") } }
         SearchBox(typed) { typed = it }
         Choice(listOf(false to "To do", true to "Done"), done) { done = it }
-        Priorities(priority) { priority = it }
+        Chips(Priority.entries.reversed(), priority, { it.name }, { it.color }) { priority = it }
+        val shown = (categories + listOfNotNull(category)).distinct() // the chosen one stays, so it can be switched off
+        if (shown.size > 1 || category != null) Chips(shown, category, { it.replaceFirstChar(Char::uppercase) }) { category = it }
         val unfinished = app.openTasks.collectAsLazyPagingItems()
         val finished = app.doneTasks.collectAsLazyPagingItems()
         val places = listOf(rememberLazyListState(), rememberLazyListState()) // each list keeps its own place
@@ -143,21 +151,23 @@ private fun SearchBox(text: String, onChange: (String) -> Unit) {
     )
 }
 
-/** Tapping the chosen one again shows every priority. */
+/** Filters, of which one can be on. Tapping it again shows everything. */
 @Composable
-private fun Priorities(chosen: Priority?, onChange: (Priority?) -> Unit) = Row(Modifier.horizontalScroll(rememberScrollState()), Arrangement.spacedBy(8.dp)) {
-    for (p in Priority.entries.reversed()) {
-        val on = p == chosen
-        Row(
-            Modifier.clip(CircleShape).background(if (on) p.color.copy(alpha = 0.18f) else Palette.Card).border(1.dp, if (on) p.color else Palette.Line, CircleShape)
-                .toggleable(on, role = Role.Checkbox) { onChange(if (on) null else p) }.heightIn(min = 44.dp).padding(horizontal = 14.dp),
-            Arrangement.spacedBy(7.dp), Alignment.CenterVertically,
-        ) {
-            Box(Modifier.size(7.dp).background(p.color, CircleShape))
-            Txt(p.name, size = 13, weight = FontWeight.SemiBold, color = if (on) Palette.Text else Palette.Muted)
+private fun <T : Any> Chips(options: List<T>, chosen: T?, label: (T) -> String, dot: ((T) -> Color)? = null, onChange: (T?) -> Unit) =
+    Row(Modifier.horizontalScroll(rememberScrollState()), Arrangement.spacedBy(8.dp)) {
+        for (option in options) {
+            val on = option == chosen
+            val color = dot?.invoke(option) ?: Palette.Violet
+            Row(
+                Modifier.clip(CircleShape).background(if (on) color.copy(alpha = 0.18f) else Palette.Card).border(1.dp, if (on) color else Palette.Line, CircleShape)
+                    .toggleable(on, role = Role.Checkbox) { onChange(if (on) null else option) }.heightIn(min = 44.dp).padding(horizontal = 14.dp),
+                Arrangement.spacedBy(7.dp), Alignment.CenterVertically,
+            ) {
+                if (dot != null) Box(Modifier.size(7.dp).background(color, CircleShape))
+                Txt(label(option), size = 13, weight = FontWeight.SemiBold, color = if (on) Palette.Text else Palette.Muted)
+            }
         }
     }
-}
 
 @Composable
 private fun TaskCard(app: AppModel, t: Task, zone: ZoneId, busy: Boolean, open: (String) -> Unit) = Panel {
@@ -220,6 +230,7 @@ private fun TaskForm(app: AppModel, user: User, task: Task?, busy: Boolean, onBa
         var title by rememberSaveable { mutableStateOf(task?.title.orEmpty()) }
         var minutes by rememberSaveable { mutableIntStateOf(task?.estimatedMinutes ?: 30) }
         var priority by rememberSaveable { mutableStateOf(task?.priority ?: Priority.Medium) }
+        var category by rememberSaveable { mutableStateOf(task?.category ?: "General") }
         var deadline by rememberSaveable { mutableStateOf(task?.deadline) }
         var steps by rememberSaveable { mutableStateOf(task?.steps.orEmpty().joinToString("\n") { it.title }) }
         var deleting by remember { mutableStateOf(false) }
@@ -234,6 +245,7 @@ private fun TaskForm(app: AppModel, user: User, task: Task?, busy: Boolean, onBa
         Field("What needs doing?", title, { title = it.take(200) }, keyboard = KeyboardOptions(KeyboardCapitalization.Sentences))
         Panel { Stepper("Time needed", minutes, 5..1440, 5, ::duration) { minutes = it } }
         Labelled("Priority") { Choice(Priority.entries.map { it to it.name }, priority) { priority = it } }
+        Field("Category", category, { category = it.take(40) }, hint = "Such as Work, Home or Study.", keyboard = KeyboardOptions(KeyboardCapitalization.Sentences))
         Labelled("Deadline") {
             Choice(dueDates, deadline) { deadline = it }
             deadline?.let { Txt("Due ${dueLabel(it, zone)}", size = 13, color = Palette.Muted) }
@@ -242,6 +254,7 @@ private fun TaskForm(app: AppModel, user: User, task: Task?, busy: Boolean, onBa
         Btn(if (task == null) "Add task" else "Save changes", {
             val fields = body(
                 "title" to title.trim(), "estimated_minutes" to minutes, "priority" to priority.name.lowercase(), "deadline" to deadline,
+                "category" to category.trim().ifEmpty { "General" },
                 "steps" to steps.lines().map { it.trim() }.filter { it.isNotEmpty() }.take(12),
             )
             app.change({ if (task == null) addTask(fields) else changeTask(task.id, fields) }) { onBack() }

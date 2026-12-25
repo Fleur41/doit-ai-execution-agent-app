@@ -45,10 +45,11 @@ class StoreTest {
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest) = run {
                 val status = request.url.queryParameter("status") ?: return@run answer("""{"id":"far","title":"Far","status":"pending","priority":"low","estimated_minutes":5,"deadline":null,"steps":[],"output":""}""", if (request.url.encodedPath.endsWith("/far")) 200 else 404)
+                if (request.url.encodedPath.endsWith("/categories")) return@run answer("""["work","home"]""")
                 val from = request.url.queryParameter("offset")!!.toInt()
-                val all = lists.getValue(status).filter { "Task $it".contains(request.url.queryParameter("q").orEmpty(), true) && request.url.queryParameter("priority") in listOf(null, "high") }
+                val all = lists.getValue(status).filter { "Task $it".contains(request.url.queryParameter("q").orEmpty(), true) && request.url.queryParameter("priority") in listOf(null, "high") && request.url.queryParameter("category") in listOf(null, if (it.endsWith("2")) "home" else "work") }
                 val page = all.drop(from).take(request.url.queryParameter("limit")!!.toInt())
-                val items = page.joinToString { """{"id":"$it","title":"Task $it","status":"${if (status == "open") "pending" else status}","priority":"high","estimated_minutes":30,"deadline":"2026-12-24T17:00:00+03:00","steps":[{"id":"$it-b","title":"first","is_done":true},{"id":"$it-a","title":"second","is_done":false}],"output":""}""" }
+                val items = page.joinToString { """{"id":"$it","title":"Task $it","status":"${if (status == "open") "pending" else status}","priority":"high","estimated_minutes":30,"deadline":"2026-12-24T17:00:00+03:00","steps":[{"id":"$it-b","title":"first","is_done":true},{"id":"$it-a","title":"second","is_done":false}],"output":"","category":"${if (it.endsWith("2")) "Home" else "Work"}"}""" }
                 answer("""{"items":[$items],"total":${all.size},"limit":50,"offset":$from}""")
             }
         }
@@ -124,5 +125,16 @@ class StoreTest {
         tasks.refresh()
         server.close()
         assertEquals(listOf("o2"), tasks.matching(TaskFilter(finished = false, query = "o2", priority = Priority.High)).asSnapshot().map { it.id })
+    }
+
+    @Test
+    fun categoriesWorkWithAndWithoutAConnection() = runBlocking {
+        val home = TaskFilter(finished = false, category = "home")
+        tasks.refresh()
+        assertEquals(listOf("work", "home"), tasks.categories(finished = false))
+        assertEquals(listOf("o2"), tasks.matching(home).asSnapshot().map { it.id })
+        server.close()
+        assertEquals(listOf("work", "home"), tasks.categories(finished = false)) // two tasks, then one
+        assertEquals(listOf("o2"), tasks.matching(home).asSnapshot().map { it.id })
     }
 }

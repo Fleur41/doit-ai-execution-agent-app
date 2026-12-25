@@ -22,6 +22,7 @@ class TaskRepository:
         statuses: Sequence[TaskStatus] | None = None,
         query: str | None = None,
         priority: Priority | None = None,
+        category: str | None = None,
         due_before: datetime | None = None,
         limit: int = 50,
         offset: int = 0,
@@ -33,12 +34,21 @@ class TaskRepository:
             stmt = stmt.where(Task.title.icontains(query, autoescape=True))
         if priority:
             stmt = stmt.where(Task.priority == priority)
+        if category:
+            stmt = stmt.where(func.lower(Task.category) == func.lower(category))
         if due_before:
             stmt = stmt.where(Task.deadline <= due_before)
         total = self.db.scalar(select(func.count()).select_from(stmt.subquery())) or 0
         is_open = case((Task.status.in_(OPEN_STATUSES), 0), else_=1)
         order = (is_open, Task.completed_at.desc(), Task.deadline.asc().nulls_last(), _PRIORITY_ORDER, Task.id)
         return self.db.scalars(stmt.order_by(*order).limit(limit).offset(offset)).all(), total
+
+    def categories(self, statuses: Sequence[TaskStatus] | None = None) -> Sequence[str]:
+        name = func.lower(Task.category)
+        stmt = select(name).where(Task.user_id == self.user_id)
+        if statuses:
+            stmt = stmt.where(Task.status.in_(statuses))
+        return self.db.scalars(stmt.group_by(name).order_by(func.count().desc(), name).limit(20)).all()
 
     def open(self, limit: int = 50) -> Sequence[Task]:
         return self.search(statuses=OPEN_STATUSES, limit=limit)[0]

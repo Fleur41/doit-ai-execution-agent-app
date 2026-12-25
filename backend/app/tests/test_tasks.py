@@ -37,6 +37,20 @@ def test_search_and_priority_work_together(client, add_task):
     assert client.get("/api/v1/tasks?priority=someday").status_code == 422
 
 
+def test_categories_ignore_case(client, make_client, add_task):
+    for title, category in (("Report", "Work"), ("Invoice", "work"), ("Run", "Health")):
+        add_task(title, category=category)
+    done = add_task("Old", category="Travel")
+    client.patch(f"/api/v1/tasks/{done['id']}", json={"status": "completed"})
+
+    assert client.get("/api/v1/tasks/categories?status=open").json() == ["work", "health"]
+    assert client.get("/api/v1/tasks/categories?status=completed").json() == ["travel"]
+    found = client.get("/api/v1/tasks?status=open&category=WORK").json()["items"]
+    assert {t["title"] for t in found} == {"Report", "Invoice"}
+    assert client.get("/api/v1/tasks?category=wor").json()["total"] == 0
+    assert make_client("other@example.com").get("/api/v1/tasks/categories").json() == []
+
+
 def test_dependency_cycle_is_rejected(client, add_task):
     a = add_task("A")
     b = add_task("B", depends_on=[a["id"]])

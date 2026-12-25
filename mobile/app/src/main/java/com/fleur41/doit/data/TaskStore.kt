@@ -19,10 +19,11 @@ import kotlinx.coroutines.sync.withLock
 
 private const val PAGE = 50
 
-data class TaskFilter(val finished: Boolean, val query: String = "", val priority: Priority? = null) {
-    val active get() = query.isNotEmpty() || priority != null
+data class TaskFilter(val finished: Boolean, val query: String = "", val priority: Priority? = null, val category: String? = null) {
+    val active get() = query.isNotEmpty() || priority != null || category != null
 
-    fun accepts(task: Task) = task.done == finished && task.title.contains(query, ignoreCase = true) && (priority == null || task.priority == priority)
+    fun accepts(task: Task) = task.done == finished && task.title.contains(query, ignoreCase = true) && (priority == null || task.priority == priority) &&
+        (category == null || task.category.equals(category, ignoreCase = true))
 }
 
 /** The user's tasks. Screens read them from the database, which is filled from the server, a page at a time while scrolling. */
@@ -42,6 +43,13 @@ class TaskStore(private val api: Api, private val dao: TaskDao) {
         api.call { task(id) }
     } catch (_: ApiException) {
         null
+    }
+
+    /** The categories in use, in lower case and most used first. Without a connection, those of the saved tasks. */
+    suspend fun categories(finished: Boolean): List<String> = try {
+        api.call { categories(if (finished) done.status else open.status) }
+    } catch (_: ApiException) {
+        dao.all(finished).groupingBy { it.task.category.lowercase() }.eachCount().entries.sortedByDescending { it.value }.map { it.key }
     }
 
     suspend fun savedOpen(): List<Task> = dao.all(done = false).map { it.toTask() }
@@ -111,7 +119,10 @@ class TaskStore(private val api: Api, private val dao: TaskDao) {
             val from = params.key ?: 0
             return try {
                 val page = api.call {
-                    tasks(if (filter.finished) done.status else open.status, PAGE, from, filter.query.ifEmpty { null }, filter.priority?.name?.lowercase())
+                    tasks(
+                        if (filter.finished) done.status else open.status, PAGE, from,
+                        filter.query.ifEmpty { null }, filter.priority?.name?.lowercase(), filter.category,
+                    )
                 }
                 val next = (from + PAGE).takeIf { page.items.isNotEmpty() && it < page.total }
                 LoadResult.Page(page.items.filter { seen.add(it.id) }, if (from == 0) null else from - PAGE, next)
