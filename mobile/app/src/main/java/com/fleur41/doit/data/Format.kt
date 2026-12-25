@@ -63,6 +63,19 @@ fun dueLabel(at: Instant, zone: ZoneId, now: Instant = Instant.now(), locale: Lo
     }
 }
 
+/** The heading an open task belongs under. The server sorts by deadline, so each heading comes up once. */
+fun dueGroup(deadline: Instant?, now: Instant, zone: ZoneId): String {
+    val today = now.atZone(zone).toLocalDate()
+    val day = deadline?.atZone(zone)?.toLocalDate()
+    return when {
+        deadline == null || day == null -> "No deadline"
+        deadline < now -> "Overdue"
+        day == today -> "Today"
+        day == today.plusDays(1) -> "Tomorrow"
+        else -> "Later"
+    }
+}
+
 fun timer(seconds: Double): String {
     val s = max(0, ceil(seconds).toInt())
     return "%02d:%02d".format(Locale.ROOT, s / 60, s % 60)

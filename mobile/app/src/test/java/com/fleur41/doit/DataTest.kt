@@ -7,6 +7,7 @@ import com.fleur41.doit.data.Priority
 import com.fleur41.doit.data.TaskDraft
 import com.fleur41.doit.data.at
 import com.fleur41.doit.data.body
+import com.fleur41.doit.data.dueGroup
 import com.fleur41.doit.data.dueLabel
 import com.fleur41.doit.data.duration
 import com.fleur41.doit.data.fromJson
@@ -139,5 +140,15 @@ class DataTest {
         assertEquals("Yesterday: 80", compare(0.1, 0.8))
         assertEquals("Yesterday: 80", compare(null, 0.8))
         assertEquals(null, compare(0.5, null))
+    }
+
+    @Test
+    fun openTasksAreGroupedByTheUsersDays() {
+        fun group(at: String?) = dueGroup(at?.let(Instant::parse), now, nairobi)
+        assertEquals("Overdue", group("2026-12-24T10:59:00Z")) // earlier today
+        assertEquals("Today", group("2026-12-24T20:59:00Z"))
+        assertEquals("Tomorrow", group("2026-12-24T21:00:00Z")) // still the 24th in UTC
+        assertEquals("Later", group("2026-12-25T21:00:00Z"))
+        assertEquals("No deadline", group(null))
     }
 }

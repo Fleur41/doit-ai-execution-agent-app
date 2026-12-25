@@ -62,6 +62,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -73,6 +74,7 @@ import com.fleur41.doit.data.Task
 import com.fleur41.doit.data.User
 import com.fleur41.doit.data.at
 import com.fleur41.doit.data.body
+import com.fleur41.doit.data.dueGroup
 import com.fleur41.doit.data.dueLabel
 import com.fleur41.doit.data.duration
 import java.time.Instant
@@ -104,33 +106,51 @@ fun Tasks(app: AppModel, user: User, busy: Boolean, open: (String) -> Unit) = Ba
         val finished = app.doneTasks.collectAsLazyPagingItems()
         val places = listOf(rememberLazyListState(), rememberLazyListState()) // each list keeps its own place
         val card: @Composable (Task) -> Unit = { TaskCard(app, it, app.zone(user), busy, open) }
+        val now = rememberNow(60_000)
+        val group: ((Task) -> String)? = if (done) null else ({ dueGroup(it.deadline, now, app.zone(user)) })
         if (filter.active) {
             val found = remember(filter) { app.tasks.matching(filter) }.collectAsLazyPagingItems()
             val more = found.loadState.append
             val first = found.loadState.refresh
             TaskList(
                 found, remember(filter) { LazyListState() }, "No tasks match.", ((if (found.itemCount == 0) first else more) as? LoadState.Error)?.error?.message,
-                more is LoadState.Loading || (first is LoadState.Loading && found.itemCount == 0), card,
+                more is LoadState.Loading || (first is LoadState.Loading && found.itemCount == 0), group, card,
             )
         } else {
             val tasks = if (done) finished else unfinished
             val older = tasks.loadState.mediator?.append
             TaskList(
                 tasks, places[if (done) 1 else 0], if (done) "Finished tasks will show up here." else "Nothing to do. Add a task, or tell DOIT what's on your mind.",
-                (older as? LoadState.Error)?.error?.message, older?.endOfPaginationReached != true, card,
+                (older as? LoadState.Error)?.error?.message, older?.endOfPaginationReached != true, group, card,
             )
         }
     }
 }
 
+/** `group` gives the heading of a task, which is shown above the first one that has it. */
 @Composable
-private fun ColumnScope.TaskList(tasks: LazyPagingItems<Task>, place: LazyListState, none: String, error: String?, loading: Boolean, card: @Composable (Task) -> Unit) =
+private fun ColumnScope.TaskList(
+    tasks: LazyPagingItems<Task>, place: LazyListState, none: String, error: String?, loading: Boolean, group: ((Task) -> String)?, card: @Composable (Task) -> Unit,
+) =
     LazyColumn(Modifier.weight(1f), place, PaddingValues(top = 4.dp, bottom = 116.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
-        items(tasks.itemCount, tasks.itemKey { it.id }) { i -> tasks[i]?.let { card(it) } }
+        items(tasks.itemCount, tasks.itemKey { it.id }) { i ->
+            tasks[i]?.let { task ->
+                val heading = group?.invoke(task)
+                val above = if (i == 0) null else tasks.peek(i - 1)?.let { group?.invoke(it) }
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    if (heading != null && heading != above) Txt(
+                        heading, Modifier.padding(top = if (i == 0) 0.dp else 6.dp).semantics { heading() }, 15, FontWeight.Bold,
+                        if (heading == "Overdue") Palette.Red else Palette.Lilac,
+                    )
+                    card(task)
+                }
+            }
+        }
         when {
-            error != null -> item("error") { LoadingOr(error, tasks::retry) }
-            loading -> item("loading") { Loading() }
-            tasks.itemCount == 0 -> item("empty") { Panel { Txt(none, color = Palette.Muted) } }
+            // Without keys: the list would stay at the spinner, and so open at its end, when the tasks appear above it.
+            error != null -> item { LoadingOr(error, tasks::retry) }
+            loading -> item { Loading() }
+            tasks.itemCount == 0 -> item { Panel { Txt(none, color = Palette.Muted) } }
         }
     }
 
