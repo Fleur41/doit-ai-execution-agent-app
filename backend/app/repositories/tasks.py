@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session
 
 from app.core.errors import NotFound
 from app.models import FocusSession, Task, task_dependencies
-from app.models.enums import OPEN_STATUSES, TaskStatus
+from app.models.enums import OPEN_STATUSES, Priority, TaskStatus
 
 _PRIORITY_ORDER = case({"urgent": 0, "high": 1, "medium": 2, "low": 3}, value=Task.priority)
 
@@ -21,6 +21,7 @@ class TaskRepository:
         *,
         statuses: Sequence[TaskStatus] | None = None,
         query: str | None = None,
+        priority: Priority | None = None,
         due_before: datetime | None = None,
         limit: int = 50,
         offset: int = 0,
@@ -30,6 +31,8 @@ class TaskRepository:
             stmt = stmt.where(Task.status.in_(statuses))
         if query:
             stmt = stmt.where(Task.title.icontains(query, autoescape=True))
+        if priority:
+            stmt = stmt.where(Task.priority == priority)
         if due_before:
             stmt = stmt.where(Task.deadline <= due_before)
         total = self.db.scalar(select(func.count()).select_from(stmt.subquery())) or 0

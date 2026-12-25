@@ -24,6 +24,19 @@ def test_invalid_tasks_are_rejected(client, bad):
     assert client.post("/api/v1/tasks", json=bad).status_code == 422
 
 
+def test_search_and_priority_work_together(client, add_task):
+    for title, priority in (("Pay rent", "urgent"), ("Pay the plumber", "low"), ("Call Mum", "urgent")):
+        add_task(title, priority=priority)
+
+    def found(query):
+        return [t["title"] for t in client.get(f"/api/v1/tasks?status=open&{query}").json()["items"]]
+
+    assert sorted(found("priority=urgent")) == ["Call Mum", "Pay rent"]
+    assert found("priority=urgent&q=PAY") == ["Pay rent"]
+    assert found("priority=high") == []
+    assert client.get("/api/v1/tasks?priority=someday").status_code == 422
+
+
 def test_dependency_cycle_is_rejected(client, add_task):
     a = add_task("A")
     b = add_task("B", depends_on=[a["id"]])

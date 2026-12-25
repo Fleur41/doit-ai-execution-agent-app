@@ -9,6 +9,8 @@ import com.fleur41.doit.data.Api
 import com.fleur41.doit.data.ApiException
 import com.fleur41.doit.data.DoitDatabase
 import com.fleur41.doit.data.LocalSettings
+import com.fleur41.doit.data.Priority
+import com.fleur41.doit.data.TaskFilter
 import com.fleur41.doit.data.TaskStore
 import com.fleur41.doit.data.load
 import com.fleur41.doit.data.save
@@ -42,11 +44,12 @@ class StoreTest {
     fun start() = runBlocking {
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest) = run {
-                val status = request.url.queryParameter("status")!!
+                val status = request.url.queryParameter("status") ?: return@run answer("""{"id":"far","title":"Far","status":"pending","priority":"low","estimated_minutes":5,"deadline":null,"steps":[],"output":""}""", if (request.url.encodedPath.endsWith("/far")) 200 else 404)
                 val from = request.url.queryParameter("offset")!!.toInt()
-                val page = lists.getValue(status).drop(from).take(request.url.queryParameter("limit")!!.toInt())
+                val all = lists.getValue(status).filter { "Task $it".contains(request.url.queryParameter("q").orEmpty(), true) && request.url.queryParameter("priority") in listOf(null, "high") }
+                val page = all.drop(from).take(request.url.queryParameter("limit")!!.toInt())
                 val items = page.joinToString { """{"id":"$it","title":"Task $it","status":"${if (status == "open") "pending" else status}","priority":"high","estimated_minutes":30,"deadline":"2026-12-24T17:00:00+03:00","steps":[{"id":"$it-b","title":"first","is_done":true},{"id":"$it-a","title":"second","is_done":false}],"output":""}""" }
-                answer("""{"items":[$items],"total":${lists.getValue(status).size},"limit":50,"offset":$from}""")
+                answer("""{"items":[$items],"total":${all.size},"limit":50,"offset":$from}""")
             }
         }
         server.start()
@@ -102,5 +105,24 @@ class StoreTest {
         saved.save("numbers", listOf("a", "b"))
         assertEquals(listOf("a", "b"), saved.load<List<String>>("numbers"))
         assertNull(saved.load<List<String>>("nothing"))
+    }
+
+    @Test
+    fun searchingReachesTasksThatAreNotOnThePhone() = runBlocking {
+        tasks.refresh()
+        val found = tasks.matching(TaskFilter(finished = true, query = "D1")).asSnapshot()
+        assertEquals(32, found.size) // d1, d10 to d19 and d100 to d120
+        assertTrue(found.any { it.id == "d120" } && tasks.savedOpen().none { it.id == "d120" })
+        val all = tasks.matching(TaskFilter(finished = true, priority = Priority.High)).asSnapshot { appendScrollWhile { it.id != "d120" } }
+        assertEquals((1..120).map { "d$it" }, all.map { it.id })
+        assertTrue(tasks.matching(TaskFilter(finished = false, priority = Priority.Low)).asSnapshot().isEmpty())
+        assertEquals("Far", tasks.find("far")!!.title) // found by a search, and now being edited
+    }
+
+    @Test
+    fun searchingWithoutAConnectionUsesWhatIsSaved() = runBlocking {
+        tasks.refresh()
+        server.close()
+        assertEquals(listOf("o2"), tasks.matching(TaskFilter(finished = false, query = "o2", priority = Priority.High)).asSnapshot().map { it.id })
     }
 }

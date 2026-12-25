@@ -5,7 +5,7 @@ from fastapi import APIRouter, Depends, Query
 
 from app.api.deps import CurrentUser, Db, Limit, Offset
 from app.core.rate_limit import hit
-from app.models.enums import OPEN_STATUSES, TaskStatus
+from app.models.enums import OPEN_STATUSES, Priority, TaskStatus
 from app.schemas.common import Page
 from app.schemas.tasks import DoTask, StepUpdate, TaskCreate, TaskOut, TaskUpdate, TaskWork
 from app.services.ai.doer import TaskDoer
@@ -20,10 +20,11 @@ FILTERS = {"open": OPEN_STATUSES, "completed": (TaskStatus.completed,), "all": N
 @router.get("", response_model=Page[TaskOut])
 def list_tasks(
     db: Db, user: CurrentUser, status: Literal["open", "completed", "all"] = "all",
-    q: str | None = Query(None, max_length=100), limit: Limit = 50, offset: Offset = 0,
+    q: str | None = Query(None, max_length=100), priority: Priority | None = None,
+    limit: Limit = 50, offset: Offset = 0,
 ):
     items, total = TaskService(db, user).repo.search(
-        statuses=FILTERS[status], query=q, limit=limit, offset=offset
+        statuses=FILTERS[status], query=q, priority=priority, limit=limit, offset=offset
     )
     return {"items": items, "total": total, "limit": limit, "offset": offset}
 

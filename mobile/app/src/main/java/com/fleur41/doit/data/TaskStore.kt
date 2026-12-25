@@ -1,10 +1,12 @@
 package com.fleur41.doit.data
 
 import androidx.paging.ExperimentalPagingApi
+import androidx.paging.InvalidatingPagingSourceFactory
 import androidx.paging.LoadType
 import androidx.paging.Pager
 import androidx.paging.PagingConfig
 import androidx.paging.PagingData
+import androidx.paging.PagingSource
 import androidx.paging.PagingState
 import androidx.paging.RemoteMediator
 import androidx.paging.map
@@ -16,6 +18,12 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
 private const val PAGE = 50
+
+data class TaskFilter(val finished: Boolean, val query: String = "", val priority: Priority? = null) {
+    val active get() = query.isNotEmpty() || priority != null
+
+    fun accepts(task: Task) = task.done == finished && task.title.contains(query, ignoreCase = true) && (priority == null || task.priority == priority)
+}
 
 /** The user's tasks. Screens read them from the database, which is filled from the server, a page at a time while scrolling. */
 class TaskStore(private val api: Api, private val dao: TaskDao) {
@@ -29,7 +37,12 @@ class TaskStore(private val api: Api, private val dao: TaskDao) {
     private val done = Extent("completed")
     private val lock = Mutex() // a page added during a refresh would land in the wrong place
 
-    suspend fun find(id: String): Task? = dao.find(id)?.toTask()
+    /** A search also finds tasks that this phone has not saved. */
+    suspend fun find(id: String): Task? = dao.find(id)?.toTask() ?: try {
+        api.call { task(id) }
+    } catch (_: ApiException) {
+        null
+    }
 
     suspend fun savedOpen(): List<Task> = dao.all(done = false).map { it.toTask() }
 
@@ -39,6 +52,7 @@ class TaskStore(private val api: Api, private val dao: TaskDao) {
             val finished = async { reload(done) }
             val unfinished = reload(open)
             dao.replaceAll(unfinished, finished.await())
+            results?.invalidate()
             unfinished
         }
     }
@@ -76,6 +90,38 @@ class TaskStore(private val api: Api, private val dao: TaskDao) {
     fun paged(finished: Boolean): Flow<PagingData<Task>> =
         Pager(PagingConfig(PAGE, enablePlaceholders = false), remoteMediator = Older(if (finished) done else open)) { dao.paged(finished) }
             .flow.map { page -> page.map { it.toTask() } }
+
+    /** The search on screen. It is asked again when the tasks change. */
+    private var results: InvalidatingPagingSourceFactory<Int, Task>? = null
+
+    /** Searches all tasks on the server, not only those on the phone. */
+    fun matching(filter: TaskFilter): Flow<PagingData<Task>> {
+        val factory = InvalidatingPagingSourceFactory { Matching(filter) }
+        results = factory
+        return Pager(PagingConfig(PAGE, enablePlaceholders = false, initialLoadSize = PAGE), pagingSourceFactory = factory).flow
+    }
+
+    private inner class Matching(private val filter: TaskFilter) : PagingSource<Int, Task>() {
+        private val seen = mutableSetOf<String>() // a task added meanwhile moves others to the next page
+
+        override fun getRefreshKey(state: PagingState<Int, Task>): Int? =
+            state.anchorPosition?.let(state::closestPageToPosition)?.let { it.prevKey?.plus(PAGE) ?: 0 }
+
+        override suspend fun load(params: LoadParams<Int>): LoadResult<Int, Task> {
+            val from = params.key ?: 0
+            return try {
+                val page = api.call {
+                    tasks(if (filter.finished) done.status else open.status, PAGE, from, filter.query.ifEmpty { null }, filter.priority?.name?.lowercase())
+                }
+                val next = (from + PAGE).takeIf { page.items.isNotEmpty() && it < page.total }
+                LoadResult.Page(page.items.filter { seen.add(it.id) }, if (from == 0) null else from - PAGE, next)
+            } catch (e: ApiException) {
+                // Without a connection, what is on the phone is better than nothing. Finding nothing there proves nothing, though.
+                val saved = if (e.status == 0 && from == 0) dao.all(filter.finished).map { it.toTask() }.filter(filter::accepts) else emptyList()
+                if (saved.isEmpty()) LoadResult.Error(e) else LoadResult.Page(saved, null, null)
+            }
+        }
+    }
 
     /** Fetches the next page when the list reaches the end of what is saved. */
     @OptIn(ExperimentalPagingApi::class)

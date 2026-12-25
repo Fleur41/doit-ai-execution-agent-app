@@ -30,7 +30,11 @@ interface DoitService {
     @GET("system/status") suspend fun status(): SystemStatus
 
     // Tasks
-    @GET("tasks") suspend fun tasks(@Query("status") status: String, @Query("limit") limit: Int, @Query("offset") offset: Int): Page<Task>
+    @GET("tasks") suspend fun tasks(
+        @Query("status") status: String, @Query("limit") limit: Int, @Query("offset") offset: Int,
+        @Query("q") q: String? = null, @Query("priority") priority: String? = null,
+    ): Page<Task>
+    @GET("tasks/{id}") suspend fun task(@Path("id") id: String): Task
     @POST("tasks") suspend fun addTask(@Body body: Fields)
     @PATCH("tasks/{id}") suspend fun changeTask(@Path("id") id: String, @Body body: Fields)
     @PATCH("tasks/{id}/steps/{step}") suspend fun changeStep(@Path("id") id: String, @Path("step") step: String, @Body body: Fields)

@@ -11,7 +11,7 @@ Base path `/api/v1`. Interactive reference: <http://localhost:8000/docs> (disabl
 | Area | Endpoints |
 |---|---|
 | Account | `POST /auth/register` `login` `refresh` `logout`; `GET·PATCH /users/me`; `PATCH /users/me/preferences` |
-| Tasks | `GET·POST /tasks`; `GET·PATCH·DELETE /tasks/{id}`; `PATCH /tasks/{id}/steps/{step}`; `GET /tasks/prioritized` |
+| Tasks | `GET·POST /tasks` (filter with `status`, `priority` and `q`); `GET·PATCH·DELETE /tasks/{id}`; `PATCH /tasks/{id}/steps/{step}`; `GET /tasks/prioritized` |
 | Planner | `GET /planner/day`; `GET /planner/days?start=&end=` (which days have something on them); `POST /planner/proposals`; `POST /planner/recover`; `POST /planner/plans/{id}/approve` or `reject`; `POST /planner/blocks/{id}/missed` |
 | Focus | `GET /focus/active`; `GET·POST /focus/sessions`; `POST /focus/sessions/{id}/pause` `resume` `interruptions` `finish` |
 | Agent | `POST /agent/messages`; `GET /agent/conversations[/{id}/messages]`; `PATCH /agent/executions/{id}`; `POST /agent/executions/{id}/approve` or `reject` |

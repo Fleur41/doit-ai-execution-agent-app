@@ -1,5 +1,28 @@
 package com.fleur41.doit.ui
 
+import kotlinx.coroutines.delay
+import com.fleur41.doit.data.TaskFilter
+import androidx.paging.compose.LazyPagingItems
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.draw.clip
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.Icon
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.border
 import androidx.paging.compose.itemKey
 import androidx.paging.compose.collectAsLazyPagingItems
 import androidx.paging.LoadState
@@ -56,23 +79,82 @@ import java.time.ZoneId
 @Composable
 fun Tasks(app: AppModel, user: User, busy: Boolean, open: (String) -> Unit) = Backdrop {
     var done by rememberSaveable { mutableStateOf(false) }
-    val unfinished = app.openTasks.collectAsLazyPagingItems()
-    val finished = app.doneTasks.collectAsLazyPagingItems()
-    val tasks = if (done) finished else unfinished
-    val older = tasks.loadState.mediator?.append
-    val lists = listOf(rememberLazyListState(), rememberLazyListState()) // each keeps its own place
-    Column(Modifier.fillMaxSize().safeDrawingPadding().padding(start = 20.dp, end = 20.dp, top = 12.dp), Arrangement.spacedBy(18.dp)) {
+    var typed by rememberSaveable { mutableStateOf("") }
+    var query by rememberSaveable { mutableStateOf("") }
+    var priority by rememberSaveable { mutableStateOf<Priority?>(null) }
+    LaunchedEffect(typed) {
+        if (typed.isNotBlank()) delay(300) // asks once someone stops typing, not after every letter
+        query = typed.trim()
+    }
+    val filter = TaskFilter(done, query, priority)
+    Column(Modifier.fillMaxSize().safeDrawingPadding().padding(start = 20.dp, end = 20.dp, top = 12.dp), Arrangement.spacedBy(14.dp)) {
         TopBar("Tasks", null) { IconBtn(Icons.Rounded.Add, "New task") { open("task") } }
+        SearchBox(typed) { typed = it }
         Choice(listOf(false to "To do", true to "Done"), done) { done = it }
-        LazyColumn(Modifier.weight(1f), lists[if (done) 1 else 0], PaddingValues(bottom = 116.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
-            items(tasks.itemCount, tasks.itemKey { it.id }) { i -> tasks[i]?.let { TaskCard(app, it, app.zone(user), busy, open) } }
-            when {
-                older is LoadState.Error -> item("error") { LoadingOr(older.error.message, tasks::retry) }
-                older?.endOfPaginationReached != true -> item("loading") { Loading() }
-                tasks.itemCount == 0 -> item("empty") {
-                    Panel { Txt(if (done) "Finished tasks will show up here." else "Nothing to do. Add a task, or tell DOIT what's on your mind.", color = Palette.Muted) }
-                }
-            }
+        Priorities(priority) { priority = it }
+        val unfinished = app.openTasks.collectAsLazyPagingItems()
+        val finished = app.doneTasks.collectAsLazyPagingItems()
+        val places = listOf(rememberLazyListState(), rememberLazyListState()) // each list keeps its own place
+        val card: @Composable (Task) -> Unit = { TaskCard(app, it, app.zone(user), busy, open) }
+        if (filter.active) {
+            val found = remember(filter) { app.tasks.matching(filter) }.collectAsLazyPagingItems()
+            val more = found.loadState.append
+            val first = found.loadState.refresh
+            TaskList(
+                found, remember(filter) { LazyListState() }, "No tasks match.", ((if (found.itemCount == 0) first else more) as? LoadState.Error)?.error?.message,
+                more is LoadState.Loading || (first is LoadState.Loading && found.itemCount == 0), card,
+            )
+        } else {
+            val tasks = if (done) finished else unfinished
+            val older = tasks.loadState.mediator?.append
+            TaskList(
+                tasks, places[if (done) 1 else 0], if (done) "Finished tasks will show up here." else "Nothing to do. Add a task, or tell DOIT what's on your mind.",
+                (older as? LoadState.Error)?.error?.message, older?.endOfPaginationReached != true, card,
+            )
+        }
+    }
+}
+
+@Composable
+private fun ColumnScope.TaskList(tasks: LazyPagingItems<Task>, place: LazyListState, none: String, error: String?, loading: Boolean, card: @Composable (Task) -> Unit) =
+    LazyColumn(Modifier.weight(1f), place, PaddingValues(top = 4.dp, bottom = 116.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
+        items(tasks.itemCount, tasks.itemKey { it.id }) { i -> tasks[i]?.let { card(it) } }
+        when {
+            error != null -> item("error") { LoadingOr(error, tasks::retry) }
+            loading -> item("loading") { Loading() }
+            tasks.itemCount == 0 -> item("empty") { Panel { Txt(none, color = Palette.Muted) } }
+        }
+    }
+
+@Composable
+private fun SearchBox(text: String, onChange: (String) -> Unit) {
+    val focus = LocalFocusManager.current
+    OutlinedTextField(
+        text, { onChange(it.take(100)) }, Modifier.fillMaxWidth().semantics { contentDescription = "Search tasks" },
+        textStyle = TextStyle(fontFamily = Jakarta, fontSize = 16.sp, color = Palette.Text),
+        placeholder = { Txt("Search tasks", color = Palette.Muted) }, singleLine = true, shape = CircleShape,
+        leadingIcon = { Icon(Icons.Rounded.Search, null, tint = Palette.Pink) },
+        trailingIcon = if (text.isEmpty()) null else ({ IconButton({ onChange("") }) { Icon(Icons.Rounded.Close, "Clear the search", tint = Palette.Muted) } }),
+        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search), keyboardActions = KeyboardActions { focus.clearFocus() },
+        colors = OutlinedTextFieldDefaults.colors(
+            unfocusedContainerColor = Palette.Card, focusedContainerColor = Palette.Card,
+            unfocusedBorderColor = Palette.Line, focusedBorderColor = Palette.Violet, cursorColor = Palette.Pink,
+        ),
+    )
+}
+
+/** Tapping the chosen one again shows every priority. */
+@Composable
+private fun Priorities(chosen: Priority?, onChange: (Priority?) -> Unit) = Row(Modifier.horizontalScroll(rememberScrollState()), Arrangement.spacedBy(8.dp)) {
+    for (p in Priority.entries.reversed()) {
+        val on = p == chosen
+        Row(
+            Modifier.clip(CircleShape).background(if (on) p.color.copy(alpha = 0.18f) else Palette.Card).border(1.dp, if (on) p.color else Palette.Line, CircleShape)
+                .toggleable(on, role = Role.Checkbox) { onChange(if (on) null else p) }.heightIn(min = 44.dp).padding(horizontal = 14.dp),
+            Arrangement.spacedBy(7.dp), Alignment.CenterVertically,
+        ) {
+            Box(Modifier.size(7.dp).background(p.color, CircleShape))
+            Txt(p.name, size = 13, weight = FontWeight.SemiBold, color = if (on) Palette.Text else Palette.Muted)
         }
     }
 }
