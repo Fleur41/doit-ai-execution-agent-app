@@ -8,6 +8,7 @@ import { api, errorMessage } from "@/lib/api";
 import type {
   Commitment, CalendarEvent,
   Conversation,
+  DayMark,
   Execution,
   FocusSession,
   GoogleStatus,
@@ -36,6 +37,14 @@ export const usePlanDay = (day?: string) =>
     queryKey: ["plan", day ?? "today"],
     queryFn: () => api.get<PlanDay>(`/planner/day${day ? `?day=${day}` : ""}`),
     refetchInterval: 60_000,
+  });
+
+/** Starts with "plan", so it is refreshed together with the plans. */
+export const useDayMarks = (start: string, end: string) =>
+  useQuery({
+    queryKey: ["plan", "days", start, end],
+    queryFn: () => api.get<DayMark[]>(`/planner/days?start=${start}&end=${end}`),
+    placeholderData: (previous) => previous,
   });
 
 export const useActiveFocus = () =>

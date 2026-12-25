@@ -1,3 +1,5 @@
+import type { CalendarEvent } from "@/types/api";
+
 export function duration(minutes: number): string {
   const h = Math.floor(minutes / 60);
   const m = Math.round(minutes % 60);
@@ -30,6 +32,37 @@ export function shiftDay(day: string, by: number): string {
   date.setUTCDate(date.getUTCDate() + by);
   return date.toISOString().slice(0, 10);
 }
+
+/** Months are written as "2027-01". */
+export const shiftMonth = (month: string, by: number) => {
+  const date = new Date(`${month}-01T00:00:00Z`);
+  date.setUTCMonth(date.getUTCMonth() + by);
+  return date.toISOString().slice(0, 7);
+};
+
+type WeekInfo = { firstDay: number };
+
+/** 1 is Monday and 7 is Sunday. Some browsers don't know this, and then it is Monday. */
+function firstWeekday(): number {
+  const locale = new Intl.Locale(navigator.language) as Intl.Locale & { getWeekInfo?: () => WeekInfo; weekInfo?: WeekInfo };
+  return (locale.getWeekInfo?.() ?? locale.weekInfo)?.firstDay ?? 1;
+}
+
+/** The whole weeks that cover a month, so the first and last row may show days of its neighbours. */
+export function monthGrid(month: string, weekStart = firstWeekday()): string[] {
+  const first = `${month}-01`;
+  const next = `${shiftMonth(month, 1)}-01`;
+  const before = (new Date(`${first}T00:00:00Z`).getUTCDay() - weekStart + 7) % 7;
+  const days: string[] = [];
+  for (let d = shiftDay(first, -before); d < next || days.length % 7; d = shiftDay(d, 1)) days.push(d);
+  return days;
+}
+
+/** An event that ends at midnight still belongs only to the day before. */
+export const eventsOn = (events: CalendarEvent[], day: string, timeZone: string) =>
+  events.filter(
+    (e) => dayKey(new Date(e.starts_at), timeZone) <= day && dayKey(new Date(Date.parse(e.ends_at) - 1), timeZone) >= day,
+  );
 
 /** ISO instant to the value of a datetime-local input, in the user's timezone. */
 export function toLocalInput(iso: string, timeZone: string): string {

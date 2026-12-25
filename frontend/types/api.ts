@@ -79,6 +79,13 @@ export interface PlanDay {
   missed: Block[];
 }
 
+/** What a calendar shows about one day. Days with nothing on them are left out. */
+export interface DayMark {
+  day: string;
+  planned: number;
+  due: number;
+}
+
 export interface FocusSession {
   id: string;
   task_id: string | null;

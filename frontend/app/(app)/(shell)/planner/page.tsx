@@ -1,9 +1,11 @@
 "use client";
 
 import { cn } from "cn";
+import { CalendarDays, Rows3 } from "lucide-react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useState } from "react";
 
+import { AlsoOn, MonthCalendar } from "@/components/app/month-calendar";
 import { PageHeader } from "@/components/app/page-header";
 import { LivePlan, ProposalCard, RecoveryBanner, Warnings } from "@/components/app/plan-cards";
 import { Button } from "@/components/ui/button";
@@ -27,8 +29,12 @@ function Planner() {
   const now = useNow(60_000);
   const router = useRouter();
   const today = dayKey(new Date(now), timezone);
-  const requested = useSearchParams().get("day");
+  const params = useSearchParams();
+  const requested = params.get("day");
   const day = requested && /^\d{4}-\d{2}-\d{2}$/.test(requested) ? requested : today;
+  const shown = params.get("month"); // the month that is open, if any
+  const month = shown && /^\d{4}-(0[1-9]|1[0-2])$/.test(shown) ? shown : null;
+  const show = (d: string, m: string | null) => router.replace(`/planner?day=${d}${m ? `&month=${m}` : ""}`, { scroll: false });
   const { data, isPending } = usePlanDay(day);
   const [asking, setAsking] = useState(false);
   const propose = useProposePlan();
@@ -47,46 +53,63 @@ function Planner() {
   return (
     <>
       <PageHeader title="Planner">
+        <Button variant="outline" onClick={() => show(day, month ? null : day.slice(0, 7))}>
+          {month ? <Rows3 /> : <CalendarDays />}
+          {month ? "Week" : "Month"}
+        </Button>
         {day >= today && <Button onClick={() => setAsking(true)}>{data?.active ? "Plan again" : "Plan this day"}</Button>}
       </PageHeader>
-      <nav aria-label="Choose a day" className="mb-6 flex gap-2 overflow-x-auto pb-1">
-        {week.map((d) => (
-          <button
-            key={d}
-            onClick={() => router.replace(`/planner?day=${d}`)}
-            aria-current={d === day ? "date" : undefined}
-            aria-label={calendarDay(d, { weekday: "long", day: "numeric", month: "long" })}
-            className={cn(
-              "grid min-w-14 justify-items-center rounded-2xl px-3 py-2.5 text-muted-foreground hover:bg-muted",
-              d === day && "fill-accent-gradient text-primary-foreground hover:text-primary-foreground",
-            )}
-          >
-            <span className="text-xs">{d === today ? "Today" : calendarDay(d, { weekday: "short" })}</span>
-            <span className="text-lg font-semibold">{calendarDay(d, { day: "numeric" })}</span>
-          </button>
-        ))}
-      </nav>
+      {!month && (
+        <nav aria-label="Choose a day" className="mb-6 flex gap-2 overflow-x-auto pb-1">
+          {week.map((d) => (
+            <button
+              key={d}
+              onClick={() => show(d, null)}
+              aria-current={d === day ? "date" : undefined}
+              aria-label={calendarDay(d, { weekday: "long", day: "numeric", month: "long" })}
+              className={cn(
+                "grid min-w-14 justify-items-center rounded-2xl px-3 py-2.5 text-muted-foreground hover:bg-muted",
+                d === day && "fill-accent-gradient text-primary-foreground hover:text-primary-foreground",
+              )}
+            >
+              <span className="text-xs">{d === today ? "Today" : calendarDay(d, { weekday: "short" })}</span>
+              <span className="text-lg font-semibold">{calendarDay(d, { day: "numeric" })}</span>
+            </button>
+          ))}
+        </nav>
+      )}
 
-      {isPending && <Skeleton className="h-80 rounded-2xl" />}
-      {data && (
+      <div className={cn("grid items-start gap-6", month && "xl:grid-cols-[23rem_minmax(0,1fr)]")}>
+        {month && (
+          <MonthCalendar
+            month={month} today={today} day={day} timezone={timezone}
+            onPick={(d) => show(d, d.slice(0, 7))} onMonth={(m) => show(day, m)}
+          />
+        )}
         <div className="grid max-w-3xl gap-6">
-          {!data.proposal && <RecoveryBanner missed={data.missed} />}
-          {data.proposal && <ProposalCard key={data.proposal.id} plan={data.proposal} />}
-          {data.active ? (
-            <section className="grid gap-4">
-              {data.proposal && <h2 className="text-lg font-semibold">Your current plan</h2>}
-              <LivePlan plan={data.active} />
-              <Warnings items={data.active.warnings} />
-            </section>
-          ) : (
-            !data.proposal && (
-              <p className="panel p-10 text-center text-muted-foreground">
-                {day < today ? "Nothing was planned for this day." : "Nothing planned yet. DOIT can arrange your open tasks into this day."}
-              </p>
-            )
+          <AlsoOn day={day} timezone={timezone} />
+          {isPending && <Skeleton className="h-80 rounded-2xl" />}
+          {data && (
+            <>
+              {!data.proposal && <RecoveryBanner missed={data.missed} />}
+              {data.proposal && <ProposalCard key={data.proposal.id} plan={data.proposal} />}
+              {data.active ? (
+                <section className="grid gap-4">
+                  {data.proposal && <h2 className="text-lg font-semibold">Your current plan</h2>}
+                  <LivePlan plan={data.active} />
+                  <Warnings items={data.active.warnings} />
+                </section>
+              ) : (
+                !data.proposal && (
+                  <p className="panel p-10 text-center text-muted-foreground">
+                    {day < today ? "Nothing was planned for this day." : "Nothing planned yet. DOIT can arrange your open tasks into this day."}
+                  </p>
+                )
+              )}
+            </>
           )}
         </div>
-      )}
+      </div>
 
       <Dialog open={asking} onOpenChange={setAsking}>
         <DialogContent>

@@ -37,7 +37,7 @@ import { fetchBriefing, useSpeaker } from "@/hooks/use-speaker";
 import { useUser } from "@/hooks/use-user";
 import { errorMessage } from "@/lib/api";
 import { focusRemaining } from "@/lib/focus";
-import { calendarDay, clock, dayKey, dueLabel, duration, shiftDay, time } from "@/lib/format";
+import { calendarDay, clock, dayKey, dueLabel, duration, eventsOn, shiftDay, time } from "@/lib/format";
 import { handOff } from "@/lib/handoff";
 import {
   useActiveFocus,
@@ -259,8 +259,7 @@ function MeetingsToday({ now, timezone }: { now: number; timezone: string }) {
   const { data: events } = useMeetings();
   if (!events) return null;
   const day = dayKey(new Date(now), timezone);
-  const last = (end: string) => dayKey(new Date(Date.parse(end) - 1), timezone); // ending at midnight is still the day before
-  const today = events.filter((e) => dayKey(new Date(e.starts_at), timezone) <= day && last(e.ends_at) >= day);
+  const today = eventsOn(events, day, timezone);
   return (
     <Card icon={Users} title="Meetings today">
       {today.length ? (
