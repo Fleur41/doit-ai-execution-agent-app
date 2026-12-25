@@ -1,5 +1,6 @@
 "use client";
 
+import { cn } from "cn";
 import { Pause, Play } from "lucide-react";
 import { useEffect, useState } from "react";
 
@@ -17,10 +18,12 @@ import { clock, dueLabel, duration } from "@/lib/format";
 import { useActiveFocus, useFocusAction, useFocusHistory, useStartFocus, useSummary, useTasks } from "@/services/queries";
 import type { FocusSession } from "@/types/api";
 
+const ROUND = 4; // sessions, with a longer rest after each round
 const REASONS = ["Phone", "Someone needed me", "Wandering mind", "Something urgent"];
 
 export default function FocusPage() {
   const { data: session, isPending } = useActiveFocus();
+  const done = useSummary(7).data?.today.focus_sessions ?? 0;
   const [breakUntil, setBreakUntil] = useState<number | null>(null);
   if (isPending) return <Skeleton className="mt-6 h-96 rounded-2xl" />;
   if (session) {
@@ -28,15 +31,34 @@ export default function FocusPage() {
       <Running
         key={session.id}
         session={session}
+        done={done}
         onEnd={(rest) => setBreakUntil(rest ? Date.now() + session.break_minutes * 60_000 : null)}
       />
     );
   }
-  if (breakUntil) return <Break until={breakUntil} onDone={() => setBreakUntil(null)} />;
-  return <Setup />;
+  if (breakUntil) return <Break until={breakUntil} done={done} onDone={() => setBreakUntil(null)} />;
+  return <Setup done={done} />;
 }
 
-function Running({ session, onEnd }: { session: FocusSession; onEnd: (rest: boolean) => void }) {
+const finished = (count: number) =>
+  count ? `${count} ${count === 1 ? "session" : "sessions"} finished today` : "No sessions finished yet today";
+
+/** One dot for each session of the day, in rounds of four. */
+function Sessions({ done, label, running = false }: { done: number; label: string; running?: boolean }) {
+  return (
+    <div className="grid justify-items-center gap-2.5 text-center">
+      <div className="flex max-w-40 flex-wrap justify-center gap-2" aria-hidden>
+        {Array.from({ length: (Math.floor(done / ROUND) + 1) * ROUND }, (_, i) => {
+          const current = running && i === done;
+          return <span key={i} className={cn("h-2 w-2 rounded-full bg-muted-foreground/25", i < done && "bg-primary", current && "w-5 bg-chart-4")} />;
+        })}
+      </div>
+      <p className="text-sm text-muted-foreground">{label}</p>
+    </div>
+  );
+}
+
+function Running({ session, done, onEnd }: { session: FocusSession; done: number; onEnd: (rest: boolean) => void }) {
   const now = useNow(500);
   const action = useFocusAction();
   const left = focusRemaining(session, now);
@@ -68,6 +90,11 @@ function Running({ session, onEnd }: { session: FocusSession; onEnd: (rest: bool
           {over ? "Time's up" : paused ? "Paused" : `of ${duration(session.planned_minutes)}`}
         </p>
       </Ring>
+      <Sessions
+        running
+        done={done}
+        label={`Session ${done + 1} today${session.break_minutes ? `, then a ${duration(session.break_minutes)} break` : ""}`}
+      />
       <div className="flex flex-wrap justify-center gap-2">
         {!over && (
           <Button
@@ -128,12 +155,13 @@ function Running({ session, onEnd }: { session: FocusSession; onEnd: (rest: bool
   );
 }
 
-function Break({ until, onDone }: { until: number; onDone: () => void }) {
+function Break({ until, done, onDone }: { until: number; done: number; onDone: () => void }) {
   const left = (until - useNow(500)) / 1000;
   return (
     <div className="mx-auto grid max-w-lg justify-items-center gap-6 py-16 text-center">
       <h1 className="text-2xl font-semibold">{left > 0 ? "Take a break" : "Break's over"}</h1>
       <p className="font-mono text-6xl tabular-nums">{clock(left)}</p>
+      <Sessions done={done} label={finished(done)} />
       <p className="text-muted-foreground">Stand up, look away from the screen, drink some water.</p>
       <Button size="lg" onClick={onDone}>
         {left > 0 ? "Skip break" : "Start the next one"}
@@ -142,7 +170,7 @@ function Break({ until, onDone }: { until: number; onDone: () => void }) {
   );
 }
 
-function Setup() {
+function Setup({ done }: { done: number }) {
   const prefs = useUser().preferences;
   const { data: tasks } = useTasks("open");
   const { data: history } = useFocusHistory();
@@ -150,6 +178,8 @@ function Setup() {
   const start = useStartFocus();
   const [task, setTask] = useState("");
   const [minutes, setMinutes] = useState(prefs.focus_minutes);
+  const [rest, setRest] = useState(prefs.break_minutes);
+  const rests = [...new Set([0, 5, 10, 15, prefs.break_minutes])].sort((a, b) => a - b);
   const valid = Number.isInteger(minutes) && minutes >= 1 && minutes <= 180;
   return (
     <>
@@ -159,9 +189,10 @@ function Setup() {
           className="panel grid gap-5 p-6"
           onSubmit={(e) => {
             e.preventDefault();
-            if (valid) start.mutate({ task_id: task || null, minutes });
+            if (valid) start.mutate({ task_id: task || null, minutes, break_minutes: rest });
           }}
         >
+          <Sessions done={done} label={finished(done)} />
           <Field id="task" label="Task">
             <select id="task" className={SELECT_CLASS} value={task} onChange={(e) => setTask(e.target.value)}>
               <option value="">No specific task</option>
@@ -196,6 +227,19 @@ function Setup() {
                 onChange={(e) => setMinutes(e.target.valueAsNumber)}
               />
             </div>
+          </fieldset>
+          <fieldset className="grid gap-2">
+            <legend className="mb-2 text-sm font-medium">Break after it</legend>
+            <div className="flex flex-wrap items-center gap-2">
+              {rests.map((m) => (
+                <Button key={m} type="button" variant={rest === m ? "default" : "outline"} aria-pressed={rest === m} onClick={() => setRest(m)}>
+                  {m ? `${m} min` : "None"}
+                </Button>
+              ))}
+            </div>
+            {done % ROUND === ROUND - 1 && rest < 15 && (
+              <p className="text-sm text-muted-foreground">This completes a round of {ROUND}, so a longer break is a good idea.</p>
+            )}
           </fieldset>
           <Button type="submit" size="lg" disabled={!valid || start.isPending}>
             <Play /> Start focusing
