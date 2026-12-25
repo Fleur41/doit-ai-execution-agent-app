@@ -221,7 +221,7 @@ private fun SuggestionCard(app: AppModel, s: Suggestion, busy: Boolean, openFocu
         Txt(s.title, size = 18, weight = FontWeight.Bold)
         Txt(s.why, size = 13, color = Palette.Muted)
     }
-    Btn("Focus for ${duration(s.minutes)}", { app.startFocus(s.taskId, s.minutes, openFocus) }, Modifier.fillMaxWidth(), icon = Icons.Rounded.PlayArrow, enabled = !busy)
+    Btn("Focus for ${duration(s.minutes)}", { app.startFocus(s.taskId, s.minutes, then = openFocus) }, Modifier.fillMaxWidth(), icon = Icons.Rounded.PlayArrow, enabled = !busy)
 }
 
 /** What someone else promised: tick it off, or let DOIT write them a reminder. */

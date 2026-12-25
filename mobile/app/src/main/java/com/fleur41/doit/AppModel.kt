@@ -405,9 +405,9 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         reload()
     }
 
-    fun startFocus(taskId: String?, minutes: Int? = null, then: () -> Unit = {}) {
-        val fields = if (minutes == null) body("task_id" to taskId) else body("task_id" to taskId, "minutes" to minutes)
-        change({ startFocus(fields) }) { session ->
+    /** Lengths that are left out are taken from the settings. */
+    fun startFocus(taskId: String?, minutes: Int? = null, breakMinutes: Int? = null, then: () -> Unit = {}) {
+        change({ startFocus(body("task_id" to taskId, "minutes" to minutes, "break_minutes" to breakMinutes)) }) { session ->
             breakUntil.value = null
             _work.update { it.copy(focus = session) }
             then()

@@ -166,6 +166,7 @@ data class DayPoint(
     @Json(name = "tasks_planned") val tasksPlanned: Int,
     @Json(name = "completion_rate") val completionRate: Double?,
     @Json(name = "focus_minutes") val focusMinutes: Double,
+    @Json(name = "focus_sessions") val focusSessions: Int = 0,
 )
 
 @JsonClass(generateAdapter = true)

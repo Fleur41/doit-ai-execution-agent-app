@@ -76,6 +76,12 @@ fun dueGroup(deadline: Instant?, now: Instant, zone: ZoneId): String {
     }
 }
 
+/** Focus sessions come in rounds of four, with a longer rest after each round. */
+const val ROUND = 4
+
+/** How many dots to show for a day: whole rounds, with room for the next session. */
+fun sessionDots(done: Int) = (done / ROUND + 1) * ROUND
+
 fun timer(seconds: Double): String {
     val s = max(0, ceil(seconds).toInt())
     return "%02d:%02d".format(Locale.ROOT, s / 60, s % 60)

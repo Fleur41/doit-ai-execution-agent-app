@@ -13,6 +13,7 @@ import com.fleur41.doit.data.duration
 import com.fleur41.doit.data.fromJson
 import com.fleur41.doit.data.toJson
 import com.fleur41.doit.data.remaining
+import com.fleur41.doit.data.sessionDots
 import com.fleur41.doit.data.timer
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -150,5 +151,13 @@ class DataTest {
         assertEquals("Tomorrow", group("2026-12-24T21:00:00Z")) // still the 24th in UTC
         assertEquals("Later", group("2026-12-25T21:00:00Z"))
         assertEquals("No deadline", group(null))
+    }
+
+    @Test
+    fun focusSessionsAreShownInWholeRounds() {
+        assertEquals(listOf(4, 4, 8, 8, 12), listOf(0, 3, 4, 7, 8).map { sessionDots(it) })
+        val point = """{"day":"2026-12-24","tasks_completed":0,"tasks_planned":0,"completion_rate":null,"focus_minutes":0.0"""
+        assertEquals(3, fromJson<com.fleur41.doit.data.DayPoint>("$point,\"focus_sessions\":3}")!!.focusSessions)
+        assertEquals(0, fromJson<com.fleur41.doit.data.DayPoint>("$point}")!!.focusSessions) // saved by an older version
     }
 }
