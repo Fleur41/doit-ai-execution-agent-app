@@ -39,6 +39,7 @@ interface DoitService {
 
     // Plans. Without a day, the server answers for today in the user's time zone.
     @GET("planner/day") suspend fun planDay(@Query("day") day: LocalDate? = null): PlanDay
+    @GET("planner/days") suspend fun planDays(@Query("start") start: LocalDate, @Query("end") end: LocalDate): List<DayMark>
     @POST("planner/proposals") suspend fun propose(@Body body: Fields)
     @POST("planner/plans/{id}/{action}") suspend fun decidePlan(@Path("id") id: String, @Path("action") action: String)
     @POST("planner/blocks/{id}/missed") suspend fun skipBlock(@Path("id") id: String)

@@ -10,6 +10,9 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.CalendarMonth
+import androidx.compose.material.icons.rounded.CalendarViewWeek
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -33,6 +36,8 @@ import com.fleur41.doit.data.body
 import com.fleur41.doit.data.duration
 import com.fleur41.doit.data.show
 import java.time.Instant
+import java.time.LocalDate
+import java.time.YearMonth
 
 @Composable
 fun Planner(app: AppModel, user: User, work: Work, busy: Boolean, openFocus: () -> Unit) {
@@ -43,22 +48,19 @@ fun Planner(app: AppModel, user: User, work: Work, busy: Boolean, openFocus: () 
     val data = work.day?.takeIf { it.day == day }
     var asking by remember { mutableStateOf(false) }
 
+    val calendar by app.calendar.collectAsState()
+    val pick = { d: LocalDate -> app.openDay(d.takeIf { it != today }) }
+
     Page("Planner", tabs = true, action = {
+        IconBtn(
+            if (calendar == null) Icons.Rounded.CalendarMonth else Icons.Rounded.CalendarViewWeek,
+            if (calendar == null) "Show the month" else "Show the week",
+        ) { app.openMonth(if (calendar == null) YearMonth.from(day) else null) }
         if (day >= today) Btn(if (data?.active == null) "Plan this day" else "Plan again", { asking = true }, small = true, enabled = !busy)
     }) {
-        Row(Modifier.horizontalScroll(rememberScrollState()), Arrangement.spacedBy(6.dp)) {
-            for (d in (-1L..6L).map(today::plusDays).let { if (day in it) it else it + day }) {
-                val on = d == day
-                Column(
-                    Modifier.width(56.dp).clip(CircleShape).background(if (on) Palette.Text else Color.Transparent)
-                        .selectable(on, role = Role.Tab) { app.openDay(d.takeIf { it != today }) }.padding(vertical = 12.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                ) {
-                    Txt(if (d == today) "Today" else d.show("EEE"), Modifier.clearAndSetSemantics { contentDescription = d.show("EEEE d MMMM") }, 12, FontWeight.Medium, if (on) Palette.Background else Palette.Muted)
-                    Txt("${d.dayOfMonth}", Modifier.clearAndSetSemantics {}, 18, FontWeight.Bold, if (on) Palette.Background else Palette.Text)
-                }
-            }
-        }
+        val month = calendar
+        if (month == null) WeekStrip(today, day, pick) else MonthCalendar(app, month, today, day, zone, pick)
+        AlsoOn(app, work, day, zone)
         if (data == null) {
             LoadingOr(work.error, app::reload)
             return@Page
@@ -86,3 +88,19 @@ fun Planner(app: AppModel, user: User, work: Work, busy: Boolean, openFocus: () 
         }
     }
 }
+
+@Composable
+private fun WeekStrip(today: LocalDate, day: LocalDate, pick: (LocalDate) -> Unit) =
+    Row(Modifier.horizontalScroll(rememberScrollState()), Arrangement.spacedBy(6.dp)) {
+        for (d in (-1L..6L).map(today::plusDays).let { if (day in it) it else it + day }) {
+            val on = d == day
+            Column(
+                Modifier.width(56.dp).clip(CircleShape).background(if (on) Palette.Text else Color.Transparent)
+                    .selectable(on, role = Role.Tab) { pick(d) }.padding(vertical = 12.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Txt(if (d == today) "Today" else d.show("EEE"), Modifier.clearAndSetSemantics { contentDescription = d.show("EEEE d MMMM") }, 12, FontWeight.Medium, if (on) Palette.Background else Palette.Muted)
+                Txt("${d.dayOfMonth}", Modifier.clearAndSetSemantics {}, 18, FontWeight.Bold, if (on) Palette.Background else Palette.Text)
+            }
+        }
+    }

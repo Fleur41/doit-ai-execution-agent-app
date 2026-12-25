@@ -1,11 +1,12 @@
 import uuid
-from datetime import date
+from datetime import date, timedelta
 
 from fastapi import APIRouter
 
 from app.api.deps import CurrentUser, Db
 from app.core.clock import local_day
-from app.schemas.planner import BusyTime, PlanDay, PlanOut, PlanRequest, RecoverRequest
+from app.core.errors import AppError
+from app.schemas.planner import BusyTime, DayMark, PlanDay, PlanOut, PlanRequest, RecoverRequest
 from app.services.google.client import GoogleService
 from app.services.planner.service import PlannerService
 
@@ -20,6 +21,14 @@ def _busy(db: Db, user: CurrentUser, from_phone: list[BusyTime]) -> list[BusyTim
 @router.get("/day", response_model=PlanDay)
 def get_day(db: Db, user: CurrentUser, day: date | None = None):
     return PlannerService(db, user).day(day or local_day(user))
+
+
+@router.get("/days", response_model=list[DayMark])
+def get_days(start: date, end: date, db: Db, user: CurrentUser):
+    """For a calendar: the days from `start` to `end`, both included, that have something on them."""
+    if not timedelta(0) <= end - start <= timedelta(days=62):
+        raise AppError("Ask for at most two months at a time.", code="bad_range")
+    return PlannerService(db, user).marks(start, end)
 
 
 @router.post("/proposals", response_model=PlanOut, status_code=201)

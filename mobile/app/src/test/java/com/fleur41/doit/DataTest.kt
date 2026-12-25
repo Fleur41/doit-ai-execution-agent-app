@@ -120,4 +120,13 @@ class DataTest {
         assertEquals("Budget Q1 Q2.txt", com.fleur41.doit.data.fileName(" Budget: Q1/Q2. "))
         assertEquals("DOIT.txt", com.fleur41.doit.data.fileName("???"))
     }
+
+    @Test
+    fun aMonthIsShownInWholeWeeks() {
+        val december = com.fleur41.doit.data.monthGrid(java.time.YearMonth.of(2026, 12), java.time.DayOfWeek.MONDAY)
+        assertEquals(LocalDate.parse("2026-11-30") to LocalDate.parse("2027-01-03"), december.first() to december.last())
+        val february = com.fleur41.doit.data.monthGrid(java.time.YearMonth.of(2027, 2), java.time.DayOfWeek.MONDAY)
+        assertEquals(28, february.size) // starts on a Monday and ends on a Sunday
+        assertEquals(LocalDate.parse("2027-01-31"), com.fleur41.doit.data.monthGrid(java.time.YearMonth.of(2027, 2), java.time.DayOfWeek.SUNDAY).first())
+    }
 }

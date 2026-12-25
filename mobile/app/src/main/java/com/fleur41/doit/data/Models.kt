@@ -133,6 +133,10 @@ data class Plan(
     val blocks: List<Block>,
 )
 
+/** What the calendar shows about one day: tasks in its plan, and open tasks due on it. */
+@JsonClass(generateAdapter = true)
+data class DayMark(val day: LocalDate, val planned: Int, val due: Int)
+
 @JsonClass(generateAdapter = true)
 data class PlanDay(val day: LocalDate, val active: Plan?, val proposal: Plan?, val missed: List<Block>)
 

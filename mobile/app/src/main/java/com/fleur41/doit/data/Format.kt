@@ -1,12 +1,16 @@
 package com.fleur41.doit.data
 
+import java.time.DayOfWeek
 import java.time.Duration
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
+import java.time.YearMonth
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
+import java.time.temporal.TemporalAdjusters
+import java.time.temporal.WeekFields
 import java.util.Locale
 import kotlin.math.ceil
 import kotlin.math.max
@@ -26,6 +30,16 @@ fun clockTime(at: Instant, zone: ZoneId, locale: Locale = Locale.getDefault()): 
 
 fun LocalDate.show(pattern: String, locale: Locale = Locale.getDefault()): String =
     format(DateTimeFormatter.ofPattern(pattern, locale))
+
+/** Monday or Sunday, or Saturday in some countries. */
+fun firstWeekday(): DayOfWeek = WeekFields.of(Locale.getDefault()).firstDayOfWeek
+
+/** The whole weeks that cover a month, so the first and last row may show days of its neighbours. */
+fun monthGrid(month: YearMonth, weekStart: DayOfWeek): List<LocalDate> {
+    val first = month.atDay(1).with(TemporalAdjusters.previousOrSame(weekStart))
+    val last = month.atEndOfMonth().with(TemporalAdjusters.nextOrSame(weekStart.minus(1)))
+    return generateSequence(first) { it.plusDays(1) }.takeWhile { it <= last }.toList()
+}
 
 /** "Today 5:00 PM", "Tomorrow 9:00 AM" or "12 Jan, 9:00 AM". */
 fun dueLabel(at: Instant, zone: ZoneId, now: Instant = Instant.now(), locale: Locale = Locale.getDefault()): String {

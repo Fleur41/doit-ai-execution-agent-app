@@ -150,3 +150,26 @@ def test_reminder_cap_and_opt_out(client, db):
     db.expire_all()
     assert service.send("deadline", "d2", "t") is False
     assert db.query(Reminder).count() == 3
+
+
+def test_calendar_marks_days_with_plans_and_deadlines(make_client):
+    client = make_client("cal@example.com", "Africa/Nairobi")
+
+    def add(title, **fields):
+        return client.post("/api/v1/tasks", json={"title": title, **fields}).json()
+
+    # Half past ten in the evening in UTC is already the next day in Nairobi.
+    add("Report", deadline="2027-03-10T22:30:00Z")
+    done = add("Finished", deadline="2027-03-12T09:00:00Z")
+    client.patch(f"/api/v1/tasks/{done['id']}", json={"status": "completed"})
+    march = f"{P}/days?start=2027-03-01&end=2027-03-31"
+    assert client.get(march).json() == [{"day": "2027-03-11", "planned": 0, "due": 1}]
+
+    proposal = plan_now(client)
+    day = proposal["plan_date"]
+    here = f"{P}/days?start={day}&end={day}"
+    assert client.get(here).json() == []  # a suggestion is not a plan yet
+    approve(client, proposal)
+    assert client.get(here).json() == [{"day": day, "planned": 1, "due": 0}]
+    assert make_client("other@example.com").get(march).json() == []
+    assert client.get(f"{P}/days?start=2027-01-01&end=2027-12-31").status_code == 400

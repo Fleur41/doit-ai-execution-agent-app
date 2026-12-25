@@ -1,12 +1,13 @@
 import uuid
+from collections import Counter
 from collections.abc import Sequence
 from dataclasses import replace
 from datetime import UTC, date, datetime, timedelta
 
-from sqlalchemy import delete, exists, select, update
+from sqlalchemy import delete, exists, func, select, update
 from sqlalchemy.orm import Session, aliased
 
-from app.core.clock import local_day, round_up, utcnow, zone
+from app.core.clock import day_bounds, local_day, round_up, utcnow, zone
 from app.core.errors import AppError, Conflict
 from app.models import DailyPlan, FocusSession, ScheduledTask, Task, User
 from app.models.enums import OPEN_STATUSES, BlockKind, BlockStatus, FocusStatus, PlanStatus, TaskSource
@@ -41,6 +42,25 @@ class PlannerService:
             "proposal": self._latest(day, PlanStatus.proposed),
             "missed": self.unrecovered(),
         }
+
+    def marks(self, start: date, end: date) -> list[dict]:
+        planned = dict(self.db.execute(
+            select(DailyPlan.plan_date, func.count(ScheduledTask.task_id.distinct()))
+            .join(ScheduledTask)
+            .where(
+                DailyPlan.user_id == self.user.id, DailyPlan.status == PlanStatus.active,
+                DailyPlan.plan_date.between(start, end), ScheduledTask.kind == BlockKind.task,
+            )
+            .group_by(DailyPlan.plan_date)
+        ).tuples().all())
+        deadlines = self.db.scalars(
+            select(Task.deadline).where(
+                Task.user_id == self.user.id, Task.status.in_(OPEN_STATUSES),
+                Task.deadline >= day_bounds(self.user, start)[0], Task.deadline < day_bounds(self.user, end)[1],
+            )
+        )
+        due = Counter(local_day(self.user, at) for at in deadlines if at)
+        return [{"day": d, "planned": planned.get(d, 0), "due": due[d]} for d in sorted(planned.keys() | due.keys())]
 
     def unrecovered(self) -> Sequence[ScheduledTask]:
         """Missed blocks from the last week whose task is still open and has no future slot."""

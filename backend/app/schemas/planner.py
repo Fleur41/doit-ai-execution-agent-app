@@ -64,6 +64,14 @@ class PlanOut(ApiModel):
     blocks: list[BlockOut]
 
 
+class DayMark(ApiModel):
+    """What a calendar shows about one day. Days with nothing on them are left out."""
+
+    day: date
+    planned: int  # tasks in the plan
+    due: int  # open tasks with their deadline on this day
+
+
 class PlanDay(ApiModel):
     day: date
     active: PlanOut | None

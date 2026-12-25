@@ -8,6 +8,7 @@ import com.fleur41.doit.data.ApiException
 import com.fleur41.doit.data.Briefing
 import com.fleur41.doit.data.CalendarEvent
 import com.fleur41.doit.data.Commitment
+import com.fleur41.doit.data.DayMark
 import com.fleur41.doit.data.DoitService
 import com.fleur41.doit.data.Fields
 import com.fleur41.doit.data.FocusSession
@@ -20,7 +21,9 @@ import com.fleur41.doit.data.Summary
 import com.fleur41.doit.data.Task
 import com.fleur41.doit.data.User
 import com.fleur41.doit.data.body
+import com.fleur41.doit.data.firstWeekday
 import com.fleur41.doit.data.load
+import com.fleur41.doit.data.monthGrid
 import com.fleur41.doit.data.save
 import com.fleur41.doit.ui.Theme
 import com.fleur41.doit.voice.MeetingFile
@@ -44,6 +47,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.time.Instant
 import java.time.LocalDate
+import java.time.YearMonth
 import java.time.ZoneId
 
 sealed interface SessionState {
@@ -94,6 +98,10 @@ class AppModel(app: Application) : AndroidViewModel(app) {
 
     /** The day open in the planner. Null follows today, also past midnight. */
     val plannerDay = MutableStateFlow<LocalDate?>(null)
+
+    /** The month open in the planner's calendar, or null while it shows only the week. */
+    val calendar = MutableStateFlow<YearMonth?>(null)
+    val marks = MutableStateFlow<Map<LocalDate, DayMark>>(emptyMap())
     val progressDays = MutableStateFlow(7)
     val breakUntil = MutableStateFlow<Instant?>(null)
     val briefing = MutableStateFlow<Briefing?>(null)
@@ -213,6 +221,8 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         shared.forgetAccount()
         _work.value = Work()
         plannerDay.value = null
+        calendar.value = null
+        marks.value = emptyMap()
         breakUntil.value = null
         briefing.value = null
         google.value = null
@@ -226,6 +236,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         val onPhone = phone.meetings()
         if (google.value?.canSchedule != true) meetings.value = onPhone
         viewModelScope.launch { loadRecordings() }
+        viewModelScope.launch { loadMarks() }
         viewModelScope.launch { loadGoogle(onPhone) } // on its own, so that a slow Google does not hold up the screens
         try {
             coroutineScope {
@@ -368,6 +379,22 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         plannerDay.value = day
         _work.update { it.copy(day = it.today?.takeIf { t -> day == null || t.day == day }) }
         reload()
+    }
+
+    fun openMonth(month: YearMonth?) {
+        calendar.value = month
+        viewModelScope.launch { loadMarks() }
+    }
+
+    private suspend fun loadMarks() {
+        val days = monthGrid(calendar.value ?: return, firstWeekday())
+        try {
+            // Added to what is known, so the dots stay while someone goes back and forth.
+            val new = api.call { planDays(days.first(), days.last()) }.associateBy { it.day }
+            marks.update { it - days.toSet() + new }
+        } catch (_: ApiException) {
+            // The calendar works without its dots, and refresh() reports connection problems.
+        }
     }
 
     fun openPeriod(days: Int) {
