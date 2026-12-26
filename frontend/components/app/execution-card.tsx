@@ -32,8 +32,8 @@ const TOOL_LABELS: Record<string, string> = {
   get_productivity_summary: "Checked your progress",
 };
 
-/** How the server begins the description of a task that was promised in a meeting. */
-const QUOTE = "From the meeting: ";
+/** How the server begins the description of a task that was promised in a meeting or written on a photo. */
+const QUOTE = /^From the (meeting|photo): /;
 
 export function ExecutionCard({ execution, conversationId }: { execution: Execution; conversationId: string }) {
   const act = useExecution(conversationId);
@@ -219,7 +219,7 @@ function PreviewBody({ preview }: { preview: Preview }) {
                     {(t.priority === "high" || t.priority === "urgent") && ` · ${t.priority}`}
                   </span>
                 </p>
-                {t.description.startsWith(QUOTE) && <p className="border-l-2 border-primary/40 pl-2 text-sm italic">{t.description.slice(QUOTE.length)}</p>}
+                {QUOTE.test(t.description) && <p className="border-l-2 border-primary/40 pl-2 text-sm italic">{t.description.replace(QUOTE, "")}</p>}
                 {t.steps.length > 0 && <p className="text-sm text-muted-foreground">{t.steps.join(" · ")}</p>}
                 {t.deadline && <p className="text-sm text-warning">Due {dueLabel(t.deadline, timezone)}</p>}
               </li>

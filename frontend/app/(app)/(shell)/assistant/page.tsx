@@ -2,7 +2,7 @@
 
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { motion } from "framer-motion";
-import { ArrowUp, Copy, Loader2, Plus, Volume2, VolumeX } from "lucide-react";
+import { ArrowUp, Camera, Copy, Loader2, Plus, Volume2, VolumeX } from "lucide-react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useRef, useState } from "react";
@@ -19,6 +19,7 @@ import { useSpeaker } from "@/hooks/use-speaker";
 import { useUser } from "@/hooks/use-user";
 import { api, errorMessage, request } from "@/lib/api";
 import { takeHandOff } from "@/lib/handoff";
+import { smallPhoto } from "@/lib/photo";
 import {
   messagesKey,
   useConversations,
@@ -53,6 +54,8 @@ interface Outgoing {
   clientId: string;
   /** Set when the message was spoken: the reply is then read out in the same language. */
   spokenIn?: string;
+  /** Sent instead of the words. Its tasks arrive in a new conversation. */
+  photo?: { file: Blob; url: string };
 }
 
 export default function AssistantPage() {
@@ -70,17 +73,27 @@ function Assistant() {
   const [conversation, setConversation] = useState<string | null>(useSearchParams().get("conversation"));
   const [draft, setDraft] = useState("");
   const [transcribing, setTranscribing] = useState(false);
+  /** By conversation, to compare with the tasks that were found. Only until the page is left. */
+  const [photos, setPhotos] = useState<Record<string, string>>({});
   const { data: status } = useSystemStatus();
   const { data: messages } = useMessages(conversation);
   const { data: conversations } = useConversations();
   const { data: plan } = usePlanDay();
   const { state: speech, speak, stop: stopSpeaking } = useSpeaker();
   const latest = useRef<HTMLLIElement>(null);
+  const picker = useRef<HTMLInputElement>(null);
 
   const send = useMutation({
-    mutationFn: (m: Outgoing) =>
-      api.post<Message>("/agent/messages", { content: m.content, conversation_id: conversation, client_id: m.clientId }),
+    mutationFn: async (m: Outgoing): Promise<Message> => {
+      if (!m.photo) return api.post("/agent/messages", { content: m.content, conversation_id: conversation, client_id: m.clientId });
+      const body = new FormData();
+      body.append("client_id", m.clientId);
+      body.append("photo", m.photo.file, "photo.jpg");
+      return (await request("/agent/photo", { method: "POST", body })).json();
+    },
     onSuccess: (reply, m) => {
+      const { photo } = m;
+      if (photo) setPhotos((all) => ({ ...all, [reply.conversation_id]: photo.url }));
       const mine: Message = {
         id: m.clientId,
         conversation_id: reply.conversation_id,
@@ -144,6 +157,15 @@ function Assistant() {
     send.reset();
     setConversation(id);
   };
+  const sendPhoto = async (file: File) => {
+    try {
+      const small = await smallPhoto(file);
+      reset(null);
+      mutate({ content: "Tasks from a photo", clientId: crypto.randomUUID(), photo: { file: small, url: URL.createObjectURL(small) } });
+    } catch (e) {
+      toast.error(errorMessage(e));
+    }
+  };
   const toggleMic = () => {
     stopSpeaking();
     if (recorder.recording) recorder.stop();
@@ -185,7 +207,7 @@ function Assistant() {
               <p className="mt-2 text-muted-foreground">
                 {recorder.recording
                   ? "Tap again when you're finished."
-                  : `${voiceReady ? "Tap to talk, or type below." : "Type it below."} Mention how much time you have.`}
+                  : `${voiceReady ? "Tap to talk, type below, or add a photo of a list." : "Type it below."} Mention how much time you have.`}
               </p>
             </div>
             <ul className="grid w-full gap-2">
@@ -216,7 +238,7 @@ function Assistant() {
                 className="grid scroll-mt-20 gap-3"
               >
                 {m.role === "user" ? (
-                  <Said>{m.content}</Said>
+                  i === 0 && photos[m.conversation_id] ? <Shown url={photos[m.conversation_id]} /> : <Said>{m.content}</Said>
                 ) : (
                   <>
                     <div className="flex items-start gap-3">
@@ -259,10 +281,10 @@ function Assistant() {
             ))}
             {(send.isPending || send.isError) && send.variables && (
               <li ref={send.isPending ? latest : undefined} className="grid scroll-mt-20 gap-3">
-                <Said>{send.variables.content}</Said>
+                {send.variables.photo ? <Shown url={send.variables.photo.url} /> : <Said>{send.variables.content}</Said>}
                 {send.isPending ? (
                   <p className="flex items-center gap-3 text-muted-foreground">
-                    <span className="fill-accent-gradient size-6 animate-pulse rounded-full" aria-hidden /> Working on it…
+                    <span className="fill-accent-gradient size-6 animate-pulse rounded-full" aria-hidden /> {send.variables.photo ? "Reading your photo…" : "Working on it…"}
                   </p>
                 ) : (
                   <p role="alert" className="flex items-center gap-3 text-destructive">
@@ -298,6 +320,31 @@ function Assistant() {
             setDraft("");
           }}
         >
+          {voiceReady && (
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              aria-label="Find tasks in a photo"
+              title="Find tasks in a photo"
+              disabled={busy || recorder.recording}
+              onClick={() => picker.current?.click()}
+            >
+              <Camera />
+            </Button>
+          )}
+          <input
+            ref={picker}
+            type="file"
+            accept="image/*"
+            className="hidden"
+            aria-label="Photo of a list"
+            onChange={(e) => {
+              const file = e.target.files?.[0];
+              e.target.value = ""; // so that the same photo can be chosen again
+              if (file) void sendPhoto(file);
+            }}
+          />
           <Textarea
             aria-label="Message"
             rows={1}
@@ -345,6 +392,11 @@ function Assistant() {
       </aside>
     </div>
   );
+}
+
+function Shown({ url }: { url: string }) {
+  // eslint-disable-next-line @next/next/no-img-element -- a picture from this computer
+  return <img src={url} alt="Your photo" className="ml-auto max-h-72 max-w-[85%] rounded-3xl rounded-br-md" />;
 }
 
 function Said({ children }: { children: React.ReactNode }) {
