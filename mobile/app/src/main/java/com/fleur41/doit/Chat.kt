@@ -2,14 +2,19 @@ package com.fleur41.doit
 
 import android.Manifest
 import android.content.Context
+import android.net.Uri
 import com.fleur41.doit.data.ApiException
 import com.fleur41.doit.data.Conversation
 import com.fleur41.doit.data.Execution
 import com.fleur41.doit.data.ExecutionStatus
 import com.fleur41.doit.data.Message
+import com.fleur41.doit.data.NoPhoto
+import com.fleur41.doit.data.Photo
 import com.fleur41.doit.data.Preview
 import com.fleur41.doit.data.TaskDraft
 import com.fleur41.doit.data.body
+import com.fleur41.doit.data.openPhoto
+import com.fleur41.doit.data.takenPhoto
 import com.fleur41.doit.voice.Recorder
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -21,8 +26,8 @@ import kotlinx.coroutines.launch
 import java.io.File
 import java.util.UUID
 
-/** `spokenIn` is set when the message was spoken: the reply is then read out in the same language. */
-data class Outgoing(val text: String, val spokenIn: String?, val id: String = UUID.randomUUID().toString())
+/** `spokenIn` is set when the message was spoken: the reply is then read out in the same language. A `photo` is sent instead of the text. */
+data class Outgoing(val text: String, val spokenIn: String?, val photo: Photo? = null, val id: String = UUID.randomUUID().toString())
 
 data class ChatState(
     val conversation: String? = null,
@@ -31,13 +36,14 @@ data class ChatState(
     val error: String? = null,
     val transcribing: Boolean = false,
     val previous: List<Conversation> = emptyList(),
+    val photo: Photo? = null, // what this conversation started with, to compare with the tasks that were found
 ) {
     val waiting get() = transcribing || (sending != null && error == null)
     val blank get() = messages.isEmpty() && sending == null
 }
 
-/** How another screen starts a conversation: with the first words written, or by listening at once. */
-data class Opening(val text: String = "", val listen: Boolean = false)
+/** How another screen starts a conversation: with the first words written, by listening at once, or with a photo. */
+data class Opening(val text: String = "", val listen: Boolean = false, val photo: Boolean = false)
 
 /** What people often ask next. Nothing while something waits for a decision, because that comes first. */
 fun followUps(messages: List<Message>): List<String> {
@@ -51,7 +57,7 @@ fun followUps(messages: List<Message>): List<String> {
 }
 
 /** The conversation with the agent. It lives in the app model, so leaving the screen does not lose a reply. */
-class Chat(context: Context, private val app: AppModel, private val scope: CoroutineScope) {
+class Chat(private val context: Context, private val app: AppModel, private val scope: CoroutineScope) {
     private val _state = MutableStateFlow(ChatState())
     val state: StateFlow<ChatState> = _state.asStateFlow()
     val recorder = Recorder(context, scope, ::transcribe, app::notify)
@@ -60,6 +66,31 @@ class Chat(context: Context, private val app: AppModel, private val scope: Corou
     private val user get() = (app.session.value as? SessionState.SignedIn)?.user
 
     private var opening: Opening? = null
+
+    /** Chosen or shared, but only sent after a look at it: any app can hand one over. */
+    val photo = MutableStateFlow<Photo?>(null)
+
+    /** Reads the photo that was just taken when `uri` is null. */
+    fun show(uri: Uri?) {
+        scope.launch {
+            try {
+                photo.value = if (uri == null) takenPhoto(context) else openPhoto(context, uri)
+            } catch (e: NoPhoto) {
+                app.notify(e.message.orEmpty())
+            }
+        }
+    }
+
+    /** Its tasks arrive in a new conversation. */
+    fun sendPhoto() {
+        val chosen = photo.value ?: return
+        if (_state.value.waiting) return
+        photo.value = null
+        app.speaker.stop()
+        work?.cancel()
+        _state.value = ChatState(photo = chosen)
+        deliver(Outgoing("Tasks from a photo", null, chosen))
+    }
 
     /** Prepares a new conversation. One that still waits for its reply is kept. */
     fun begin(with: Opening) {
@@ -106,9 +137,11 @@ class Chat(context: Context, private val app: AppModel, private val scope: Corou
         _state.update { it.copy(sending = message, error = null) }
         work = scope.launch {
             try {
-                val fields = body("content" to message.text, "conversation_id" to _state.value.conversation, "client_id" to message.id,
-                    "calendar" to app.phone.meetings())
-                val reply = app.api.call { sendMessage(fields) }
+                val reply = if (message.photo != null) app.api.sendPhoto(message.photo, message.id) else {
+                    val fields = body("content" to message.text, "conversation_id" to _state.value.conversation, "client_id" to message.id,
+                        "calendar" to app.phone.meetings())
+                    app.api.call { sendMessage(fields) }
+                }
                 val mine = Message(message.id, reply.conversationId, "user", message.text, null, emptyList())
                 _state.update { it.copy(conversation = reply.conversationId, messages = it.messages + mine + reply, sending = null) }
                 app.reload()

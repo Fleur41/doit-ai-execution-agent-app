@@ -52,6 +52,12 @@
                 <data android:mimeType="audio/*" />
                 <data android:mimeType="application/ogg" />
             </intent-filter>
+            <!-- "Share" in the gallery: DOIT finds the tasks on a list or a whiteboard. -->
+            <intent-filter android:label="Find the tasks">
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="image/*" />
+            </intent-filter>
         </activity>
         <!-- Google's answer arrives here from the browser. -->
         <activity
@@ -65,6 +71,16 @@
                 <data android:scheme="doit" android:host="google" />
             </intent-filter>
         </activity>
+        <!-- Lets the camera app put its picture in DOIT's own storage. -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.photos"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/photos" />
+        </provider>
         <!-- The buttons on notifications, and the end of a focus session. -->
         <receiver
             android:name=".alerts.AlertReceiver"

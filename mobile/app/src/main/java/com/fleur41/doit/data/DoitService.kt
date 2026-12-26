@@ -84,6 +84,7 @@ interface DoitService {
     @GET("voice/briefing") suspend fun briefing(): Briefing
     @Multipart @POST("voice/transcribe") suspend fun transcribe(@Part audio: MultipartBody.Part): Transcript
     @POST("voice/speak") suspend fun speak(@Body body: Fields): ResponseBody
+    @Multipart @POST("agent/photo") suspend fun sendPhoto(@Part("client_id") id: RequestBody, @Part photo: MultipartBody.Part): Message
     @GET("recordings") suspend fun recordings(): List<Recording>
     @Multipart @POST("recordings") suspend fun sendRecording(@PartMap about: Map<String, RequestBody>, @Part audio: MultipartBody.Part): Recording
     @POST("recordings/{id}/follow-up") suspend fun followUp(@Path("id") id: String): Message

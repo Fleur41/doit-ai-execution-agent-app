@@ -4,6 +4,7 @@ import android.Manifest
 import android.content.pm.PackageManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -38,6 +39,7 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Mic
+import androidx.compose.material.icons.rounded.PhotoCamera
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material3.CircularProgressIndicator
@@ -57,6 +59,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
@@ -73,6 +76,7 @@ import androidx.compose.ui.unit.sp
 import com.fleur41.doit.AppModel
 import com.fleur41.doit.ChatState
 import com.fleur41.doit.data.Message
+import com.fleur41.doit.data.Photo
 import com.fleur41.doit.data.User
 import com.fleur41.doit.data.dueLabel
 import com.fleur41.doit.followUps
@@ -106,6 +110,8 @@ fun Assistant(app: AppModel, user: User, busy: Boolean, onBack: () -> Unit, open
         else -> permission.launch(Manifest.permission.RECORD_AUDIO)
     }
     val opening = remember { chat.takeOpening() }
+    var asking by rememberSaveable { mutableStateOf(opening?.photo == true) }
+    PhotoSheet(app, asking, voiceReady && !state.waiting) { asking = false }
     LaunchedEffect(Unit) {
         if (state.conversation == null && state.blank && !state.waiting) chat.open(null)
         if (opening?.listen == true && voiceReady) toggleMic()
@@ -133,7 +139,7 @@ fun Assistant(app: AppModel, user: User, busy: Boolean, onBack: () -> Unit, open
                 Btn("Done talking", chat.recorder::stop, Modifier.weight(1f), icon = Icons.Rounded.Stop)
             } else {
                 if (!state.waiting) FollowUps(followUps(state.messages), chat::send)
-                Composer(state, voiceReady, ::toggleMic, opening?.text.orEmpty(), chat::send)
+                Composer(state, voiceReady, ::toggleMic, { asking = true }, opening?.text.orEmpty(), chat::send)
             }
         }
     }
@@ -188,7 +194,8 @@ private fun Conversation(app: AppModel, user: User, state: ChatState, busy: Bool
     }
     LazyColumn(state = list, contentPadding = PaddingValues(20.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
         items(state.messages, Message::id) { m ->
-            if (m.role == "user") Said(m.content) else Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            if (m.role == "user" && m.id == state.messages.first().id && state.photo != null) Shown(state.photo)
+            else if (m.role == "user") Said(m.content) else Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
                 Column {
                     SelectionContainer { Txt(m.content, size = 16) }
                     Row(Modifier.offset(x = (-12).dp)) { // lines the first icon up with the text
@@ -205,10 +212,11 @@ private fun Conversation(app: AppModel, user: User, state: ChatState, busy: Bool
         state.sending?.let { sending ->
             item("sending") {
                 Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                    Said(sending.text)
+                    if (sending.photo == null) Said(sending.text)
+                    else Shown(sending.photo)
                     if (state.error == null) Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                         CircularProgressIndicator(Modifier.size(20.dp), Palette.Pink, 2.dp)
-                        Txt("Working on it…", color = Palette.Muted)
+                        Txt(if (sending.photo == null) "Working on it…" else "Reading your photo…", color = Palette.Muted)
                     } else {
                         Txt(state.error, color = Palette.Red)
                         Btn("Try again", app.chat::retry, kind = Kind.Soft, small = true)
@@ -238,6 +246,14 @@ private fun FollowUps(options: List<String>, send: (String) -> Unit) {
 }
 
 @Composable
+private fun Shown(photo: Photo) = Box(Modifier.fillMaxWidth(), Alignment.CenterEnd) {
+    Image(
+        remember(photo) { photo.image.asImageBitmap() }, "Your photo",
+        Modifier.heightIn(max = 280.dp).widthIn(max = 310.dp).clip(RoundedCornerShape(22.dp, 22.dp, 6.dp, 22.dp)),
+    )
+}
+
+@Composable
 private fun Said(text: String) = Box(Modifier.fillMaxWidth(), Alignment.CenterEnd) {
     Txt(
         text, Modifier.widthIn(max = 310.dp).clip(RoundedCornerShape(22.dp, 22.dp, 6.dp, 22.dp)).background(Palette.Accent).padding(horizontal = 16.dp, vertical = 12.dp),
@@ -246,9 +262,9 @@ private fun Said(text: String) = Box(Modifier.fillMaxWidth(), Alignment.CenterEn
 }
 
 @Composable
-private fun Composer(state: ChatState, voiceReady: Boolean, toggleMic: () -> Unit, start: String, send: (String) -> Unit) = Row(
+private fun Composer(state: ChatState, voiceReady: Boolean, toggleMic: () -> Unit, addPhoto: () -> Unit, start: String, send: (String) -> Unit) = Row(
     Modifier.padding(horizontal = 16.dp, vertical = 12.dp).fillMaxWidth().clip(RoundedCornerShape(30.dp)).background(Palette.Raised)
-        .border(1.dp, Palette.Line, RoundedCornerShape(30.dp)).padding(start = 18.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
+        .border(1.dp, Palette.Line, RoundedCornerShape(30.dp)).padding(start = if (voiceReady) 6.dp else 18.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
     Arrangement.spacedBy(8.dp), Alignment.Bottom,
 ) {
     val focus = LocalFocusManager.current
@@ -256,6 +272,9 @@ private fun Composer(state: ChatState, voiceReady: Boolean, toggleMic: () -> Uni
     val typed = draft.text.isNotBlank()
     val field = remember { FocusRequester() }
     LaunchedEffect(Unit) { if (start.isNotEmpty()) field.requestFocus() }
+    if (voiceReady) Box(Modifier.size(46.dp).clip(CircleShape).clickable(!state.waiting, role = Role.Button, onClick = addPhoto), Alignment.Center) {
+        Icon(Icons.Rounded.PhotoCamera, "Find tasks in a photo", tint = Palette.Muted)
+    }
     BasicTextField(
         draft, { if (it.text.length <= 4000) draft = it else draft = it.copy(it.text.take(4000)) },
         Modifier.weight(1f).focusRequester(field).heightIn(min = 46.dp, max = 140.dp).padding(vertical = 12.dp).semantics { contentDescription = "Message" },

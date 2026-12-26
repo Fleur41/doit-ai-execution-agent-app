@@ -150,14 +150,16 @@ private fun IntoProject(name: String) {
     }
 }
 
+private val QUOTE = Regex("^From the (meeting|photo): ")
+
 @Composable
 private fun DraftRow(t: TaskDraft, zone: ZoneId) = Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
     Box(Modifier.padding(top = 7.dp).size(8.dp).background(t.priority.color, CircleShape))
     Column(Modifier.weight(1f)) {
         Txt(t.title, weight = FontWeight.SemiBold)
         Txt("${duration(t.estimatedMinutes)} · ${t.priority.name.lowercase()} priority", size = 13, color = Palette.Lilac)
-        // A task that was promised in a meeting shows the sentence it rests on.
-        if (t.description.startsWith("From the meeting: ")) Txt(t.description.removePrefix("From the meeting: "), size = 14, color = Palette.Lilac)
+        // A task from a meeting or a photo shows the words it rests on.
+        if (QUOTE.containsMatchIn(t.description)) Txt(t.description.replace(QUOTE, ""), size = 14, color = Palette.Lilac)
         for (step in t.steps) Txt("• $step", size = 13, color = Palette.Muted)
         t.deadline?.let { Txt("Due ${dueLabel(it, zone)}", size = 13, color = Palette.Orange) }
     }

@@ -137,6 +137,10 @@ class Api(private val settings: LocalSettings) {
         return call { sendRecording(about.mapValues { it.value.toString().toRequestBody() }, MultipartBody.Part.createFormData("audio", "meeting", audio.asRequestBody(meeting.mime.toMediaTypeOrNull()))) }
     }
 
+    /** The id lets the server recognise a photo that is sent twice. */
+    suspend fun sendPhoto(photo: Photo, id: String): Message =
+        call { sendPhoto(id.toRequestBody(), MultipartBody.Part.createFormData("photo", "photo.jpg", photo.jpeg.toRequestBody("image/jpeg".toMediaType()))) }
+
     suspend fun speech(text: String, language: String): ByteArray =
         call { speak(body("text" to text, "language" to language.takeIf(LANGUAGES::containsKey).orEmpty().ifEmpty { "en-IN" })) }.bytes()
 

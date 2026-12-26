@@ -18,6 +18,7 @@ import androidx.compose.material.icons.rounded.Checklist
 import androidx.compose.material.icons.rounded.Email
 import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.Mic
+import androidx.compose.material.icons.rounded.PhotoCamera
 import androidx.compose.material.icons.rounded.RecordVoiceOver
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
@@ -38,6 +39,7 @@ private class Way(val icon: ImageVector, val tint: Color, val title: String, val
 fun Capture(app: AppModel, onClose: () -> Unit, open: (String) -> Unit) = Sheet("What's on your mind?", onClose) {
     val ways = listOf(
         Way(Icons.Rounded.Mic, Palette.Pink, "Say it", "DOIT listens and sorts it out", "assistant", Opening(listen = true)),
+        Way(Icons.Rounded.PhotoCamera, Palette.Violet, "Use a photo", "Of a list or a whiteboard", "assistant", Opening(photo = true)),
         Way(Icons.Rounded.Checklist, Palette.Green, "Add a task", "Type it in yourself", "task"),
         Way(Icons.Rounded.AccountTree, Palette.Lilac, "Break down a goal", "Into small steps with times", "assistant", Opening("Break this down into small tasks: ")),
         Way(Icons.Rounded.Email, Palette.Blue, "Write an email", "Say who and what about", "assistant", Opening("Write an email to ")),
