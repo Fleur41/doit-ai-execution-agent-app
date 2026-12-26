@@ -33,7 +33,7 @@ class AlertReceiver : BroadcastReceiver() {
         CoroutineScope(Dispatchers.Default).launch {
             try {
                 val finished = withTimeoutOrNull(LIMIT_MS) { if (intent.action == FOCUS_ENDED) focusEnded(app, intent) else press(app, intent) }
-                if (finished == null) if (intent.action == FOCUS_ENDED) app.alerts.timeUp(intent.getStringExtra(SESSION).orEmpty(), intent.getStringExtra(TITLE))
+                if (finished == null) if (intent.action == FOCUS_ENDED) app.timeUp(intent.getStringExtra(SESSION).orEmpty(), intent.getStringExtra(TITLE))
                 else app.alerts.failed("DOIT took too long to answer. Open it to try again.")
             } catch (e: ApiException) {
                 app.alerts.failed(e.message.orEmpty())
@@ -47,12 +47,12 @@ class AlertReceiver : BroadcastReceiver() {
     private suspend fun press(app: DoitApp, intent: Intent) {
         val id = intent.data?.schemeSpecificPart ?: return
         when (intent.action) {
-            PAUSE, RESUME -> app.alerts.focus(app.api.call { changeFocus(id, intent.action!!) })
+            PAUSE, RESUME -> app.focusChanged(app.api.call { changeFocus(id, intent.action!!) })
             FINISH, FINISH_TASK -> {
                 app.api.call { changeFocus(id, "finish", body("complete_task" to (intent.action == FINISH_TASK))) }
-                app.alerts.focus(null)
+                app.focusChanged(null)
             }
-            START_TASK -> app.alerts.focus(app.api.call { startFocus(body("task_id" to id)) })
+            START_TASK -> app.focusChanged(app.api.call { startFocus(body("task_id" to id)) })
             COMPLETE_TASK -> app.api.call { changeTask(id, body("status" to "completed")) }
         }
         intent.getStringExtra(TAG)?.let(app.alerts::dismiss)
@@ -63,10 +63,10 @@ class AlertReceiver : BroadcastReceiver() {
         val session = intent.getStringExtra(SESSION) ?: return
         try {
             val current = app.api.call { activeFocus() }.body()
-            if (current?.id != session || current.pausedAt != null) return app.alerts.focus(current)
+            if (current?.id != session || current.pausedAt != null) return app.focusChanged(current)
         } catch (_: ApiException) {
             // rings anyway
         }
-        app.alerts.timeUp(session, intent.getStringExtra(TITLE))
+        app.timeUp(session, intent.getStringExtra(TITLE))
     }
 }

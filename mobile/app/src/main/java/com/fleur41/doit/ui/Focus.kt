@@ -1,5 +1,6 @@
 package com.fleur41.doit.ui
 
+import android.content.ActivityNotFoundException
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -7,13 +8,17 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -21,21 +26,27 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.fleur41.doit.AppModel
 import com.fleur41.doit.Work
+import com.fleur41.doit.alerts.Quiet
 import com.fleur41.doit.data.FocusSession
 import com.fleur41.doit.data.ROUND
+import com.fleur41.doit.data.Task
 import com.fleur41.doit.data.User
 import com.fleur41.doit.data.body
 import com.fleur41.doit.data.dueLabel
@@ -56,7 +67,7 @@ fun Focus(app: AppModel, user: User, work: Work, busy: Boolean, onBack: () -> Un
     val done = work.week?.today?.focusSessions ?: 0
     Page(if (session != null) "Focus timer" else if (rest != null) "Break" else "Focus", onBack) {
         when {
-            session != null -> Running(app, session, done, busy)
+            session != null -> Running(app, session, work.open?.find { it.id == session.taskId }, done, busy)
             rest != null -> Break(app, rest!!, done)
             work.today == null -> LoadingOr(work.error, app::reload)
             else -> Setup(app, user, work, done, busy)
@@ -69,7 +80,7 @@ private fun Centered(content: @Composable () -> Unit) =
     Column(Modifier.fillMaxWidth().padding(top = 12.dp), Arrangement.spacedBy(22.dp), Alignment.CenterHorizontally) { content() }
 
 @Composable
-private fun Running(app: AppModel, s: FocusSession, done: Int, busy: Boolean) = Centered {
+private fun Running(app: AppModel, s: FocusSession, task: Task?, done: Int, busy: Boolean) = Centered {
     val left = s.remaining(rememberNow(500))
     val paused = s.pausedAt != null
     val over = left <= 0
@@ -96,6 +107,7 @@ private fun Running(app: AppModel, s: FocusSession, done: Int, busy: Boolean) = 
         if (s.taskId != null) Btn("Task finished", { finish(true, "complete_task" to true) }, icon = Icons.Rounded.Check, enabled = !busy)
         if (over || s.taskId == null) Btn(if (s.taskId != null) "Not finished yet" else "End session", { finish(true) }, kind = if (s.taskId != null) Kind.Soft else Kind.Primary, enabled = !busy)
     }
+    if (task != null && task.steps.isNotEmpty()) CurrentTask(app, task, busy)
     if (!over) {
         val count = s.interruptions.size
         Txt("Interrupted? Note it and carry on." + if (count > 0) " $count so far." else "", size = 14, color = Palette.Muted, align = TextAlign.Center)
@@ -104,6 +116,49 @@ private fun Running(app: AppModel, s: FocusSession, done: Int, busy: Boolean) = 
         }
         Btn("Stop early", { finish(false, "abandon" to true) }, kind = Kind.Ghost, small = true, enabled = !busy)
     }
+}
+
+/** The steps of the task being worked on, so they can be ticked off without leaving the timer. */
+@Composable
+private fun CurrentTask(app: AppModel, t: Task, busy: Boolean) = Panel {
+    val ready = t.steps.count { it.isDone }
+    Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
+        Txt("Steps", weight = FontWeight.Bold)
+        Txt("$ready of ${t.steps.size} done", size = 13, color = Palette.Lilac)
+    }
+    StepsBar(ready / t.steps.size.toFloat())
+    Column {
+        for (step in t.steps) Row(
+            Modifier.fillMaxWidth().heightIn(min = 48.dp).toggleable(step.isDone, !busy, Role.Checkbox) { app.change({ changeStep(t.id, step.id, body("is_done" to it)) }) },
+            Arrangement.spacedBy(12.dp), Alignment.CenterVertically,
+        ) {
+            Checkbox(step.isDone, null, enabled = !busy, colors = CheckboxDefaults.colors(checkedColor = Palette.Violet, uncheckedColor = Palette.Muted, checkmarkColor = Palette.OnAccent))
+            Txt(step.title, Modifier.weight(1f), 14, color = if (step.isDone) Palette.Muted else Palette.Text)
+        }
+    }
+}
+
+/** Android has no dialog for this permission, so the user is sent to the page where it is given. */
+@Composable
+private fun QuietChoice(app: AppModel) = Panel {
+    val on by app.settings.quietFocus.collectAsState(false)
+    var allowed by remember { mutableStateOf(app.quiet.allowed) }
+    LifecycleResumeEffect(Unit) {
+        allowed = app.quiet.allowed
+        onPauseOrDispose {}
+    }
+    val context = LocalContext.current
+    Toggle("Do Not Disturb while I focus", on, app::useQuietFocus)
+    if (on && !allowed) {
+        Txt("Android asks you to allow this once: find DOIT in the list and turn it on.", size = 13, color = Palette.Muted)
+        Btn("Open the list", {
+            try {
+                context.startActivity(Quiet.ASK)
+            } catch (_: ActivityNotFoundException) {
+                app.notify("This phone doesn't let apps use Do Not Disturb.")
+            }
+        }, Modifier.fillMaxWidth(), Kind.Soft, small = true)
+    } else if (on) Txt("It goes off again when you pause or finish.", size = 13, color = Palette.Muted)
 }
 
 private fun finished(count: Int) = if (count == 0) "No sessions finished yet today" else if (count == 1) "1 session finished today" else "$count sessions finished today"
@@ -148,6 +203,7 @@ private fun Setup(app: AppModel, user: User, work: Work, done: Int, busy: Boolea
         if (done % ROUND == ROUND - 1 && rest < 15) Txt("This completes a round of $ROUND, so a longer break is a good idea.", size = 13, color = Palette.Muted)
     }
     Labelled("Task") { Choice(listOf<Pair<String?, String>>(null to "No specific task") + work.open.orEmpty().take(8).map { it.id to it.title }, task) { task = it } }
+    QuietChoice(app)
     Btn("Start focusing", { app.startFocus(task, minutes, rest) }, Modifier.fillMaxWidth(), icon = Icons.Rounded.PlayArrow, working = busy)
     LaunchedEffect(Unit) { app.loadFocusHistory() }
     val history by app.focusHistory.collectAsState()

@@ -109,6 +109,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     val briefing = MutableStateFlow<Briefing?>(null)
 
     val phone = Phone(app)
+    val quiet get() = shared.quiet
 
     /** Null for the first moment, while it is read. Nothing is drawn until then, so that the wrong colours never flash. */
     val theme: StateFlow<Theme?> = settings.theme.stateIn(viewModelScope, SharingStarted.Eagerly, null)
@@ -271,7 +272,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         saved.save(SAVED_WEEK, work.week)
         saved.save(SAVED_REMINDERS, work.reminders)
         saved.save(SAVED_OWED, work.owed)
-        shared.alerts.focus(work.focus)
+        shared.focusChanged(work.focus)
         if (work.today != announced) Jobs.remindOf(getApplication(), work.today)
         announced = work.today
     }
@@ -320,6 +321,10 @@ class AppModel(app: Application) : AndroidViewModel(app) {
 
     fun useTheme(theme: Theme) {
         viewModelScope.launch { settings.setTheme(theme) }
+    }
+
+    fun useQuietFocus(on: Boolean) {
+        viewModelScope.launch { settings.setQuietFocus(on) }
     }
 
     suspend fun loadRecordings() {

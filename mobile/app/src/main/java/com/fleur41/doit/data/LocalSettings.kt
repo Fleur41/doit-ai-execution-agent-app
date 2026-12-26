@@ -63,6 +63,14 @@ class LocalSettings(private val store: DataStore<Preferences>) {
         return first
     }
 
+    /** Whether focus sessions turn on Do Not Disturb. */
+    val quietFocus = read { it[QUIET_FOCUS] == true }
+    suspend fun setQuietFocus(on: Boolean) = set(QUIET_FOCUS, on)
+
+    /** True while it was DOIT that turned on Do Not Disturb. What the user turned on is never turned off. */
+    suspend fun isQuieted() = store.data.first()[QUIETED] == true
+    suspend fun setQuieted(on: Boolean) = set(QUIETED, on)
+
     /** Actions that ran, even if telling the server failed. A second tap must not send a text twice. */
     suspend fun hasFinished(action: String) = store.data.first()[booleanPreferencesKey(action)] == true
     suspend fun setFinished(action: String) = set(booleanPreferencesKey(action), true)
@@ -74,6 +82,8 @@ class LocalSettings(private val store: DataStore<Preferences>) {
         val COOKIE_URL = stringPreferencesKey("cookie_url")
         val GOOGLE_TICKET = stringPreferencesKey("google_ticket")
         val ANNOUNCED = stringPreferencesKey("announced_until")
+        val QUIET_FOCUS = booleanPreferencesKey("quiet_focus")
+        val QUIETED = booleanPreferencesKey("quieted")
         val ASKED = booleanPreferencesKey("asked_for_notifications")
     }
 }

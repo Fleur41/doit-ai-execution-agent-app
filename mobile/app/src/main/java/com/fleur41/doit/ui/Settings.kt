@@ -75,7 +75,7 @@ fun Settings(app: AppModel, user: User, busy: Boolean, onBack: () -> Unit) = Pag
 }
 
 @Composable
-private fun Toggle(label: String, on: Boolean, onChange: (Boolean) -> Unit) =
+fun Toggle(label: String, on: Boolean, onChange: (Boolean) -> Unit) =
     Row(Modifier.heightIn(min = 48.dp).toggleable(on, role = Role.Switch, onValueChange = onChange), verticalAlignment = Alignment.CenterVertically) {
         Txt(label, Modifier.weight(1f), weight = FontWeight.Medium)
         Switch(on, null, colors = SwitchDefaults.colors(checkedTrackColor = Palette.Violet, checkedThumbColor = Palette.OnAccent, uncheckedTrackColor = Palette.Raised))
