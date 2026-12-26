@@ -11,7 +11,7 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { useUser } from "@/hooks/use-user";
 import { fromLocalInput, toLocalInput } from "@/lib/format";
-import { useSaveTask } from "@/services/queries";
+import { useProjects, useSaveTask } from "@/services/queries";
 import type { Task } from "@/types/api";
 
 const schema = z.object({
@@ -21,28 +21,31 @@ const schema = z.object({
   category: z.string().trim().max(40, "Use at most 40 characters."),
   deadline: z.string(),
   steps: z.string(),
+  project_id: z.string(),
 });
 type Values = z.infer<typeof schema>;
 
 export const SELECT_CLASS =
   "h-10 w-full rounded-lg border border-input bg-background px-3 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50";
 
-export function TaskDialog({ task, open, onClose }: { task?: Task; open: boolean; onClose: () => void }) {
+/** `project` is where a new task goes, unless the user chooses another. */
+export function TaskDialog({ task, project, open, onClose }: { task?: Task; project?: string; open: boolean; onClose: () => void }) {
   return (
     <Dialog open={open} onOpenChange={(next) => !next && onClose()}>
       <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-lg">
         <DialogHeader>
           <DialogTitle>{task ? "Edit task" : "New task"}</DialogTitle>
         </DialogHeader>
-        <TaskForm task={task} onClose={onClose} />
+        <TaskForm task={task} project={project} onClose={onClose} />
       </DialogContent>
     </Dialog>
   );
 }
 
-function TaskForm({ task, onClose }: { task?: Task; onClose: () => void }) {
+function TaskForm({ task, project, onClose }: { task?: Task; project?: string; onClose: () => void }) {
   const { timezone } = useUser().preferences;
   const save = useSaveTask();
+  const { data: projects = [] } = useProjects();
   const { register, handleSubmit, formState } = useForm<Values>({
     resolver: zodResolver(schema),
     defaultValues: {
@@ -52,6 +55,7 @@ function TaskForm({ task, onClose }: { task?: Task; onClose: () => void }) {
       category: task?.category ?? "General",
       deadline: task?.deadline ? toLocalInput(task.deadline, timezone) : "",
       steps: task?.steps.map((s) => s.title).join("\n") ?? "",
+      project_id: (task ? task.project_id : project) ?? "",
     },
   });
   const { errors } = formState;
@@ -62,6 +66,7 @@ function TaskForm({ task, onClose }: { task?: Task; onClose: () => void }) {
         data: {
           ...v,
           category: v.category || "General",
+          project_id: v.project_id || null,
           deadline: v.deadline ? fromLocalInput(v.deadline, timezone) : null,
           steps: v.steps.split("\n").map((s) => s.trim()).filter(Boolean).slice(0, 12),
         },
@@ -93,6 +98,18 @@ function TaskForm({ task, onClose }: { task?: Task; onClose: () => void }) {
           </select>
         </Field>
       </div>
+      {projects.length > 0 && (
+        <Field id="project_id" label="Project">
+          <select id="project_id" className={SELECT_CLASS} {...register("project_id")}>
+            <option value="">No project</option>
+            {projects.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.name}
+              </option>
+            ))}
+          </select>
+        </Field>
+      )}
       <Field id="category" label="Category" hint="Such as Work, Home or Study." error={errors.category?.message}>
         <Input id="category" {...register("category")} />
       </Field>

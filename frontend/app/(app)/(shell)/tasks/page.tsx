@@ -1,11 +1,13 @@
 "use client";
 
 import { cn } from "cn";
-import { ChevronDown, MoreHorizontal, Play, Plus, Search, Sparkles } from "lucide-react";
-import { useRouter } from "next/navigation";
-import { useDeferredValue, useState } from "react";
+import { ArrowLeft, ChevronDown, Folder, MoreHorizontal, Play, Plus, Search, Sparkles } from "lucide-react";
+import Link from "next/link";
+import { useRouter, useSearchParams } from "next/navigation";
+import { Suspense, useDeferredValue, useState } from "react";
 
 import { PageHeader } from "@/components/app/page-header";
+import { COLORS, DeleteProjectDialog, progressText, ProjectBar, ProjectDialog, ProjectDue } from "@/components/app/project";
 import { TaskDialog } from "@/components/app/task-dialog";
 import { WorkDialog } from "@/components/app/work";
 import { Button } from "@/components/ui/button";
@@ -30,8 +32,8 @@ import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useNow } from "@/hooks/use-now";
 import { useUser } from "@/hooks/use-user";
 import { dueGroup, dueLabel, duration } from "@/lib/format";
-import { type TaskList, useCategories, useDeleteTask, useSaveTask, useStartFocus, useTasks, useToggleStep } from "@/services/queries";
-import type { Priority, Task } from "@/types/api";
+import { type TaskList, useCategories, useDeleteTask, useProjects, useSaveTask, useStartFocus, useTasks, useToggleStep } from "@/services/queries";
+import type { Priority, Project, Task } from "@/types/api";
 
 const PRIORITIES: [Priority, string][] = [
   ["urgent", "bg-destructive"],
@@ -52,13 +54,29 @@ function grouped(tasks: Task[], heading: (task: Task) => string) {
 }
 
 export default function TasksPage() {
+  return (
+    <Suspense>
+      <Chosen />
+    </Suspense>
+  );
+}
+
+function Chosen() {
+  const project = useSearchParams().get("project") ?? undefined;
+  return <TasksOf key={project} project={project} />;
+}
+
+/** All tasks, or those of one project. */
+function TasksOf({ project: projectId }: { project?: string }) {
   const [status, setStatus] = useState<TaskList>("open");
   const [search, setSearch] = useState("");
   const [editing, setEditing] = useState<Task | "new" | null>(null);
   const [deleting, setDeleting] = useState<Task | null>(null);
   const [priority, setPriority] = useState<Priority>();
   const [category, setCategory] = useState<string>();
-  const { data, isPending, isError, refetch } = useTasks(status, { q: useDeferredValue(search.trim()), priority, category });
+  const { data, isPending, isError, refetch } = useTasks(status, { q: useDeferredValue(search.trim()), priority, category, project: projectId });
+  const { data: projects = [], isSuccess: projectsKnown } = useProjects();
+  const project = projects.find((p) => p.id === projectId);
   const { data: used = [] } = useCategories(status);
   const categories = category && !used.includes(category) ? [...used, category] : used; // the chosen one stays, so it can be switched off
   const now = useNow(60_000);
@@ -67,11 +85,30 @@ export default function TasksPage() {
 
   return (
     <>
-      <PageHeader title="Tasks">
+      {projectId && (
+        <Link href="/projects" className="mt-4 -mb-2 inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground">
+          <ArrowLeft className="size-4" /> Projects
+        </Link>
+      )}
+      <PageHeader title={projectId ? (project?.name ?? (projectsKnown ? "This project no longer exists" : "Project")) : "Tasks"}>
+        {project && <ProjectMenu project={project} />}
+        {!projectId && (
+          <Button variant="outline" nativeButton={false} render={<Link href="/projects" />}>
+            <Folder /> Projects
+          </Button>
+        )}
         <Button onClick={() => setEditing("new")}>
           <Plus /> New task
         </Button>
       </PageHeader>
+      {project && (
+        <div className="panel mb-6 grid gap-3 p-5">
+          <p className="flex flex-wrap justify-between gap-x-4 text-sm text-muted-foreground">
+            {progressText(project)} <ProjectDue project={project} now={now} />
+          </p>
+          <ProjectBar project={project} />
+        </div>
+      )}
       <div className="mb-4 flex flex-wrap items-center gap-3">
         <Tabs value={status} onValueChange={(v) => setStatus(v as typeof status)}>
           <TabsList>
@@ -124,7 +161,9 @@ export default function TasksPage() {
         <p className="panel p-10 text-center text-muted-foreground">
           {search.trim() || priority || category
             ? "No tasks match."
-            : status === "open"
+            : projectId && status === "open"
+              ? "No open tasks in this project."
+              : status === "open"
               ? "Nothing to do. Add a task, or tell the assistant what's on your mind."
               : status === "in_progress"
                 ? "Nothing in progress. Start a focus session on a task and it appears here."
@@ -138,7 +177,7 @@ export default function TasksPage() {
               {heading && <h2 className={cn("mb-2 px-1 font-semibold", heading === "Overdue" ? "text-destructive" : "text-primary")}>{heading}</h2>}
               <ul className="panel divide-y">
                 {tasks.map((t) => (
-                  <TaskRow key={t.id} task={t} onEdit={() => setEditing(t)} onDelete={() => setDeleting(t)} />
+                  <TaskRow key={t.id} task={t} project={projectId ? undefined : projects.find((p) => p.id === t.project_id)} onEdit={() => setEditing(t)} onDelete={() => setDeleting(t)} />
                 ))}
               </ul>
             </section>
@@ -151,7 +190,7 @@ export default function TasksPage() {
         </p>
       )}
 
-      <TaskDialog task={editing === "new" ? undefined : (editing ?? undefined)} open={!!editing} onClose={() => setEditing(null)} />
+      <TaskDialog project={projectId} task={editing === "new" ? undefined : (editing ?? undefined)} open={!!editing} onClose={() => setEditing(null)} />
       <Dialog open={!!deleting} onOpenChange={(open) => !open && setDeleting(null)}>
         <DialogContent>
           <DialogHeader>
@@ -176,6 +215,23 @@ export default function TasksPage() {
   );
 }
 
+function ProjectMenu({ project }: { project: Project }) {
+  const [open, setOpen] = useState<"edit" | "delete">();
+  const router = useRouter();
+  return (
+    <>
+      <Button variant="ghost" onClick={() => setOpen("delete")}>
+        Delete
+      </Button>
+      <Button variant="outline" onClick={() => setOpen("edit")}>
+        Edit project
+      </Button>
+      {open === "edit" && <ProjectDialog project={project} onClose={() => setOpen(undefined)} />}
+      {open === "delete" && <DeleteProjectDialog project={project} onClose={() => setOpen(undefined)} onDeleted={() => router.push("/projects")} />}
+    </>
+  );
+}
+
 /** Pressing the chosen one again shows everything. */
 function FilterChip({ on, onClick, children }: { on: boolean; onClick: () => void; children: React.ReactNode }) {
   return (
@@ -192,7 +248,7 @@ function FilterChip({ on, onClick, children }: { on: boolean; onClick: () => voi
   );
 }
 
-function TaskRow({ task, onEdit, onDelete }: { task: Task; onEdit: () => void; onDelete: () => void }) {
+function TaskRow({ task, project, onEdit, onDelete }: { task: Task; project?: Project; onEdit: () => void; onDelete: () => void }) {
   const [open, setOpen] = useState(false);
   const [working, setWorking] = useState(false);
   const save = useSaveTask();
@@ -218,6 +274,11 @@ function TaskRow({ task, onEdit, onDelete }: { task: Task; onEdit: () => void; o
           <p className={cn("font-medium", done && "text-muted-foreground line-through")}>{task.title}</p>
           <p className="flex flex-wrap gap-x-3 text-sm text-muted-foreground">
             <span>{duration(task.estimated_minutes)}</span>
+            {project && (
+              <Link href={`/tasks?project=${project.id}`} className="flex items-center gap-1.5 hover:text-foreground">
+                <span className={cn("size-2 rounded-full", COLORS[project.color])} /> {project.name}
+              </Link>
+            )}
             {(task.priority === "high" || task.priority === "urgent") && !done && (
               <span className="text-warning">{task.priority === "urgent" ? "Urgent" : "High priority"}</span>
             )}

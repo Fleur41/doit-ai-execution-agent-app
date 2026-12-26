@@ -43,6 +43,20 @@ export interface Task {
   output: string;
   steps: Step[];
   depends_on_ids: string[];
+  project_id: string | null;
+}
+
+export type ProjectColor = "violet" | "blue" | "green" | "orange" | "pink" | "red";
+
+/** Tasks that lead to the same goal. */
+export interface Project {
+  id: string;
+  name: string;
+  color: ProjectColor;
+  deadline: string | null;
+  tasks_open: number;
+  tasks_done: number;
+  minutes_left: number;
 }
 
 export interface Page<T> {
@@ -154,13 +168,15 @@ export type Preview =
       tasks: TaskDraft[];
       available_minutes: number;
       days?: number;
+      /** The name of the project the tasks go into, or an empty string. */
+      project?: string;
       blocks: Block[];
       unscheduled: string[];
       warnings: string[];
     }
   | { type: "plan"; plan: Plan }
   | { type: "days"; blocks: Block[]; warnings: string[] }
-  | { type: "task"; task: TaskDraft }
+  | { type: "task"; task: TaskDraft; project?: string }
   | { type: "changes"; title: string; before: Record<string, unknown>; after: Record<string, unknown> }
   | { type: "text"; to: string; message: string }
   | { type: "app_message"; app: string; to: string; group: boolean; message: string }

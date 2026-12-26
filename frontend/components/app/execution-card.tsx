@@ -1,6 +1,6 @@
 "use client";
 
-import { Check, CircleAlert, Pencil, Trash2, X } from "lucide-react";
+import { Check, CircleAlert, Folder, Pencil, Trash2, X } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
 import { toast } from "sonner";
@@ -12,7 +12,7 @@ import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useUser } from "@/hooks/use-user";
 import { dueLabel, duration, time } from "@/lib/format";
-import { useExecution } from "@/services/queries";
+import { useExecution, useProjects } from "@/services/queries";
 import type { Execution, Plan, Preview, TaskDraft } from "@/types/api";
 
 const TOOL_LABELS: Record<string, string> = {
@@ -119,8 +119,8 @@ export function ExecutionCard({ execution, conversationId }: { execution: Execut
           preview={preview}
           saving={act.isPending}
           onCancel={() => setEditing(false)}
-          onSave={(tasks, available_minutes) =>
-            act.mutate({ id: execution.id, action: "edit", tasks, available_minutes }, { onSuccess: () => setEditing(false) })
+          onSave={(tasks, available_minutes, project) =>
+            act.mutate({ id: execution.id, action: "edit", tasks, available_minutes, project }, { onSuccess: () => setEditing(false) })
           }
         />
       ) : (
@@ -208,6 +208,7 @@ function PreviewBody({ preview }: { preview: Preview }) {
     case "drafts":
       return (
         <>
+          <IntoProject name={preview.project} />
           <ul className="grid gap-3">
             {preview.tasks.map((t) => (
               <li key={t.ref}>
@@ -248,10 +249,13 @@ function PreviewBody({ preview }: { preview: Preview }) {
       );
     case "task":
       return (
-        <p className="text-sm text-muted-foreground">
-          {duration(preview.task.estimated_minutes)}, {preview.task.priority} priority
-          {preview.task.deadline && `, due ${dueLabel(preview.task.deadline, timezone)}`}
-        </p>
+        <>
+          <IntoProject name={preview.project} />
+          <p className="text-sm text-muted-foreground">
+            {duration(preview.task.estimated_minutes)}, {preview.task.priority} priority
+            {preview.task.deadline && `, due ${dueLabel(preview.task.deadline, timezone)}`}
+          </p>
+        </>
       );
     case "changes":
       return (
@@ -323,6 +327,12 @@ function PreviewBody({ preview }: { preview: Preview }) {
   }
 }
 
+const IntoProject = ({ name }: { name?: string }) =>
+  name ? (
+    <p className="flex items-center gap-2 text-sm">
+      <Folder className="size-4 text-primary" /> Project: <span className="font-medium">{name}</span>
+    </p>
+  ) : null;
 const Quote = ({ children }: { children: string }) => (
   <p className="max-h-80 overflow-y-auto rounded-2xl bg-secondary p-4 text-sm whitespace-pre-wrap">{children}</p>
 );
@@ -393,13 +403,15 @@ function show(key: string, value: unknown, timezone: string): string {
 interface EditorProps {
   preview: Extract<Preview, { type: "drafts" }>;
   saving: boolean;
-  onSave: (tasks: TaskDraft[], availableMinutes: number) => void;
+  onSave: (tasks: TaskDraft[], availableMinutes: number, project: string) => void;
   onCancel: () => void;
 }
 
 function DraftEditor({ preview, saving, onSave, onCancel }: EditorProps) {
   const [tasks, setTasks] = useState(preview.tasks);
+  const { data: projects = [] } = useProjects();
   const [available, setAvailable] = useState(preview.available_minutes);
+  const [project, setProject] = useState(preview.project ?? "");
   const change = (ref: string, patch: Partial<TaskDraft>) =>
     setTasks((all) => all.map((t) => (t.ref === ref ? { ...t, ...patch } : t)));
   const valid =
@@ -412,7 +424,7 @@ function DraftEditor({ preview, saving, onSave, onCancel }: EditorProps) {
       className="grid gap-3"
       onSubmit={(e) => {
         e.preventDefault();
-        if (valid) onSave(tasks, available);
+        if (valid) onSave(tasks, available, project.trim());
       }}
     >
       {tasks.map((t) => (
@@ -438,6 +450,11 @@ function DraftEditor({ preview, saving, onSave, onCancel }: EditorProps) {
           </Button>
         </div>
       ))}
+      <label className="grid gap-1.5 text-sm">
+        Project (optional)
+        <Input list="projects" maxLength={80} placeholder="Leave empty for no project" value={project} onChange={(e) => setProject(e.target.value)} />
+        <datalist id="projects">{projects.map((p) => <option key={p.id} value={p.name} />)}</datalist>
+      </label>
       <label className="flex items-center gap-2 text-sm">
         {(preview.days ?? 1) > 1 ? "Minutes available each day" : "Minutes available"}
         <Input

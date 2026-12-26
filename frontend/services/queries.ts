@@ -17,6 +17,7 @@ import type {
   Plan,
   PlanDay,
   Priority,
+  Project,
   Recording,
   Reminder,
   Summary,
@@ -30,19 +31,23 @@ export interface TaskFilter {
   q?: string;
   priority?: Priority;
   category?: string;
+  project?: string;
 }
 
 export type TaskList = "open" | "in_progress" | "completed";
 
-export const useTasks = (status: TaskList | "all", { q, priority, category }: TaskFilter = {}) =>
+export const useTasks = (status: TaskList | "all", { q, priority, category, project }: TaskFilter = {}) =>
   useQuery({
-    queryKey: ["tasks", status, q, priority, category],
+    queryKey: ["tasks", status, q, priority, category, project],
     queryFn: () =>
       api.get<Page<Task>>(
-        `/tasks?${new URLSearchParams({ status, limit: "100", ...(q && { q }), ...(priority && { priority }), ...(category && { category }) })}`,
+        `/tasks?${new URLSearchParams({ status, limit: "100", ...(q && { q }), ...(priority && { priority }), ...(category && { category }), ...(project && { project_id: project }) })}`,
       ),
     placeholderData: (previous) => previous,
   });
+
+/** Starts with "tasks", so the counts are refreshed together with the tasks. */
+export const useProjects = () => useQuery({ queryKey: ["tasks", "projects"], queryFn: () => api.get<Project[]>("/projects") });
 
 /** The categories in use, in lower case and most used first. */
 export const useCategories = (status: TaskList) =>
@@ -221,7 +226,7 @@ function useWork<V, R>(mutationFn: (variables: V) => Promise<R>) {
 }
 
 export type TaskInput = Partial<
-  Pick<Task, "title" | "description" | "category" | "priority" | "estimated_minutes" | "deadline" | "status">
+  Pick<Task, "title" | "description" | "category" | "priority" | "estimated_minutes" | "deadline" | "status" | "project_id">
 > & { steps?: string[] };
 
 export const useSaveTask = () =>
@@ -233,6 +238,11 @@ export const useDoTask = () =>
     api.post<Task & { questions: string[] }>(`/tasks/${id}/do`, body),
   );
 export const useDeleteTask = () => useWork((id: string) => api.delete<void>(`/tasks/${id}`));
+export const useSaveProject = () =>
+  useWork(({ id, data }: { id?: string; data: Pick<Project, "name" | "deadline"> & { color?: Project["color"] } }) =>
+    id ? api.patch<Project>(`/projects/${id}`, data) : api.post<Project>("/projects", data),
+  );
+export const useDeleteProject = () => useWork((id: string) => api.delete<void>(`/projects/${id}`));
 export const useToggleStep = () =>
   useWork(({ task, step, done }: { task: string; step: string; done: boolean }) =>
     api.patch<Task>(`/tasks/${task}/steps/${step}`, { is_done: done }),
@@ -275,14 +285,18 @@ export function useExecution(conversationId: string) {
     mutationFn: ({ id, ...change }: { id: string } & (
       | { action: "approve"; google?: boolean; to?: string }
       | { action: "reject" }
-      | { action: "edit"; tasks: TaskDraft[]; available_minutes: number }
+      | { action: "edit"; tasks: TaskDraft[]; available_minutes: number; project: string }
     )) => {
       const path = `/agent/executions/${id}`;
       if (change.action === "reject") return api.post<Execution>(`${path}/reject`);
       if (change.action === "approve") {
         return api.post<Execution>(`${path}/approve`, change.google ? { google: true, to: change.to ?? "" } : undefined);
       }
-      return api.patch<Execution>(path, { tasks: change.tasks, available_minutes: change.available_minutes });
+      return api.patch<Execution>(path, {
+        tasks: change.tasks,
+        available_minutes: change.available_minutes,
+        project: change.project,
+      });
     },
     onSuccess: (updated) => {
       client.setQueryData<Message[]>(messagesKey(conversationId), (messages) =>

@@ -6,6 +6,7 @@ import {
   Bell,
   CalendarClock,
   Captions,
+  Folder,
   ChartNoAxesColumn,
   House,
   ListTodo,
@@ -35,6 +36,7 @@ import type { FocusSession } from "@/types/api";
 const NAV: { href: string; label: string; icon: LucideIcon }[] = [
   { href: "/dashboard", label: "Today", icon: House },
   { href: "/tasks", label: "Tasks", icon: ListTodo },
+  { href: "/projects", label: "Projects", icon: Folder },
   { href: "/assistant", label: "Assistant", icon: AudioLines },
   { href: "/planner", label: "Planner", icon: CalendarClock },
   { href: "/focus", label: "Focus", icon: Timer },
@@ -114,7 +116,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
         aria-label="Main"
         className="fixed inset-x-4 bottom-[max(1rem,env(safe-area-inset-bottom))] z-30 mx-auto flex h-17 max-w-md items-center justify-between rounded-full border bg-card px-3 shadow-xl lg:hidden"
       >
-        {[NAV[0], NAV[1], NAV[2], NAV[3], NAV[6]].map(({ href, label, icon: Icon }) =>
+        {NAV.filter(({ href }) => !["/projects", "/focus", "/meetings"].includes(href)).map(({ href, label, icon: Icon }) =>
           href === "/assistant" ? (
             <Link
               key={href}
