@@ -88,9 +88,11 @@ Both apps also have:
 
 - **What to do next:** one suggestion with the reason for it, taken from today's plan or your most important task.
 - **A month calendar** that marks the days with planned work, deadlines and meetings.
-- **Tasks grouped by deadline**, with search, filters for priority and category, and a bar that shows how many steps are done.
-- **A focus timer** that counts today's sessions and lets you choose the break.
-- **A daily score**, compared with yesterday, and charts of your week.
+- **Tasks grouped by deadline**, with search, filters for priority, category and what is in progress, and a bar that shows how many steps are done.
+- **A focus timer** that counts today's sessions and lets you choose the break. On Android you can tick off steps beside it, and it can
+  turn on Do Not Disturb while it runs.
+- **A daily score**, compared with yesterday, and charts that show how you did against the days before.
+- **Capture** (Android): speak, add a task, write an email or record a meeting from one place.
 - **Do it for me**, a button that drafts the work of a task.
 - Spoken progress updates in 11 languages, reminders, and light and dark themes.
 
