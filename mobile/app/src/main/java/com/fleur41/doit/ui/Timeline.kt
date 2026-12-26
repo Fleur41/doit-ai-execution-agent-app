@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Coffee
@@ -28,6 +29,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
@@ -43,6 +45,7 @@ import com.fleur41.doit.data.clockTime
 import com.fleur41.doit.data.duration
 import com.fleur41.doit.data.minutes
 import com.fleur41.doit.data.show
+import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 
@@ -66,12 +69,30 @@ fun Timeline(blocks: List<Block>, zone: ZoneId, onFocus: ((Block) -> Unit)? = nu
 private fun DayList(blocks: List<Block>, zone: ZoneId, onFocus: ((Block) -> Unit)?, onSkip: ((Block) -> Unit)?) {
     val now = rememberNow(30_000)
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        for (b in blocks) {
+        val line = nowAbove(blocks, now)
+        blocks.forEachIndexed { i, b ->
+            if (i == line) NowLine(clockTime(now, zone))
             if (b.isBreak) Row(Modifier.padding(start = 68.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
                 Icon(Icons.Rounded.Coffee, null, Modifier.size(16.dp), Palette.Muted)
                 Txt("${duration(b.minutes())} break", size = 13, color = Palette.Muted)
             } else BlockRow(b, zone, b.status == BlockStatus.Scheduled && b.startsAt <= now && now < b.endsAt, onFocus, onSkip)
         }
+    }
+}
+
+/** The block that the line for the present moment goes above: between two blocks, once the day has begun. Null when a block is on now. */
+fun nowAbove(blocks: List<Block>, now: Instant): Int? {
+    if (blocks.any { it.startsAt <= now && now < it.endsAt }) return null
+    return blocks.indexOfFirst { it.startsAt > now }.takeIf { it > 0 }
+}
+
+/** Where the day is, in the gap between two blocks. */
+@Composable
+private fun NowLine(time: String) = Row(Modifier.fillMaxWidth().clearAndSetSemantics { contentDescription = "Now, $time" }, Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
+    Txt("Now", Modifier.width(48.dp), 12, FontWeight.Bold, Palette.Pink, TextAlign.End)
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(8.dp).background(Palette.Pink, CircleShape))
+        Box(Modifier.fillMaxWidth().height(2.dp).background(Palette.Pink))
     }
 }
 
