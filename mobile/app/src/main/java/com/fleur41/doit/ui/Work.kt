@@ -39,6 +39,18 @@ import com.fleur41.doit.AppModel
 import com.fleur41.doit.data.Task
 import com.fleur41.doit.data.body
 
+fun copyText(app: AppModel, context: Context, text: String) {
+    context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("DOIT", text))
+    if (Build.VERSION.SDK_INT < 33) app.notify("Copied.") // newer versions of Android say so themselves
+}
+
+fun shareText(context: Context, text: String) {
+    val (subject, message) = splitEmail(text)
+    val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, message)
+    if (subject != null) send.putExtra(Intent.EXTRA_SUBJECT, subject)
+    context.startActivity(Intent.createChooser(send, null))
+}
+
 /** Text that DOIT wrote, ready to copy or to pass to any other app, such as email or WhatsApp. */
 @Composable
 fun WorkText(app: AppModel, title: String, text: String) {
@@ -47,16 +59,8 @@ fun WorkText(app: AppModel, title: String, text: String) {
         Txt(text, Modifier.fillMaxWidth().background(Palette.Raised, RoundedCornerShape(18.dp)).padding(16.dp), size = 14)
     }
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Btn("Copy", {
-            val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-            clipboard.setPrimaryClip(ClipData.newPlainText("DOIT", text))
-        }, Modifier.weight(1f), Kind.Soft, Icons.Rounded.ContentCopy, small = true)
-        Btn("Send with…", {
-            val (subject, message) = splitEmail(text)
-            val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, message)
-            if (subject != null) send.putExtra(Intent.EXTRA_SUBJECT, subject)
-            context.startActivity(Intent.createChooser(send, null))
-        }, Modifier.weight(1f), Kind.Soft, Icons.Rounded.Share, small = true)
+        Btn("Copy", { copyText(app, context, text) }, Modifier.weight(1f), Kind.Soft, Icons.Rounded.ContentCopy, small = true)
+        Btn("Send with…", { shareText(context, text) }, Modifier.weight(1f), Kind.Soft, Icons.Rounded.Share, small = true)
         IconBtn(Icons.Rounded.Download, "Save on this phone", onClick = rememberSaving(app, title, text))
     }
 }

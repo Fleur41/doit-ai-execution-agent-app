@@ -36,6 +36,20 @@ data class ChatState(
     val blank get() = messages.isEmpty() && sending == null
 }
 
+/** How another screen starts a conversation: with the first words written, or by listening at once. */
+data class Opening(val text: String = "", val listen: Boolean = false)
+
+/** What people often ask next. Nothing while something waits for a decision, because that comes first. */
+fun followUps(messages: List<Message>): List<String> {
+    val last = messages.lastOrNull() ?: return emptyList()
+    if (last.role == "user" || last.engine in setOf("error", "basic")) return emptyList() // without the AI, none of them would work
+    if (last.executions.any { it.status == ExecutionStatus.Proposed || it.status == ExecutionStatus.Failed || it.result?.containsKey("questions") == true }) return emptyList()
+    return listOfNotNull(
+        "Make it shorter".takeIf { last.content.length > 280 }, "Add this to my tasks".takeIf { last.executions.isEmpty() },
+        "Draft an email about this", "What should I do next?",
+    )
+}
+
 /** The conversation with the agent. It lives in the app model, so leaving the screen does not lose a reply. */
 class Chat(context: Context, private val app: AppModel, private val scope: CoroutineScope) {
     private val _state = MutableStateFlow(ChatState())
@@ -44,6 +58,18 @@ class Chat(context: Context, private val app: AppModel, private val scope: Corou
     private var work: Job? = null
 
     private val user get() = (app.session.value as? SessionState.SignedIn)?.user
+
+    private var opening: Opening? = null
+
+    /** Prepares a new conversation. One that still waits for its reply is kept. */
+    fun begin(with: Opening) {
+        if (_state.value.waiting) return
+        open(null)
+        opening = with
+    }
+
+    /** Only once, so that turning the phone does not start listening again. */
+    fun takeOpening(): Opening? = opening.also { opening = null }
 
     /** Opens a conversation, or a blank one when `id` is null. */
     fun open(id: String?) {

@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
@@ -23,17 +24,21 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.VolumeOff
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ArrowUpward
+import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Mic
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -49,15 +54,19 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -66,6 +75,7 @@ import com.fleur41.doit.ChatState
 import com.fleur41.doit.data.Message
 import com.fleur41.doit.data.User
 import com.fleur41.doit.data.dueLabel
+import com.fleur41.doit.followUps
 import java.time.ZoneId
 
 private val EXAMPLES = listOf(
@@ -95,7 +105,11 @@ fun Assistant(app: AppModel, user: User, busy: Boolean, onBack: () -> Unit, open
         context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED -> listen()
         else -> permission.launch(Manifest.permission.RECORD_AUDIO)
     }
-    LaunchedEffect(Unit) { if (state.conversation == null && state.blank && !state.waiting) chat.open(null) }
+    val opening = remember { chat.takeOpening() }
+    LaunchedEffect(Unit) {
+        if (state.conversation == null && state.blank && !state.waiting) chat.open(null)
+        if (opening?.listen == true && voiceReady) toggleMic()
+    }
     DisposableEffect(Unit) {
         onDispose {
             chat.recorder.stop(discard = true)
@@ -117,7 +131,10 @@ fun Assistant(app: AppModel, user: User, busy: Boolean, onBack: () -> Unit, open
             if (recording) Row(Modifier.fillMaxWidth().padding(20.dp), Arrangement.spacedBy(12.dp)) {
                 Btn("Cancel", { chat.recorder.stop(discard = true) }, kind = Kind.Soft)
                 Btn("Done talking", chat.recorder::stop, Modifier.weight(1f), icon = Icons.Rounded.Stop)
-            } else Composer(state, voiceReady, ::toggleMic, chat::send)
+            } else {
+                if (!state.waiting) FollowUps(followUps(state.messages), chat::send)
+                Composer(state, voiceReady, ::toggleMic, opening?.text.orEmpty(), chat::send)
+            }
         }
     }
 }
@@ -162,6 +179,7 @@ private fun Ready(state: ChatState, level: Float?, voiceReady: Boolean, toggleMi
 @Composable
 private fun Conversation(app: AppModel, user: User, state: ChatState, busy: Boolean, voiceReady: Boolean, open: (String) -> Unit) {
     val list = rememberLazyListState()
+    val context = LocalContext.current
     val speaking by app.speaker.speaking.collectAsState()
     LaunchedEffect(state.messages.size, state.sending) {
         // Bring the newest exchange to the top, so a long proposal is read from its beginning.
@@ -171,12 +189,15 @@ private fun Conversation(app: AppModel, user: User, state: ChatState, busy: Bool
     LazyColumn(state = list, contentPadding = PaddingValues(20.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
         items(state.messages, Message::id) { m ->
             if (m.role == "user") Said(m.content) else Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Txt(m.content, Modifier.weight(1f), size = 16)
-                    if (voiceReady) IconBtn(
-                        if (speaking) Icons.AutoMirrored.Rounded.VolumeOff else Icons.AutoMirrored.Rounded.VolumeUp,
-                        if (speaking) "Stop reading" else "Read aloud", tint = Palette.Lilac, fill = Color.Transparent,
-                    ) { if (speaking) app.speaker.stop() else app.speaker.speak(m.content, user.preferences.language) }
+                Column {
+                    SelectionContainer { Txt(m.content, size = 16) }
+                    Row(Modifier.offset(x = (-12).dp)) { // lines the first icon up with the text
+                        ReplyAction(Icons.Rounded.ContentCopy, "Copy") { copyText(app, context, m.content) }
+                        ReplyAction(Icons.Rounded.Share, "Share") { shareText(context, m.content) }
+                        if (voiceReady) ReplyAction(
+                            if (speaking) Icons.AutoMirrored.Rounded.VolumeOff else Icons.AutoMirrored.Rounded.VolumeUp, if (speaking) "Stop reading" else "Read aloud",
+                        ) { if (speaking) app.speaker.stop() else app.speaker.speak(m.content, user.preferences.language) }
+                    }
                 }
                 for (e in m.executions) ExecutionCard(e, app, app.zone(user), busy, open)
             }
@@ -199,6 +220,24 @@ private fun Conversation(app: AppModel, user: User, state: ChatState, busy: Bool
 }
 
 @Composable
+private fun ReplyAction(icon: ImageVector, label: String, onClick: () -> Unit) = Box(
+    Modifier.size(44.dp).clip(CircleShape).clickable(role = Role.Button, onClick = onClick), Alignment.Center,
+) { Icon(icon, label, Modifier.size(19.dp), Palette.Muted) }
+
+/** Sent with one tap. */
+@Composable
+private fun FollowUps(options: List<String>, send: (String) -> Unit) {
+    if (options.isEmpty()) return
+    Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp), Arrangement.spacedBy(8.dp)) {
+        for (option in options) Box(
+            Modifier.clip(CircleShape).background(Palette.Card).border(1.dp, Palette.Line, CircleShape).clickable(role = Role.Button) { send(option) }
+                .heightIn(min = 44.dp).padding(horizontal = 16.dp),
+            Alignment.Center,
+        ) { Txt(option, size = 14, weight = FontWeight.Medium, color = Palette.Lilac) }
+    }
+}
+
+@Composable
 private fun Said(text: String) = Box(Modifier.fillMaxWidth(), Alignment.CenterEnd) {
     Txt(
         text, Modifier.widthIn(max = 310.dp).clip(RoundedCornerShape(22.dp, 22.dp, 6.dp, 22.dp)).background(Palette.Accent).padding(horizontal = 16.dp, vertical = 12.dp),
@@ -207,28 +246,30 @@ private fun Said(text: String) = Box(Modifier.fillMaxWidth(), Alignment.CenterEn
 }
 
 @Composable
-private fun Composer(state: ChatState, voiceReady: Boolean, toggleMic: () -> Unit, send: (String) -> Unit) = Row(
+private fun Composer(state: ChatState, voiceReady: Boolean, toggleMic: () -> Unit, start: String, send: (String) -> Unit) = Row(
     Modifier.padding(horizontal = 16.dp, vertical = 12.dp).fillMaxWidth().clip(RoundedCornerShape(30.dp)).background(Palette.Raised)
         .border(1.dp, Palette.Line, RoundedCornerShape(30.dp)).padding(start = 18.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
     Arrangement.spacedBy(8.dp), Alignment.Bottom,
 ) {
     val focus = LocalFocusManager.current
-    var draft by rememberSaveable { mutableStateOf("") }
-    val typed = draft.isNotBlank()
+    var draft by rememberSaveable(stateSaver = TextFieldValue.Saver) { mutableStateOf(TextFieldValue(start, TextRange(start.length))) }
+    val typed = draft.text.isNotBlank()
+    val field = remember { FocusRequester() }
+    LaunchedEffect(Unit) { if (start.isNotEmpty()) field.requestFocus() }
     BasicTextField(
-        draft, { draft = it.take(4000) },
-        Modifier.weight(1f).heightIn(min = 46.dp, max = 140.dp).padding(vertical = 12.dp).semantics { contentDescription = "Message" },
+        draft, { if (it.text.length <= 4000) draft = it else draft = it.copy(it.text.take(4000)) },
+        Modifier.weight(1f).focusRequester(field).heightIn(min = 46.dp, max = 140.dp).padding(vertical = 12.dp).semantics { contentDescription = "Message" },
         textStyle = TextStyle(fontFamily = Jakarta, fontSize = 16.sp, color = Palette.Text), cursorBrush = SolidColor(Palette.Pink),
-        decorationBox = { field ->
-            if (draft.isEmpty()) Txt(if (state.transcribing) "Writing that down…" else "Tell DOIT what you need to do", color = Palette.Muted)
-            field()
+        decorationBox = { input ->
+            if (draft.text.isEmpty()) Txt(if (state.transcribing) "Writing that down…" else "Tell DOIT what you need to do", color = Palette.Muted)
+            input()
         },
     )
     Box(
         Modifier.size(46.dp).clip(CircleShape).background(Palette.Accent).clickable(!state.waiting && (typed || voiceReady), role = Role.Button) {
             if (typed) {
-                send(draft)
-                draft = ""
+                send(draft.text)
+                draft = TextFieldValue()
                 focus.clearFocus() // closes the keyboard, which would hide the reply
             } else toggleMic()
         },
