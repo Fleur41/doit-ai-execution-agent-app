@@ -74,7 +74,7 @@ class ProductivityService:
         }
         window = [today - timedelta(days=i) for i in reversed(range(days))]
         trend = [self._point(day, rows.get(day)) for day in window]
-        planned = sum(p["tasks_planned"] for p in trend)
+        before = [self._point(day, rows.get(day)) for day in (d - timedelta(days=days) for d in window)]
         completed = sum(p["tasks_completed"] for p in trend)
         pending = self.db.scalar(
             select(func.count()).select_from(Task).where(
@@ -86,7 +86,8 @@ class ProductivityService:
             "today": trend[-1],
             "tasks_completed": completed,
             "tasks_pending": pending,
-            "completion_rate": round(completed / planned, 3) if planned else None,
+            "completion_rate": self._rate(trend),
+            "previous_completion_rate": self._rate(before),
             "focus_minutes": sum(p["focus_minutes"] for p in trend),
             "focus_sessions": sum(p["focus_sessions"] for p in trend),
             "interruptions": sum(p["interruptions"] for p in trend),
@@ -94,6 +95,11 @@ class ProductivityService:
             "trend": trend,
             "hours": self._hours(day_bounds(self.user, window[0])[0]),
         }
+
+    @staticmethod
+    def _rate(points: list[dict]) -> float | None:
+        planned = sum(p["tasks_planned"] for p in points)
+        return round(sum(p["tasks_completed"] for p in points) / planned, 3) if planned else None
 
     @staticmethod
     def _point(day: date, m: ProductivityMetric | None) -> dict:

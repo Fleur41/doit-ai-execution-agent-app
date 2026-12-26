@@ -1,9 +1,10 @@
+import uuid
 from datetime import timedelta
 
 from sqlalchemy import update
 
 from app.core.clock import utcnow
-from app.models import DailyPlan, FocusSession, Reminder, ScheduledTask, User
+from app.models import DailyPlan, FocusSession, ProductivityMetric, Reminder, ScheduledTask, User
 from app.services.notifications.service import NotificationService
 from app.workers.jobs import accountability, watch_schedules
 
@@ -115,6 +116,18 @@ def test_focus_session_lifecycle(client, add_task, db):
 def test_analytics_are_empty_for_a_new_user(client):
     s = client.get("/api/v1/analytics/summary").json()
     assert (s["tasks_completed"], s["completion_rate"], s["streak_days"], len(s["trend"])) == (0, None, 0, 7)
+
+
+def test_progress_is_compared_with_the_period_before(client, db):
+    user_id = uuid.UUID(client.get("/api/v1/users/me").json()["id"])
+    today = utcnow().date()
+    for days_ago, planned, completed in ((2, 4, 3), (3, 4, 4), (8, 5, 1), (9, 5, 2), (20, 9, 9)):
+        day = today - timedelta(days=days_ago)
+        db.add(ProductivityMetric(user_id=user_id, day=day, tasks_planned=planned, tasks_completed=completed))
+    db.commit()
+    week = client.get("/api/v1/analytics/summary?days=7").json()
+    assert (week["completion_rate"], week["previous_completion_rate"]) == (0.875, 0.3)
+    assert client.get("/api/v1/analytics/summary?days=30").json()["previous_completion_rate"] is None
 
 
 def test_jobs_send_each_reminder_once(client, add_task, db):

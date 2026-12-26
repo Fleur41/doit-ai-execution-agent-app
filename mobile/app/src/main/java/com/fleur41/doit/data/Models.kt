@@ -183,6 +183,8 @@ data class Summary(
     @Json(name = "streak_days") val streakDays: Int,
     val trend: List<DayPoint>,
     val hours: List<HourPoint>,
+    /** The same number of days before these. */
+    @Json(name = "previous_completion_rate") val previousRate: Double? = null,
 )
 
 @JsonClass(generateAdapter = true)

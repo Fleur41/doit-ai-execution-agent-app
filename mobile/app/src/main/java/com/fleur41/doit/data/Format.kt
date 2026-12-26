@@ -31,6 +31,18 @@ fun comparison(today: DayPoint, yesterday: DayPoint?): String? {
     return if (now > before) "+${now - before} from yesterday" else if (now == before) "Same as yesterday" else "Yesterday: $before"
 }
 
+/** The days that are over. Today would only pull the score down until its work is done. */
+val Summary.finishedDays get() = trend.dropLast(1)
+
+/** How the finished days went next to the period before, in points out of 100. Null when one of them had no plans. */
+fun Summary.change(): Int? {
+    val before = previousRate ?: return null
+    val planned = finishedDays.sumOf { it.tasksPlanned }
+    if (planned == 0) return null
+    val now = finishedDays.sumOf { it.tasksCompleted } / planned.toDouble()
+    return (now * 100).roundToInt() - (before * 100).roundToInt()
+}
+
 fun duration(minutes: Double) = duration(minutes.roundToInt())
 
 fun Block.minutes() = Duration.between(startsAt, endsAt).toMinutes().toInt()

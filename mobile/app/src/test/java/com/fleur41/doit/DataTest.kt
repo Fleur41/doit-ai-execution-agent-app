@@ -7,6 +7,7 @@ import com.fleur41.doit.data.Priority
 import com.fleur41.doit.data.TaskDraft
 import com.fleur41.doit.data.at
 import com.fleur41.doit.data.body
+import com.fleur41.doit.data.change
 import com.fleur41.doit.data.dueGroup
 import com.fleur41.doit.data.dueLabel
 import com.fleur41.doit.data.duration
@@ -141,6 +142,18 @@ class DataTest {
         assertEquals("Yesterday: 80", compare(0.1, 0.8))
         assertEquals("Yesterday: 80", compare(null, 0.8))
         assertEquals(null, compare(0.5, null))
+    }
+
+    @Test
+    fun aPeriodIsComparedWithTheOneBeforeItWithoutToday() {
+        fun day(done: Int, planned: Int) = com.fleur41.doit.data.DayPoint(LocalDate.parse("2026-12-24"), done, planned, null, 0.0)
+        val today = day(0, 5)
+        fun change(before: Double?, vararg days: com.fleur41.doit.data.DayPoint) =
+            com.fleur41.doit.data.Summary(today, 0, null, 0.0, 0, 0, 0, days.toList() + today, emptyList(), before).change()
+        assertEquals(25, change(0.5, day(3, 4), day(0, 0)))
+        assertEquals(-50, change(0.5, day(0, 4)))
+        assertEquals(null, change(0.5, day(0, 0)))
+        assertEquals(null, change(null, day(3, 4))) // also from a server that does not send it yet
     }
 
     @Test

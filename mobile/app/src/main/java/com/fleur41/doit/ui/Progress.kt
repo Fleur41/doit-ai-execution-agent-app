@@ -1,8 +1,10 @@
 package com.fleur41.doit.ui
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -24,8 +26,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -33,10 +41,14 @@ import androidx.compose.ui.unit.dp
 import com.fleur41.doit.AppModel
 import com.fleur41.doit.Work
 import com.fleur41.doit.data.DayPoint
+import com.fleur41.doit.data.Summary
+import com.fleur41.doit.data.change
 import com.fleur41.doit.data.comparison
 import com.fleur41.doit.data.duration
+import com.fleur41.doit.data.finishedDays
 import com.fleur41.doit.data.score
 import com.fleur41.doit.data.show
+import kotlin.math.abs
 import kotlin.math.roundToInt
 
 @Composable
@@ -63,6 +75,7 @@ fun Progress(app: AppModel, work: Work) = Page("Your progress", tabs = true) {
             Txt(label, size = 13, color = Palette.Muted)
         }
     }
+    Trend(data)
     Bars("Focus time", data.trend, { it.focusMinutes }) { duration(it) }
     Bars("Tasks completed", data.trend, { it.tasksCompleted.toDouble() }) { "${it.roundToInt()} done" }
     val best = data.hours.maxByOrNull { it.focusMinutes }
@@ -93,6 +106,61 @@ private fun DayScore(today: DayPoint, yesterday: DayPoint?) = Row(
         comparison(today, yesterday)?.let {
             val color = if (it.startsWith("+")) Palette.Green else Palette.Lilac
             Txt(it, Modifier.background(color.copy(alpha = 0.14f), CircleShape).padding(horizontal = 12.dp, vertical = 4.dp), 13, FontWeight.SemiBold, color)
+        }
+    }
+}
+
+/** The score of each finished day as a line. Days without a plan have no score, so the line passes over them. Tap to see one day. */
+@Composable
+private fun Trend(data: Summary) {
+    val finished = data.finishedDays
+    val scored = finished.withIndex().filter { it.value.score != null }
+    if (scored.size < 2) return
+    var picked by remember(finished.size) { mutableIntStateOf(scored.last().index) }
+    val chosen = scored.find { it.index == picked } ?: scored.last()
+    val days = finished.size
+    val change = data.change()
+    Panel {
+        Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
+            Txt("Daily score", weight = FontWeight.Bold)
+            Txt("${chosen.value.day.show("EEE d MMM")}: ${chosen.value.score}", size = 13, color = Palette.Lilac)
+        }
+        if (change != null) Txt(
+            (if (change == 0) "The same as in the ${data.trend.size} days before." else "${if (change > 0) "+$change" else "−${-change}"} points compared with the ${data.trend.size} days before.") + " Today counts from tomorrow.",
+            size = 13, color = Palette.Muted,
+        )
+        Row(Modifier.height(150.dp), Arrangement.spacedBy(10.dp)) {
+            Column(Modifier.fillMaxHeight(), Arrangement.SpaceBetween, Alignment.End) { for (mark in listOf("100", "50", "0")) Txt(mark, size = 11, color = Palette.Muted) }
+            val said = scored.joinToString { "${it.value.day.show("d MMMM")} ${it.value.score}" }
+            Canvas(
+                Modifier.weight(1f).fillMaxHeight().padding(vertical = 7.dp).semantics { contentDescription = "Daily score: $said" }
+                    .pointerInput(scored) {
+                        detectTapGestures { at ->
+                            val day = at.x / size.width * days - 0.5f
+                            picked = scored.minBy { abs(it.index - day) }.index
+                        }
+                    },
+            ) {
+                // Each day has the middle of its own column, like the bars below.
+                fun place(day: IndexedValue<DayPoint>) = Offset((day.index + 0.5f) * size.width / days, size.height * (1 - day.value.score!!.coerceAtMost(100) / 100f))
+                for (y in listOf(0f, 0.5f, 1f)) drawLine(Palette.Line, Offset(0f, size.height * y), Offset(size.width, size.height * y), 1.dp.toPx())
+                val points = scored.map(::place)
+                val line = Path().apply { points.forEachIndexed { i, p -> if (i == 0) moveTo(p.x, p.y) else lineTo(p.x, p.y) } }
+                val area = Path().apply {
+                    addPath(line)
+                    lineTo(points.last().x, size.height)
+                    lineTo(points.first().x, size.height)
+                    close()
+                }
+                drawPath(area, Brush.verticalGradient(listOf(Palette.Violet.copy(alpha = 0.28f), Color.Transparent)))
+                drawPath(line, Palette.Violet, style = Stroke(2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
+                val dot = place(chosen)
+                drawCircle(Palette.Card, 7.dp.toPx(), dot)
+                drawCircle(Palette.Violet, 5.dp.toPx(), dot)
+            }
+        }
+        Row(Modifier.fillMaxWidth().padding(start = 32.dp), Arrangement.SpaceBetween) {
+            for (p in listOf(finished.first(), finished.last())) Txt(p.day.show("d MMM"), size = 12, color = Palette.Muted)
         }
     }
 }
