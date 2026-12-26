@@ -26,19 +26,19 @@ It runs as a web app and a native Android app, and is built on [Sarvam AI](https
 
 | Tasks | Progress |
 |---|---|
-| ![Tasks grouped by deadline, with filters for priority and category](docs/screenshots/web-tasks.png) | ![Today's score compared with yesterday, and charts of the week](docs/screenshots/web-progress.png) |
+| ![Tasks grouped by deadline, with filters for priority and category](docs/screenshots/web-tasks.png) | ![Today's score compared with yesterday, and a line with the score of each day](docs/screenshots/web-progress.png) |
 
 **Android app**
 
 <p align="center">
   <img src="docs/screenshots/android-get-it-done.png" width="250" alt="A meeting turned into tasks on the phone">
-  <img src="docs/screenshots/android-today.png" width="250" alt="The Today screen in the light theme, with a suggestion for what to do next">
+  <img src="docs/screenshots/android-today.png" width="250" alt="The Today screen in the light theme, with a suggestion for what to do next and the Capture button">
   <img src="docs/screenshots/android-waiting-for-others.png" width="250" alt="What Daniel promised, now overdue, with a button to remind him">
 </p>
 <p align="center">
-  <img src="docs/screenshots/android-planner.png" width="250" alt="The planner with its month calendar">
-  <img src="docs/screenshots/android-tasks.png" width="250" alt="Tasks grouped by deadline, with search and filters">
-  <img src="docs/screenshots/android-progress.png" width="250" alt="Today's score compared with yesterday">
+  <img src="docs/screenshots/android-planner.png" width="250" alt="The day plan, with a line showing the present moment">
+  <img src="docs/screenshots/android-tasks.png" width="250" alt="Tasks grouped by deadline, with search and filters, one of them for tasks in progress">
+  <img src="docs/screenshots/android-progress.png" width="250" alt="Today's score compared with yesterday, and a line with the score of each day">
 </p>
 
 ## Why DOIT
