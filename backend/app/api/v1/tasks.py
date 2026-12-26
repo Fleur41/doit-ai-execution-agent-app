@@ -24,10 +24,12 @@ FILTERS = {
 def list_tasks(
     db: Db, user: CurrentUser, status: StatusFilter = "all",
     q: str | None = Query(None, max_length=100), priority: Priority | None = None,
-    category: str | None = Query(None, max_length=40), limit: Limit = 50, offset: Offset = 0,
+    category: str | None = Query(None, max_length=40), project_id: uuid.UUID | None = None,
+    limit: Limit = 50, offset: Offset = 0,
 ):
     items, total = TaskService(db, user).repo.search(
-        statuses=FILTERS[status], query=q, priority=priority, category=category, limit=limit, offset=offset
+        statuses=FILTERS[status], query=q, priority=priority, category=category, project_id=project_id,
+        limit=limit, offset=offset,
     )
     return {"items": items, "total": total, "limit": limit, "offset": offset}
 

@@ -6,7 +6,7 @@ from sqlalchemy.orm import Session
 
 from app.core.clock import local_day, utcnow
 from app.core.errors import AppError, NotFound
-from app.models import DailyPlan, ScheduledTask, Task, TaskStep, User
+from app.models import DailyPlan, Project, ScheduledTask, Task, TaskStep, User
 from app.models.enums import BlockStatus, PlanStatus, TaskSource, TaskStatus
 from app.repositories.base import get_owned
 from app.repositories.tasks import TaskRepository
@@ -26,6 +26,7 @@ class TaskService:
 
     def create(self, data: TaskCreate, *, source: TaskSource = TaskSource.manual, commit: bool = True) -> Task:
         fields = data.model_dump(exclude={"steps", "depends_on"})
+        self._check_project(data.project_id)
         task = Task(user_id=self.user.id, source=source, status=TaskStatus.pending, **fields)
         task.steps = [TaskStep(position=i, title=t) for i, t in enumerate(data.steps)]
         task.depends_on = self.repo.many(data.depends_on)
@@ -38,8 +39,9 @@ class TaskService:
         changes = data.model_dump(exclude_unset=True)
         steps, deps = changes.pop("steps", None), changes.pop("depends_on", None)
         status = changes.pop("status", None)
+        self._check_project(changes.get("project_id"))
         for key, value in changes.items():
-            if value is not None or key == "deadline":
+            if value is not None or key in ("deadline", "project_id"):
                 setattr(task, key, value)
         if steps is not None:
             done = {s.title for s in task.steps if s.is_done}
@@ -99,6 +101,10 @@ class TaskService:
         metrics.refresh_day(local_day(self.user))
         if previously:
             metrics.refresh_day(local_day(self.user, previously))
+
+    def _check_project(self, project_id: uuid.UUID | None) -> None:
+        if project_id:
+            get_owned(self.db, Project, self.user.id, project_id)
 
     def _check_cycle(self, task_id: uuid.UUID, deps: Sequence[uuid.UUID]) -> None:
         edges = self.repo.dependency_edges()

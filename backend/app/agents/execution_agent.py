@@ -2,6 +2,7 @@
 
 import json
 import logging
+import re
 import time
 import uuid
 from collections.abc import Sequence
@@ -34,12 +35,15 @@ from app.models.enums import ExecutionStatus, MessageRole, PlanStatus
 from app.repositories.base import get_owned
 from app.repositories.tasks import TaskRepository
 from app.schemas.agent import ApproveIn, DraftEdit, MessageIn
+from app.schemas.planner import TaskDraft
 from app.services.ai.basic_planner import basic_drafts, parse_minutes
 from app.services.ai.goal_planner import tidy
 from app.services.ai.promises import Promises, days_needed, find_promises
 from app.services.commitments.service import CommitmentService
 from app.services.google.client import merge
 from app.services.planner.service import PlannerService
+from app.services.projects.service import ProjectService
+from app.services.recordings.service import default_title
 from app.services.sarvam.client import AIUnavailable, ChatResult, SarvamService, ToolCall
 
 log = logging.getLogger("doit.agent")
@@ -105,12 +109,19 @@ class ExecutionAgent:
         if found.mine:
             self.ctx.calendar = self.ctx.google.events()
             days = days_needed(found.mine, self.user)
-            proposals.append(("plan_goals", propose_drafts(self.ctx, found.mine, None, days)))
+            project = self._project_for(recording, found.mine)
+            proposals.append(("plan_goals", propose_drafts(self.ctx, found.mine, None, days, project=project)))
         for o in found.others:
             message = self._in_whatsapp(o.person, o.message)
             message.arguments["promises"] = [p.model_dump(mode="json") for p in o.promises]
             proposals.append(("send_in_app", message))
         return self._start_conversation(f"Get “{recording.title}” done", self._promised(found), proposals)
+
+    def _project_for(self, recording: Recording, tasks: Sequence[TaskDraft]) -> str:
+        """Several promises from one meeting usually lead to the same goal. The user can change it on the card."""
+        title = recording.title
+        unnamed = title == default_title(recording.started_at, self.user) or re.search(r"\d{6}", title)
+        return "" if len(tasks) < 2 or unnamed else title[:80].strip()
 
     def nudge(self, c: Commitment) -> Message:
         """A friendly reminder to someone who promised the user something."""
@@ -334,7 +345,10 @@ class ExecutionAgent:
         if execution.tool != "plan_goals":
             raise AppError("This suggestion cannot be edited.", code="not_editable")
         before = PlanDrafts.model_validate(execution.arguments)
-        args = before.model_copy(update={"tasks": tidy(data.tasks), "available_minutes": data.available_minutes})
+        project = before.project if data.project is None else data.project
+        args = before.model_copy(
+            update={"tasks": tidy(data.tasks), "available_minutes": data.available_minutes, "project": project}
+        )
         schedule = schedule_drafts(PlannerService(self.db, self.user, args.busy), args)
         execution.arguments = args.model_dump(mode="json")
         execution.preview = drafts_preview(args, schedule)
@@ -390,8 +404,14 @@ class ExecutionAgent:
             .order_by(AgentExecution.created_at.desc())
             .limit(6)
         )
+        projects = ProjectService(self.db, self.user).list()
         snapshot = {
-            "open_tasks": [brief(t) for t in TaskRepository(self.db, self.user.id).open(limit=25)],
+            "open_tasks": self._open_tasks(projects),
+            "projects": [
+                {k: str(p[k]) if k == "id" else p[k] for k in ("id", "name", "tasks_open", "tasks_done")}
+                | {"deadline": p["deadline"].isoformat() if p["deadline"] else None}
+                for p in projects[:20]
+            ],
             "missed": [b.title for b in self.ctx.planner().unrecovered()],
             "calendar": self._calendar(),
             "recordings": self._recordings(),
@@ -410,6 +430,11 @@ class ExecutionAgent:
             work_hours=f"{prefs.work_start:%H:%M} to {prefs.work_end:%H:%M}",
             snapshot=json.dumps(localize(snapshot, zone(self.user)), ensure_ascii=False),
         )
+
+    def _open_tasks(self, projects: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        names = {p["id"]: p["name"] for p in projects}
+        tasks = TaskRepository(self.db, self.user.id).open(limit=25)
+        return [brief(t) | ({"project": names[t.project_id]} if t.project_id in names else {}) for t in tasks]
 
     def _calendar(self) -> list[dict[str, Any]] | None:
         if self.ctx.calendar is None:

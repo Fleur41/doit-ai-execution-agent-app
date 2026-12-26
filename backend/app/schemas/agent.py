@@ -61,3 +61,4 @@ class ApproveIn(StrictInput):
 class DraftEdit(StrictInput):
     tasks: list[TaskDraft] = Field(min_length=1, max_length=12)
     available_minutes: int = Field(ge=10, le=960)
+    project: str | None = Field(None, max_length=80)  # None: as it was; empty: no project

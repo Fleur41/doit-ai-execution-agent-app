@@ -33,6 +33,7 @@ from app.services.google.client import GoogleService, is_email
 from app.services.planner.engine import Schedule
 from app.services.planner.service import PlannerService
 from app.services.productivity.service import ProductivityService
+from app.services.projects.service import ProjectService
 from app.services.sarvam.client import SarvamService
 from app.services.tasks.service import TaskService
 
@@ -76,6 +77,10 @@ class PlanGoalsArgs(StrictInput):
     )
     days: int = Field(1, ge=1, le=7, description="How many days to spread it over: 3 for 'the next 3 days'")
     first_day: date | None = Field(None, description="Only if they named the day to start")
+    project: str = Field(
+        "", max_length=80,
+        description="Name of the project all of it belongs to: one from `projects`, or a new one if they ask for it",
+    )
 
 
 class PlanDrafts(StrictInput):
@@ -84,6 +89,7 @@ class PlanDrafts(StrictInput):
     days: int = Field(1, ge=1, le=7)
     first_day: date | None = None
     busy: Busy = []
+    project: str = Field("", max_length=80)  # its name; created on approval if there is none yet
 
 
 class PlanDaysArgs(StrictInput):
@@ -222,7 +228,7 @@ def drafts_preview(args: PlanDrafts, schedule: Schedule) -> dict[str, Any]:
     tasks = [t.model_dump(mode="json") for t in args.tasks]
     return {
         "type": "drafts", "tasks": tasks, "available_minutes": args.available_minutes, "days": args.days,
-        "blocks": blocks_out(schedule),
+        "project": args.project, "blocks": blocks_out(schedule),
         "unscheduled": [key for key, _ in schedule.unscheduled], "warnings": schedule.warnings,
     }
 
@@ -246,19 +252,20 @@ def shorten_to_fit(planner: PlannerService, args: PlanDrafts, schedule: Schedule
 
 
 def propose_drafts(
-    ctx: Context, drafts: list[TaskDraft], available: int | None, days: int = 1, first: date | None = None
+    ctx: Context, drafts: list[TaskDraft], available: int | None, days: int = 1, first: date | None = None,
+    project: str = "",
 ) -> Proposal:
     planner = ctx.planner()
     if days > 1:
         args = PlanDrafts(
             tasks=drafts, available_minutes=available or _work_day(ctx.user), days=days, first_day=first,
-            busy=ctx.busy(),
+            busy=ctx.busy(), project=project,
         )
         schedule = schedule_drafts(planner, args)
         return Proposal(_drafts_summary(args), args.model_dump(mode="json"), drafts_preview(args, schedule))
     if available is None:  # no limit given: allow for the work plus breaks
         available = min(960, max(30, int(sum(d.estimated_minutes for d in drafts) * 1.4)))
-    args = PlanDrafts(tasks=drafts, available_minutes=available, busy=ctx.busy())
+    args = PlanDrafts(tasks=drafts, available_minutes=available, busy=ctx.busy(), project=project)
     args, schedule = shorten_to_fit(planner, args, planner.preview(args.tasks, available))
     return Proposal(_drafts_summary(args), args.model_dump(mode="json"), drafts_preview(args, schedule))
 
@@ -283,12 +290,13 @@ def _plan_proposal(plan: DailyPlan, summary: str) -> Proposal:
 
 def _propose_goals(ctx: Context, a: PlanGoalsArgs) -> Proposal:
     drafts = GoalPlanner(ctx.sarvam).decompose(ctx.user, a.request, a.available_minutes, a.days)
-    return propose_drafts(ctx, drafts, a.available_minutes, a.days, a.first_day)
+    return propose_drafts(ctx, drafts, a.available_minutes, a.days, a.first_day, a.project)
 
 
 def _run_goals(ctx: Context, a: PlanDrafts) -> dict[str, Any]:
     planner = PlannerService(ctx.db, ctx.user, a.busy)
-    tasks, plans = planner.create_from_drafts(tidy(a.tasks), a.available_minutes, a.days, a.first_day)
+    project = ProjectService(ctx.db, ctx.user).named(a.project).id if a.project else None
+    tasks, plans = planner.create_from_drafts(tidy(a.tasks), a.available_minutes, a.days, a.first_day, project)
     return {"tasks": [brief(t) for t in tasks], "plan": dump(PlanOut, plans[0])}
 
 
@@ -318,9 +326,13 @@ def _run_days(ctx: Context, a: DaysPlan) -> dict[str, Any]:
     return {"plan": dump(PlanOut, planner.use_days(a.task_ids or [], windows, "Planned with DOIT.")[0])}
 
 
+def _project_name(ctx: Context, project_id: uuid.UUID | None) -> str:
+    return ProjectService(ctx.db, ctx.user).get(project_id).name if project_id else ""
+
+
 def _propose_create(ctx: Context, a: TaskCreate) -> Proposal:
-    data = a.model_dump(mode="json")
-    return Proposal(f"Create “{a.title}”", data, {"type": "task", "task": data})
+    data, project = a.model_dump(mode="json"), _project_name(ctx, a.project_id)
+    return Proposal(f"Create “{a.title}”", data, {"type": "task", "task": data, "project": project})
 
 
 def _run_create(ctx: Context, a: TaskCreate) -> dict[str, Any]:
@@ -331,9 +343,14 @@ def _propose_update(ctx: Context, a: UpdateTaskArgs) -> Proposal:
     task = TaskService(ctx.db, ctx.user).get(a.task_id)
     changes = a.model_dump(mode="json", exclude_unset=True, exclude={"task_id"})
     before = {k: v for k, v in dump(TaskOut, task).items() if k in changes}
+    after = dict(changes)
+    if "project_id" in changes:  # people know their projects by name
+        del before["project_id"], after["project_id"]
+        before["project"] = _project_name(ctx, task.project_id) or None
+        after["project"] = _project_name(ctx, a.project_id) or None
     return Proposal(
         f"Update “{task.title}”", {"task_id": str(a.task_id), **changes},
-        {"type": "changes", "title": task.title, "before": before, "after": changes},
+        {"type": "changes", "title": task.title, "before": before, "after": after},
     )
 
 

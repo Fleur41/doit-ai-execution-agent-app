@@ -75,3 +75,12 @@ class ExecutionStatus(StrEnum):
     executed = "executed"
     rejected = "rejected"
     failed = "failed"
+
+
+class Color(StrEnum):
+    violet = "violet"
+    blue = "blue"
+    green = "green"
+    orange = "orange"
+    pink = "pink"
+    red = "red"

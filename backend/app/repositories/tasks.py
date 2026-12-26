@@ -23,6 +23,7 @@ class TaskRepository:
         query: str | None = None,
         priority: Priority | None = None,
         category: str | None = None,
+        project_id: uuid.UUID | None = None,
         due_before: datetime | None = None,
         limit: int = 50,
         offset: int = 0,
@@ -36,6 +37,8 @@ class TaskRepository:
             stmt = stmt.where(Task.priority == priority)
         if category:
             stmt = stmt.where(func.lower(Task.category) == func.lower(category))
+        if project_id:
+            stmt = stmt.where(Task.project_id == project_id)
         if due_before:
             stmt = stmt.where(Task.deadline <= due_before)
         total = self.db.scalar(select(func.count()).select_from(stmt.subquery())) or 0

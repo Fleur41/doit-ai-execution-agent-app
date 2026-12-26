@@ -53,6 +53,10 @@ def ending(mime: str, name: str) -> str | None:
     return None
 
 
+def default_title(started_at: datetime, user: User) -> str:
+    return f"Meeting on {started_at.astimezone(zone(user)):%d %B}"
+
+
 class RecordingService:
     def __init__(self, db: Session, user: User, sarvam: SarvamService):
         self.db, self.user, self.sarvam = db, user, sarvam
@@ -85,10 +89,10 @@ class RecordingService:
             with path.open("wb") as copy:
                 shutil.copyfileobj(audio, copy)
             job_id = self.sarvam.start_transcript(str(path))
-        when = started_at.astimezone(zone(self.user))
         recording = Recording(
-            user_id=self.user.id, client_id=client_id, title=title.strip()[:200] or f"Meeting on {when:%d %B}",
-            started_at=started_at, seconds=seconds, status=RecordingStatus.processing, job_id=job_id,
+            user_id=self.user.id, client_id=client_id,
+            title=title.strip()[:200] or default_title(started_at, self.user), started_at=started_at,
+            seconds=seconds, status=RecordingStatus.processing, job_id=job_id,
         )
         self.db.add(recording)
         try:

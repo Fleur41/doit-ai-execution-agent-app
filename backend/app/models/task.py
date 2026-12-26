@@ -21,6 +21,7 @@ class Task(Entity):
     __table_args__ = (
         Index("ix_tasks_user_status", "user_id", "status"),
         Index("ix_tasks_user_deadline", "user_id", "deadline"),
+        Index("ix_tasks_project", "project_id"),
         Index("ix_tasks_user_completed", "user_id", "completed_at"),
         CheckConstraint("estimated_minutes BETWEEN 5 AND 1440", name="estimated_minutes"),
         CheckConstraint("status IN ('pending','in_progress','completed','cancelled')", name="status"),
@@ -28,6 +29,7 @@ class Task(Entity):
     )
 
     user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    project_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("projects.id", ondelete="SET NULL"))
     title: Mapped[str] = mapped_column(String(200))
     description: Mapped[str] = mapped_column(Text, default="")
     category: Mapped[str] = mapped_column(String(40), default="General")

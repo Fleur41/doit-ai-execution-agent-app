@@ -20,10 +20,11 @@ class TaskCreate(StrictInput):
     deadline: AwareDatetime | None = None
     steps: Steps = []
     depends_on: list[uuid.UUID] = Field([], max_length=20)
+    project_id: uuid.UUID | None = Field(None, description="Only an id from `projects`")
 
 
 class TaskUpdate(StrictInput):
-    """Only the fields that are sent change. `deadline: null` clears the deadline."""
+    """Only the fields that are sent change. `null` clears the deadline or takes the task out of its project."""
 
     title: Title | None = None
     description: str | None = Field(None, max_length=4000)
@@ -34,6 +35,7 @@ class TaskUpdate(StrictInput):
     deadline: AwareDatetime | None = None
     steps: Steps | None = None
     depends_on: list[uuid.UUID] | None = Field(None, max_length=20)
+    project_id: uuid.UUID | None = Field(None, description="Only an id from `projects`")
 
 
 class StepUpdate(StrictInput):
@@ -66,6 +68,7 @@ class TaskOut(ApiModel):
     output: str
     steps: list[StepOut]
     depends_on_ids: list[uuid.UUID]
+    project_id: uuid.UUID | None
 
 
 class TaskWork(TaskOut):

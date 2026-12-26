@@ -313,7 +313,8 @@ class PlannerService:
         return plan
 
     def create_from_drafts(
-        self, drafts: Sequence[TaskDraft], available: int, days: int = 1, first: date | None = None
+        self, drafts: Sequence[TaskDraft], available: int, days: int = 1, first: date | None = None,
+        project_id: uuid.UUID | None = None,
     ) -> tuple[list[Task], list[DailyPlan]]:
         """Runs after approval: persist the tasks and activate their plans. The caller commits."""
         service = TaskService(self.db, self.user)
@@ -326,6 +327,7 @@ class PlannerService:
         for item in ordered:  # dependencies first
             data = by_ref[item.key].model_dump(exclude={"ref", "depends_on"})
             data["depends_on"] = [created[ref].id for ref in by_ref[item.key].depends_on]
+            data["project_id"] = project_id
             created[item.key] = service.create(TaskCreate(**data), source=TaskSource.ai, commit=False)
         tasks = [created[d.ref] for d in drafts]
         ids, reason = [t.id for t in tasks], "Planned with DOIT."
