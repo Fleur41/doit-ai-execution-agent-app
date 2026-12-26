@@ -33,6 +33,7 @@ interface DoitService {
     @GET("tasks") suspend fun tasks(
         @Query("status") status: String, @Query("limit") limit: Int, @Query("offset") offset: Int,
         @Query("q") q: String? = null, @Query("priority") priority: String? = null, @Query("category") category: String? = null,
+        @Query("project_id") project: String? = null,
     ): Page<Task>
     @GET("tasks/prioritized") suspend fun prioritized(): List<Task>
     @GET("tasks/categories") suspend fun categories(@Query("status") status: String): List<String>
@@ -42,6 +43,12 @@ interface DoitService {
     @PATCH("tasks/{id}/steps/{step}") suspend fun changeStep(@Path("id") id: String, @Path("step") step: String, @Body body: Fields)
     @POST("tasks/{id}/do") suspend fun doTask(@Path("id") id: String, @Body body: Fields): Task
     @DELETE("tasks/{id}") suspend fun deleteTask(@Path("id") id: String)
+
+    // Projects
+    @GET("projects") suspend fun projects(): List<Project>
+    @POST("projects") suspend fun addProject(@Body body: Fields): Project
+    @PATCH("projects/{id}") suspend fun changeProject(@Path("id") id: String, @Body body: Fields): Project
+    @DELETE("projects/{id}") suspend fun deleteProject(@Path("id") id: String)
 
     // Plans. Without a day, the server answers for today in the user's time zone.
     @GET("planner/day") suspend fun planDay(@Query("day") day: LocalDate? = null): PlanDay

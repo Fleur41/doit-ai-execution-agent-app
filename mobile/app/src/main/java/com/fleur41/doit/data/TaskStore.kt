@@ -23,12 +23,12 @@ private const val STARTED = "in_progress"
 
 /** `started` keeps only the open tasks that were begun. */
 data class TaskFilter(
-    val finished: Boolean, val query: String = "", val priority: Priority? = null, val category: String? = null, val started: Boolean = false,
+    val finished: Boolean, val query: String = "", val priority: Priority? = null, val category: String? = null, val started: Boolean = false, val project: String? = null,
 ) {
-    val active get() = started || query.isNotEmpty() || priority != null || category != null
+    val active get() = started || query.isNotEmpty() || priority != null || category != null || project != null
 
     fun accepts(task: Task) = task.done == finished && (!started || task.status == STARTED) && task.title.contains(query, ignoreCase = true) && (priority == null || task.priority == priority) &&
-        (category == null || task.category.equals(category, ignoreCase = true))
+        (category == null || task.category.equals(category, ignoreCase = true)) && (project == null || task.projectId == project)
 }
 
 /** The user's tasks. Screens read them from the database, which is filled from the server, a page at a time while scrolling. */
@@ -126,7 +126,7 @@ class TaskStore(private val api: Api, private val dao: TaskDao) {
                 val page = api.call {
                     tasks(
                         if (filter.finished) done.status else if (filter.started) STARTED else open.status, PAGE, from,
-                        filter.query.ifEmpty { null }, filter.priority?.name?.lowercase(), filter.category,
+                        filter.query.ifEmpty { null }, filter.priority?.name?.lowercase(), filter.category, filter.project,
                     )
                 }
                 val next = (from + PAGE).takeIf { page.items.isNotEmpty() && it < page.total }

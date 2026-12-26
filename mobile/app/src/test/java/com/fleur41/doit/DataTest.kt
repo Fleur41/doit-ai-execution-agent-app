@@ -1,5 +1,6 @@
 package com.fleur41.doit
 
+import com.fleur41.doit.data.Project
 import com.fleur41.doit.data.Execution
 import com.fleur41.doit.data.FocusSession
 import com.fleur41.doit.data.Preview
@@ -43,6 +44,14 @@ class DataTest {
         assertEquals("Tomorrow 12:30 AM", due("2026-12-24T21:30:00Z")) // still the 24th in UTC
         assertEquals("28 Dec, 9:00 AM", due("2026-12-28T06:00:00Z"))
         assertEquals(Instant.parse("2026-12-24T15:00:00Z"), LocalDate.parse("2026-12-24").at("18:00:00", nairobi))
+    }
+
+    @Test
+    fun projectsSayHowFarTheyAre() {
+        fun project(open: Int, done: Int) = fromJson<Project>("""{"id":"p","name":"Launch","color":"green","deadline":"2026-12-24T10:00:00Z","tasks_open":$open,"tasks_done":$done,"minutes_left":80}""")!!
+        assertEquals(listOf("No tasks yet", "0 of 1 task done, 1h 20m left", "3 of 5 tasks done, 1h 20m left", "All 5 tasks done"), listOf(project(0, 0), project(1, 0), project(2, 3), project(0, 5)).map { it.state })
+        assertEquals(listOf(0f, 0.6f), listOf(project(0, 0).progress, project(2, 3).progress))
+        assertTrue(project(1, 0).late(now) && !project(0, 1).late(now)) // finished work is not late
     }
 
     private fun session(paused: Instant?) =

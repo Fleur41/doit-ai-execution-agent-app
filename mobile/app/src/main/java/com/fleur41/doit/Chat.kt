@@ -169,8 +169,8 @@ class Chat(context: Context, private val app: AppModel, private val scope: Corou
 
     fun sendIn(e: Execution, name: String, number: String, message: String) = act(e) { app.phone.sendIn(name, number, message) }
 
-    fun edit(execution: Execution, tasks: List<TaskDraft>, minutes: Int, then: () -> Unit) = app.change({
-        editExecution(execution.id, body("tasks" to tasks, "available_minutes" to minutes))
+    fun edit(execution: Execution, tasks: List<TaskDraft>, minutes: Int, project: String, then: () -> Unit) = app.change({
+        editExecution(execution.id, body("tasks" to tasks, "available_minutes" to minutes, "project" to project))
     }) {
         replace(it)
         then()

@@ -47,9 +47,9 @@ class StoreTest {
                 val status = request.url.queryParameter("status") ?: return@run answer("""{"id":"far","title":"Far","status":"pending","priority":"low","estimated_minutes":5,"deadline":null,"steps":[],"output":""}""", if (request.url.encodedPath.endsWith("/far")) 200 else 404)
                 if (request.url.encodedPath.endsWith("/categories")) return@run answer("""["work","home"]""")
                 val from = request.url.queryParameter("offset")!!.toInt()
-                val all = lists.getValue(status).filter { "Task $it".contains(request.url.queryParameter("q").orEmpty(), true) && request.url.queryParameter("priority") in listOf(null, "high") && request.url.queryParameter("category") in listOf(null, if (it.endsWith("2")) "home" else "work") }
+                val all = lists.getValue(status).filter { "Task $it".contains(request.url.queryParameter("q").orEmpty(), true) && request.url.queryParameter("priority") in listOf(null, "high") && request.url.queryParameter("category") in listOf(null, if (it.endsWith("2")) "home" else "work") && request.url.queryParameter("project_id") in listOf(null, if (it == "o3") "p1" else "") }
                 val page = all.drop(from).take(request.url.queryParameter("limit")!!.toInt())
-                val items = page.joinToString { """{"id":"$it","title":"Task $it","status":"${if (status == "completed") status else if (it == "o2") "in_progress" else "pending"}","priority":"high","estimated_minutes":30,"deadline":"2026-12-24T17:00:00+03:00","steps":[{"id":"$it-b","title":"first","is_done":true},{"id":"$it-a","title":"second","is_done":false}],"output":"","category":"${if (it.endsWith("2")) "Home" else "Work"}"}""" }
+                val items = page.joinToString { """{"id":"$it","title":"Task $it","status":"${if (status == "completed") status else if (it == "o2") "in_progress" else "pending"}","priority":"high","estimated_minutes":30,"deadline":"2026-12-24T17:00:00+03:00","steps":[{"id":"$it-b","title":"first","is_done":true},{"id":"$it-a","title":"second","is_done":false}],"output":"","category":"${if (it.endsWith("2")) "Home" else "Work"}","project_id":${if (it == "o3") "\"p1\"" else "null"}}""" }
                 answer("""{"items":[$items],"total":${all.size},"limit":50,"offset":$from}""")
             }
         }
@@ -135,6 +135,15 @@ class StoreTest {
         server.close()
         assertEquals(listOf("o2"), tasks.matching(started).asSnapshot().map { it.id })
         assertEquals(listOf("home"), tasks.categories(finished = false, started = true))
+    }
+
+    @Test
+    fun aProjectShowsItsTasksWithAndWithoutAConnection() = runBlocking {
+        val project = TaskFilter(finished = false, project = "p1")
+        tasks.refresh()
+        assertEquals(listOf("o3"), tasks.matching(project).asSnapshot().map { it.id })
+        server.close()
+        assertEquals(listOf("o3" to "p1"), tasks.matching(project).asSnapshot().map { it.id to it.projectId })
     }
 
     @Test

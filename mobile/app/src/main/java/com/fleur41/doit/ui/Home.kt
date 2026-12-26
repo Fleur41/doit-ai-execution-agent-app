@@ -190,6 +190,8 @@ fun Home(app: AppModel, user: User, work: Work, busy: Boolean, open: (String) ->
         }
     }
 
+    ProjectStrip(work.projects, open)
+
     if (work.owed.isNotEmpty()) {
         Title("Waiting for others", size = 20)
         for (c in work.owed) WaitingFor(app, c, zone, now, busy) { open("assistant") }

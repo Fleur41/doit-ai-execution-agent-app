@@ -14,6 +14,7 @@ import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.ErrorOutline
+import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -98,7 +99,7 @@ fun ExecutionCard(e: Execution, app: AppModel, zone: ZoneId, busy: Boolean, open
     Panel(line = if (e.destructive) Palette.Red else Palette.Violet) {
         Title(e.summary, size = 17)
         if (editing && preview is Preview.Drafts) {
-            DraftEditor(preview, busy, { editing = false }) { tasks, minutes -> chat.edit(e, tasks, minutes) { editing = false } }
+            DraftEditor(preview, busy, { editing = false }) { tasks, minutes, project -> chat.edit(e, tasks, minutes, project) { editing = false } }
             return@Panel
         }
         PreviewBody(preview, zone)
@@ -116,6 +117,7 @@ fun ExecutionCard(e: Execution, app: AppModel, zone: ZoneId, busy: Boolean, open
 private fun PreviewBody(preview: Preview, zone: ZoneId) {
     when (preview) {
         is Preview.Drafts -> {
+            IntoProject(preview.project)
             for (t in preview.tasks) DraftRow(t, zone)
             Timeline(preview.blocks, zone)
             Warnings(preview.warnings)
@@ -128,12 +130,23 @@ private fun PreviewBody(preview: Preview, zone: ZoneId) {
             Timeline(preview.blocks, zone)
             Warnings(preview.warnings)
         }
-        is Preview.NewTask -> DraftRow(preview.task, zone)
+        is Preview.NewTask -> {
+            IntoProject(preview.project)
+            DraftRow(preview.task, zone)
+        }
         is Preview.Changes -> for ((key, value) in preview.after) {
             Txt("${key.replace('_', ' ')}: ${show(key, value, zone)}", color = Palette.Muted)
         }
         is Preview.AppMessage, is Preview.OpenApp, is Preview.Record, is Preview.Text, is Preview.Email, is Preview.Meeting -> Unit // shown by DeviceAction
         is Preview.Delete -> Txt("This can't be undone.", color = Palette.Muted)
+    }
+}
+
+@Composable
+private fun IntoProject(name: String) {
+    if (name.isNotEmpty()) Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Icon(Icons.Rounded.Folder, null, Modifier.size(18.dp), Palette.Lilac)
+        Txt("Project: $name", size = 14, weight = FontWeight.SemiBold)
     }
 }
 
@@ -159,9 +172,10 @@ internal fun show(key: String, value: Any?, zone: ZoneId): String = when {
 }
 
 @Composable
-private fun DraftEditor(preview: Preview.Drafts, busy: Boolean, onCancel: () -> Unit, onSave: (List<TaskDraft>, Int) -> Unit) {
+private fun DraftEditor(preview: Preview.Drafts, busy: Boolean, onCancel: () -> Unit, onSave: (List<TaskDraft>, Int, String) -> Unit) {
     var tasks by remember { mutableStateOf(preview.tasks) }
     var available by remember { mutableIntStateOf(preview.availableMinutes) }
+    var project by remember { mutableStateOf(preview.project) }
     fun change(ref: String, edit: TaskDraft.() -> TaskDraft) {
         tasks = tasks.map { if (it.ref == ref) it.edit() else it }
     }
@@ -172,7 +186,8 @@ private fun DraftEditor(preview: Preview.Drafts, busy: Boolean, onCancel: () -> 
         }
         Stepper("Time", t.estimatedMinutes, 5..480, 5, ::duration) { change(t.ref) { copy(estimatedMinutes = it) } }
     }
+    Field("Project", project, { project = it.take(80) }, hint = "Leave empty for no project.")
     Stepper(if (preview.days > 1) "Time I have each day" else "Time I have", available, 15..960, 15, ::duration) { available = it }
-    Btn("Update plan", { onSave(tasks, available) }, Modifier.fillMaxWidth(), enabled = !busy && tasks.isNotEmpty() && tasks.all { it.title.isNotBlank() })
+    Btn("Update plan", { onSave(tasks, available, project.trim()) }, Modifier.fillMaxWidth(), enabled = !busy && tasks.isNotEmpty() && tasks.all { it.title.isNotBlank() })
     Btn("Cancel", onCancel, Modifier.fillMaxWidth(), Kind.Ghost, small = true)
 }

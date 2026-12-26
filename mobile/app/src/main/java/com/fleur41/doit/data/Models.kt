@@ -97,8 +97,43 @@ data class Task(
     val output: String = "",
     val category: String = "General",
     val questions: List<String> = emptyList(), // DOIT needs these answered before it can write
+    @Json(name = "project_id") val projectId: String? = null,
 ) {
     val done get() = status == "completed"
+}
+
+@JsonClass(generateAdapter = false)
+enum class ProjectColor {
+    @Json(name = "violet") Violet,
+    @Json(name = "blue") Blue,
+    @Json(name = "green") Green,
+    @Json(name = "orange") Orange,
+    @Json(name = "pink") Pink,
+    @Json(name = "red") Red,
+}
+
+/** Tasks that lead to the same goal. */
+@JsonClass(generateAdapter = true)
+data class Project(
+    val id: String,
+    val name: String,
+    val color: ProjectColor,
+    val deadline: Instant?,
+    @Json(name = "tasks_open") val tasksOpen: Int,
+    @Json(name = "tasks_done") val tasksDone: Int,
+    @Json(name = "minutes_left") val minutesLeft: Int,
+) {
+    val tasks get() = tasksOpen + tasksDone
+    val progress get() = if (tasks == 0) 0f else tasksDone / tasks.toFloat()
+
+    /** Such as "3 of 5 tasks done, 1h 20m left". */
+    val state get() = when {
+        tasks == 0 -> "No tasks yet"
+        tasksOpen == 0 -> if (tasks == 1) "Its task is done" else "All $tasks tasks done"
+        else -> "$tasksDone of $tasks ${if (tasks == 1) "task" else "tasks"} done, ${duration(minutesLeft)} left"
+    }
+
+    fun late(now: Instant) = tasksOpen > 0 && deadline != null && deadline < now
 }
 
 @JsonClass(generateAdapter = true)
@@ -221,6 +256,7 @@ sealed interface Preview {
         @Json(name = "available_minutes") val availableMinutes: Int, val days: Int = 1,
         val blocks: List<Block>,
         val warnings: List<String>,
+        val project: String = "", // the name of the project the tasks go into
     ) : Preview
 
     @JsonClass(generateAdapter = true)
@@ -231,7 +267,7 @@ sealed interface Preview {
     data class Days(val blocks: List<Block>, val warnings: List<String>) : Preview
 
     @JsonClass(generateAdapter = true)
-    data class NewTask(val task: TaskDraft) : Preview
+    data class NewTask(val task: TaskDraft, val project: String = "") : Preview
 
     @JsonClass(generateAdapter = true)
     data class Changes(val title: String, val before: Fields, val after: Fields) : Preview

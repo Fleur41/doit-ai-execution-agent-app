@@ -78,6 +78,7 @@ import com.fleur41.doit.ui.Page
 import com.fleur41.doit.ui.Palette
 import com.fleur41.doit.ui.Planner
 import com.fleur41.doit.ui.Progress
+import com.fleur41.doit.ui.Projects
 import com.fleur41.doit.ui.Settings
 import com.fleur41.doit.ui.Setup
 import com.fleur41.doit.ui.SignIn
@@ -223,14 +224,16 @@ private fun SignedIn(app: AppModel, user: User, busy: Boolean) {
     Box(Modifier.background(Palette.Background)) {
         NavHost(nav, "home") {
             composable("home") { Home(app, user, work, busy, ::open) }
-            composable("tasks") { Tasks(app, user, busy, ::open) }
+            composable("tasks") { Tasks(app, user, busy, open = ::open) }
+            composable("projects") { Projects(app, user, work, busy, back, ::open) }
+            composable("project/{id}") { Tasks(app, user, busy, it.arguments?.getString("id"), back, ::open) }
             composable("planner") { Planner(app, user, work, busy) { open("focus") } }
             composable("progress") { Progress(app, work) }
             composable("assistant") { Assistant(app, user, busy, back, ::open) }
             composable("focus") { Focus(app, user, work, busy, back) }
             composable("meetings") { MeetingMinutes(app, user, busy, back) { open("assistant") } }
             composable("settings") { Settings(app, user, busy, back) }
-            composable("task?id={id}") { TaskEditor(app, user, it.arguments?.getString("id"), busy, back) }
+            composable("task?id={id}&project={project}") { TaskEditor(app, user, it.arguments?.getString("id"), it.arguments?.getString("project"), busy, back) }
         }
         val route = nav.currentBackStackEntryAsState().value?.destination?.route
         if (TABS.any { it.first == route }) BottomBar(route) { open(it) }

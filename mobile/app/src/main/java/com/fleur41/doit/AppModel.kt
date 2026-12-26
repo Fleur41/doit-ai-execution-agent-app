@@ -15,6 +15,7 @@ import com.fleur41.doit.data.Fields
 import com.fleur41.doit.data.FocusSession
 import com.fleur41.doit.data.GoogleStatus
 import com.fleur41.doit.data.PlanDay
+import com.fleur41.doit.data.Project
 import com.fleur41.doit.data.Recording
 import com.fleur41.doit.data.Reminders
 import com.fleur41.doit.data.Session
@@ -72,6 +73,7 @@ data class Work(
     val focus: FocusSession? = null,
     val reminders: Reminders? = null,
     val owed: List<Commitment> = emptyList(),
+    val projects: List<Project> = emptyList(),
     /** The most important open task, by the same order that DOIT plans with. */
     val next: Task? = null,
     val error: String? = null,
@@ -81,6 +83,7 @@ data class Work(
 
 private const val SAVED_WEEK = "week"
 private const val SAVED_OWED = "owed"
+private const val SAVED_PROJECTS = "projects"
 private const val SAVED_REMINDERS = "reminders"
 
 class AppModel(app: Application) : AndroidViewModel(app) {
@@ -201,6 +204,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         _work.value = Work(
             today = today, day = today, open = tasks.savedOpen(), week = saved.load<Summary>(SAVED_WEEK).takeIf { today != null },
             reminders = saved.load<Reminders>(SAVED_REMINDERS), owed = saved.load<List<Commitment>>(SAVED_OWED).orEmpty(),
+            projects = saved.load<List<Project>>(SAVED_PROJECTS).orEmpty(),
             error = error, savedAt = row?.savedAt,
         )
     }
@@ -262,11 +266,12 @@ class AppModel(app: Application) : AndroidViewModel(app) {
                 val focus = async { api.call { activeFocus() }.body() }
                 val reminders = async { api.call { reminders() } }
                 val owed = async { api.call { commitments() } }
+                val projects = async { projects() }
                 val next = async { api.call { prioritized() }.firstOrNull() }
                 if (!_voiceReady.value) _voiceReady.value = api.call { status() }.aiEnabled
                 _work.value = Work(
                     today.await(), (other ?: today).await(), open.await(), week.await(), summary.await(), focus.await(),
-                    reminders.await(), owed.await(), next.await(), savedAt = Instant.now(),
+                    reminders.await(), owed.await(), projects.await(), next.await(), savedAt = Instant.now(),
                 )
                 keep(_work.value)
             }
@@ -275,12 +280,19 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    private suspend fun projects(): List<Project> = try {
+        api.call { projects() }
+    } catch (e: ApiException) {
+        if (e.status == 404) emptyList() else throw e // a server from before there were projects
+    }
+
     /** For the next time without a connection, and for the notifications. */
     private suspend fun keep(work: Work) {
         saved.save(SAVED_TODAY, work.today)
         saved.save(SAVED_WEEK, work.week)
         saved.save(SAVED_REMINDERS, work.reminders)
         saved.save(SAVED_OWED, work.owed)
+        saved.save(SAVED_PROJECTS, work.projects)
         shared.focusChanged(work.focus)
         if (work.today != announced) Jobs.remindOf(getApplication(), work.today)
         announced = work.today

@@ -37,6 +37,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
@@ -229,8 +230,10 @@ fun Ring(size: Dp, value: Float, stroke: Dp = 10.dp, content: @Composable Column
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun Sheet(title: String, onClose: () -> Unit, content: @Composable ColumnScope.() -> Unit) = ModalBottomSheet(onClose, containerColor = Palette.Card) {
-    Column(Modifier.padding(horizontal = 24.dp).navigationBarsPadding().padding(bottom = 24.dp), Arrangement.spacedBy(16.dp)) {
+fun Sheet(title: String, onClose: () -> Unit, content: @Composable ColumnScope.() -> Unit) = ModalBottomSheet(
+    onClose, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = Palette.Card, // all of it shows above the keyboard
+) {
+    Column(Modifier.padding(horizontal = 24.dp).imePadding().navigationBarsPadding().padding(bottom = 24.dp), Arrangement.spacedBy(16.dp)) {
         Title(title, size = 20)
         content()
     }

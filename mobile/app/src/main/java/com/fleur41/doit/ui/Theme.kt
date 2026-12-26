@@ -18,6 +18,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import com.fleur41.doit.R
 import com.fleur41.doit.data.Priority
+import com.fleur41.doit.data.ProjectColor
 
 enum class Theme { Light, Dark, Automatic }
 
@@ -78,6 +79,16 @@ val Priority.color
         Priority.Urgent, Priority.High -> Palette.Red
         Priority.Medium -> Palette.Orange
         Priority.Low -> Palette.Green
+    }
+
+val ProjectColor.tint
+    get() = when (this) {
+        ProjectColor.Violet -> Palette.Violet
+        ProjectColor.Blue -> Palette.Blue
+        ProjectColor.Green -> Palette.Green
+        ProjectColor.Orange -> Palette.Orange
+        ProjectColor.Pink -> Palette.Pink
+        ProjectColor.Red -> Palette.Red
     }
 
 val Jakarta = FontFamily(

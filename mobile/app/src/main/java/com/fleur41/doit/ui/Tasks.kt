@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.runtime.collectAsState
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import kotlinx.coroutines.delay
 import com.fleur41.doit.data.TaskFilter
@@ -51,6 +52,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
@@ -73,6 +75,7 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
 import com.fleur41.doit.AppModel
 import com.fleur41.doit.data.Priority
+import com.fleur41.doit.data.Project
 import com.fleur41.doit.data.Task
 import com.fleur41.doit.data.User
 import com.fleur41.doit.data.at
@@ -86,8 +89,9 @@ import java.time.ZoneId
 /** What the list shows. Started tasks are also among the open ones. */
 private enum class Show { Open, Started, Done }
 
+/** All tasks, or with `projectId` those of one project. */
 @Composable
-fun Tasks(app: AppModel, user: User, busy: Boolean, open: (String) -> Unit) = Backdrop {
+fun Tasks(app: AppModel, user: User, busy: Boolean, projectId: String? = null, onBack: (() -> Unit)? = null, open: (String) -> Unit) = Backdrop {
     var show by rememberSaveable { mutableStateOf(Show.Open) }
     val done = show == Show.Done
     val started = show == Show.Started
@@ -102,9 +106,17 @@ fun Tasks(app: AppModel, user: User, busy: Boolean, open: (String) -> Unit) = Ba
         if (typed.isNotBlank()) delay(300) // asks once someone stops typing, not after every letter
         query = typed.trim()
     }
-    val filter = TaskFilter(done, query, priority, category, started)
+    val filter = TaskFilter(done, query, priority, category, started, projectId)
+    val project = work.projects.find { it.id == projectId }
+    var editing by rememberSaveable { mutableStateOf(false) }
+    if (editing && project != null) ProjectSheet(app, user, project, busy, { editing = false }, { onBack?.invoke() })
     Column(Modifier.fillMaxSize().safeDrawingPadding().padding(start = 20.dp, end = 20.dp, top = 12.dp), Arrangement.spacedBy(14.dp)) {
-        TopBar("Tasks", null) { IconBtn(Icons.Rounded.Add, "New task") { open("task") } }
+        TopBar(if (projectId == null) "Tasks" else project?.name ?: "Project", onBack) {
+            if (projectId == null) IconBtn(Icons.Rounded.Folder, "Projects") { open("projects") }
+            else if (project != null) IconBtn(Icons.Rounded.Edit, "Edit project") { editing = true }
+            IconBtn(Icons.Rounded.Add, "New task") { open(if (projectId == null) "task" else "task?project=$projectId") }
+        }
+        if (project != null) ProjectProgress(project, app.zone(user), rememberNow(60_000))
         SearchBox(typed) { typed = it }
         Choice(listOf(Show.Open to "To do", Show.Started to "In progress", Show.Done to "Done"), show) { show = it }
         Chips(Priority.entries.reversed(), priority, { it.name }, { it.color }) { priority = it }
@@ -113,7 +125,7 @@ fun Tasks(app: AppModel, user: User, busy: Boolean, open: (String) -> Unit) = Ba
         val unfinished = app.openTasks.collectAsLazyPagingItems()
         val finished = app.doneTasks.collectAsLazyPagingItems()
         val places = listOf(rememberLazyListState(), rememberLazyListState()) // each list keeps its own place
-        val card: @Composable (Task) -> Unit = { TaskCard(app, it, app.zone(user), busy, open) }
+        val card: @Composable (Task) -> Unit = { t -> TaskCard(app, t, if (projectId == null) work.projects.find { it.id == t.projectId } else null, app.zone(user), busy, open) }
         val now = rememberNow(60_000)
         val group: ((Task) -> String)? = if (done) null else ({ dueGroup(it.deadline, now, app.zone(user)) })
         if (filter.active) {
@@ -121,7 +133,11 @@ fun Tasks(app: AppModel, user: User, busy: Boolean, open: (String) -> Unit) = Ba
             val more = found.loadState.append
             val first = found.loadState.refresh
             TaskList(
-                found, remember(filter) { LazyListState() }, if (filter == TaskFilter(false, started = true)) "Nothing in progress. Start a focus session on a task and it appears here." else "No tasks match.", ((if (found.itemCount == 0) first else more) as? LoadState.Error)?.error?.message,
+                found, remember(filter) { LazyListState() }, when (filter) {
+                    TaskFilter(false, started = true) -> "Nothing in progress. Start a focus session on a task and it appears here."
+                    TaskFilter(false, project = projectId) -> "No open tasks in this project."
+                    else -> "No tasks match."
+                }, ((if (found.itemCount == 0) first else more) as? LoadState.Error)?.error?.message,
                 more is LoadState.Loading || (first is LoadState.Loading && found.itemCount == 0), group, card,
             )
         } else {
@@ -198,7 +214,7 @@ private fun <T : Any> Chips(options: List<T>, chosen: T?, label: (T) -> String, 
     }
 
 @Composable
-private fun TaskCard(app: AppModel, t: Task, zone: ZoneId, busy: Boolean, open: (String) -> Unit) = Panel {
+private fun TaskCard(app: AppModel, t: Task, project: Project?, zone: ZoneId, busy: Boolean, open: (String) -> Unit) = Panel {
     var expanded by rememberSaveable { mutableStateOf(false) }
     val now = rememberNow(60_000)
     val overdue = !t.done && t.deadline != null && t.deadline < now
@@ -221,6 +237,10 @@ private fun TaskCard(app: AppModel, t: Task, zone: ZoneId, busy: Boolean, open: 
                 Txt(duration(t.estimatedMinutes) + steps + if (t.output.isEmpty()) "" else " · work ready", size = 13, color = Palette.Muted)
                 if (t.deadline != null && !t.done) Txt((if (overdue) "Overdue: " else "Due ") + dueLabel(t.deadline, zone, now), size = 13, color = if (overdue) Palette.Red else Palette.Muted)
             }
+            if (project != null) Row(horizontalArrangement = Arrangement.spacedBy(7.dp), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(8.dp).background(project.color.tint, CircleShape))
+                Txt(project.name, size = 13, color = Palette.Muted)
+            }
             if (t.steps.isNotEmpty() && !t.done) StepsBar(t.steps.count { it.isDone } / t.steps.size.toFloat())
         }
         if (!t.done) IconBtn(Icons.Rounded.PlayArrow, "Focus on ${t.title}", enabled = !busy) { app.startFocus(t.id) { open("focus") } }
@@ -240,15 +260,16 @@ private fun TaskCard(app: AppModel, t: Task, zone: ZoneId, busy: Boolean, open: 
 
 /** How far along a task is. The screen also says it in words, so a screen reader does not need the bar. */
 @Composable
-fun StepsBar(done: Float) {
+fun StepsBar(done: Float, fill: Brush = Palette.Accent) {
     val width by animateFloatAsState(done, label = "steps")
     Box(Modifier.padding(top = 2.dp).fillMaxWidth().height(6.dp).clip(CircleShape).background(Palette.Raised)) {
-        Box(Modifier.fillMaxWidth(width).fillMaxHeight().background(Palette.Accent, CircleShape))
+        Box(Modifier.fillMaxWidth(width).fillMaxHeight().background(fill, CircleShape))
     }
 }
 
+/** `project` is where a new task goes, unless the user chooses another. */
 @Composable
-fun TaskEditor(app: AppModel, user: User, id: String?, busy: Boolean, onBack: () -> Unit) =
+fun TaskEditor(app: AppModel, user: User, id: String?, project: String?, busy: Boolean, onBack: () -> Unit) =
     Page(if (id == null) "New task" else "Edit task", onBack) {
         var looked by remember { mutableStateOf(id == null) }
         var task by remember { mutableStateOf<Task?>(null) }
@@ -258,11 +279,22 @@ fun TaskEditor(app: AppModel, user: User, id: String?, busy: Boolean, onBack: ()
         }
         if (!looked) Loading()
         else if (id != null && task == null) Txt("This task no longer exists.")
-        else TaskForm(app, user, task, busy, onBack)
+        else TaskForm(app, user, task, task?.projectId ?: project, busy, onBack)
     }
 
+/** Deadlines to choose from, at the end of the working day, together with the one that is set. */
 @Composable
-private fun TaskForm(app: AppModel, user: User, task: Task?, busy: Boolean, onBack: () -> Unit) =
+fun rememberDueDates(user: User, zone: ZoneId, set: Instant?, vararg days: Int): List<Pair<Instant?, String>> = remember(set) {
+    val today = Instant.now().atZone(zone).toLocalDate()
+    val names = mapOf(0 to "Today", 1 to "Tomorrow", 7 to "In a week", 14 to "In 2 weeks", 30 to "In a month")
+    val choices = mutableListOf<Pair<Instant?, String>>(null to "None")
+    for (n in days) choices += today.plusDays(n.toLong()).at(user.preferences.workEnd, zone) to (names[n] ?: "In $n days")
+    if (set != null && choices.none { it.first == set }) choices.add(1, set to dueLabel(set, zone))
+    choices
+}
+
+@Composable
+private fun TaskForm(app: AppModel, user: User, task: Task?, into: String?, busy: Boolean, onBack: () -> Unit) =
     Column(verticalArrangement = Arrangement.spacedBy(18.dp)) {
         val zone = app.zone(user)
         var title by rememberSaveable { mutableStateOf(task?.title.orEmpty()) }
@@ -270,19 +302,18 @@ private fun TaskForm(app: AppModel, user: User, task: Task?, busy: Boolean, onBa
         var priority by rememberSaveable { mutableStateOf(task?.priority ?: Priority.Medium) }
         var category by rememberSaveable { mutableStateOf(task?.category ?: "General") }
         var deadline by rememberSaveable { mutableStateOf(task?.deadline) }
+        var project by rememberSaveable { mutableStateOf(into) }
+        val work by app.work.collectAsState()
         var steps by rememberSaveable { mutableStateOf(task?.steps.orEmpty().joinToString("\n") { it.title }) }
         var deleting by remember { mutableStateOf(false) }
-        val dueDates = remember {
-            val today = Instant.now().atZone(zone).toLocalDate()
-            fun due(days: Long) = today.plusDays(days).at(user.preferences.workEnd, zone)
-            val choices = mutableListOf<Pair<Instant?, String>>(null to "None", due(0) to "Today", due(1) to "Tomorrow", due(3) to "In 3 days", due(7) to "In a week")
-            if (task?.deadline != null && choices.none { it.first == task.deadline }) choices.add(1, task.deadline to dueLabel(task.deadline, zone))
-            choices
-        }
+        val dueDates = rememberDueDates(user, zone, task?.deadline, 0, 1, 3, 7)
 
         Field("What needs doing?", title, { title = it.take(200) }, keyboard = KeyboardOptions(KeyboardCapitalization.Sentences))
         Panel { Stepper("Time needed", minutes, 5..1440, 5, ::duration) { minutes = it } }
         Labelled("Priority") { Choice(Priority.entries.map { it to it.name }, priority) { priority = it } }
+        if (work.projects.isNotEmpty()) Labelled("Project") {
+            Choice(listOf<Pair<String?, String>>(null to "None") + work.projects.map { it.id to it.name }, project) { project = it }
+        }
         Field("Category", category, { category = it.take(40) }, hint = "Such as Work, Home or Study.", keyboard = KeyboardOptions(KeyboardCapitalization.Sentences))
         Labelled("Deadline") {
             Choice(dueDates, deadline) { deadline = it }
@@ -293,6 +324,7 @@ private fun TaskForm(app: AppModel, user: User, task: Task?, busy: Boolean, onBa
             val fields = body(
                 "title" to title.trim(), "estimated_minutes" to minutes, "priority" to priority.name.lowercase(), "deadline" to deadline,
                 "category" to category.trim().ifEmpty { "General" },
+                "project_id" to project,
                 "steps" to steps.lines().map { it.trim() }.filter { it.isNotEmpty() }.take(12),
             )
             app.change({ if (task == null) addTask(fields) else changeTask(task.id, fields) }) { onBack() }
