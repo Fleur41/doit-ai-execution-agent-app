@@ -1,7 +1,7 @@
 import uuid
 from typing import Annotated
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, File, Form, UploadFile
 from sqlalchemy import func, select
 
 from app.agents.execution_agent import ExecutionAgent
@@ -11,6 +11,7 @@ from app.models import Conversation, Message
 from app.repositories.base import get_owned
 from app.schemas.agent import ApproveIn, ConversationOut, DraftEdit, ExecutionOut, MessageIn, MessageOut
 from app.schemas.common import Page
+from app.services.ai.photo import MAX_PHOTO_BYTES
 from app.services.sarvam.client import SarvamService, get_sarvam
 
 router = APIRouter(prefix="/agent", tags=["agent"])
@@ -27,6 +28,13 @@ Agent = Annotated[ExecutionAgent, Depends(get_agent)]
 def send(data: MessageIn, agent: Agent):
     hit("agent", str(agent.user.id), 15)
     return agent.handle(data)
+
+
+@router.post("/photo", response_model=MessageOut)
+def photo(agent: Agent, photo: Annotated[UploadFile, File()], client_id: Annotated[uuid.UUID, Form()]):
+    """Suggests the tasks in a photo, in a new conversation. The photo is read once and not stored."""
+    hit("agent", str(agent.user.id), 15)
+    return agent.from_photo(photo.file.read(MAX_PHOTO_BYTES + 1), client_id)
 
 
 @router.get("/conversations", response_model=Page[ConversationOut])

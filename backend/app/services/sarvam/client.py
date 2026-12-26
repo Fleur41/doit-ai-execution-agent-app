@@ -88,10 +88,7 @@ class SarvamService:
         if tools:
             extra |= {"tools": tools, "tool_choice": "auto"}
         if schema:
-            extra["response_format"] = {
-                "type": "json_schema",
-                "json_schema": {"name": "result", "schema": schema, "strict": True},
-            }
+            extra["response_format"] = _format(schema)
         response = self._call(
             "chat",
             lambda sdk, options: sdk.chat.completions(
@@ -102,6 +99,24 @@ class SarvamService:
                 request_options=options, **extra,
             ),
         )
+        return self._answer(response)
+
+    def look(self, photo: bytes, mime: str, prompt: str, context: str, *, schema: dict[str, Any]) -> str:
+        """What a photo shows, as JSON. The photo goes along inside the request; Sarvam takes no links."""
+        url = f"data:{mime};base64,{base64.b64encode(photo).decode()}"
+        parts = [{"type": "image_url", "image_url": {"url": url}}, {"type": "text", "text": context}]
+        response = self._call(
+            "photo",
+            lambda sdk, options: sdk.chat.completions_v2(
+                model=self.settings.sarvam_vision_model, max_tokens=4096, temperature=0.1,
+                messages=[{"role": "system", "content": prompt}, {"role": "user", "content": parts}],
+                response_format=_format(schema), request_options=options,
+            ),
+        )
+        return self._answer(response).text
+
+    @staticmethod
+    def _answer(response: Any) -> ChatResult:
         if not response.choices:
             raise AIUnavailable("The assistant returned an empty answer.")
         choice = response.choices[0]
@@ -186,7 +201,7 @@ class SarvamService:
         return base64.b64decode(response.audios[0])
 
     def _call(self, kind: str, request: Any) -> Any:
-        code = "ai_unavailable" if kind == "chat" else "voice_unavailable"
+        code = "voice_unavailable" if kind in ("stt", "tts") else "ai_unavailable"
         if self._sdk is None:
             raise AIUnavailable("Sarvam AI is not configured on this server.", code=code)
         options = {
@@ -201,6 +216,8 @@ class SarvamService:
             log.warning("sarvam error body: %s", str(exc.body)[:500])
             if kind == "stt" and exc.status_code in (400, 413, 422):
                 raise AppError("That recording could not be understood. Please try again.", code="bad_audio") from exc
+            if kind == "photo" and exc.status_code in (400, 413, 422):
+                raise AppError("That photo could not be read. Please try another one.", code="bad_photo") from exc
             raise AIUnavailable("Sarvam AI is not available right now.", code=code) from exc
         except (httpx.HTTPError, json.JSONDecodeError, RuntimeError) as exc:  # RuntimeError: storage refused a file
             outcome = type(exc).__name__
@@ -208,6 +225,10 @@ class SarvamService:
         finally:
             ms = round((time.perf_counter() - start) * 1000)
             log.info("sarvam call", extra={"ctx": {"kind": kind, "ms": ms, "outcome": outcome}})
+
+
+def _format(schema: dict[str, Any]) -> dict[str, Any]:
+    return {"type": "json_schema", "json_schema": {"name": "result", "schema": schema, "strict": True}}
 
 
 def clip(text: str, limit: int = TTS_MAX_CHARS) -> str:

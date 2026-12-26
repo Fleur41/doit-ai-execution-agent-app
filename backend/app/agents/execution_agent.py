@@ -38,6 +38,7 @@ from app.schemas.agent import ApproveIn, DraftEdit, MessageIn
 from app.schemas.planner import TaskDraft
 from app.services.ai.basic_planner import basic_drafts, parse_minutes
 from app.services.ai.goal_planner import tidy
+from app.services.ai.photo import InPhoto, read_photo
 from app.services.ai.promises import Promises, days_needed, find_promises
 from app.services.commitments.service import CommitmentService
 from app.services.google.client import merge
@@ -117,6 +118,36 @@ class ExecutionAgent:
             proposals.append(("send_in_app", message))
         return self._start_conversation(f"Get “{recording.title}” done", self._promised(found), proposals)
 
+    def from_photo(self, photo: bytes, client_id: uuid.UUID) -> Message:
+        """The tasks on a list or a whiteboard become a plan, which waits for approval. The photo itself is not kept."""
+        sent = select(Message.id).where(Message.user_id == self.user.id, Message.client_id == client_id)
+        if self.db.scalar(sent):
+            return self._earlier_reply(client_id)
+        self.db.commit()  # never hold a transaction open while waiting for the model
+        found = read_photo(self.sarvam, self.user, photo)
+        self.ctx.calendar = self.ctx.google.events()
+        project = found.goal if len(found.tasks) > 1 else ""
+        plan = propose_drafts(self.ctx, found.tasks, None, days_needed(found.tasks, self.user), project=project)
+        try:
+            return self._start_conversation(
+                f"Photo: {found.goal}" if found.goal else "Tasks from a photo", self._seen(found),
+                [("plan_goals", plan)], client_id, self.settings.sarvam_vision_model,
+            )
+        except IntegrityError:  # sent twice at the same time
+            self.db.rollback()
+            return self._earlier_reply(client_id)
+
+    @staticmethod
+    def _seen(found: InPhoto) -> str:
+        n = len(found.tasks)
+        text = f"I found {n} thing{'s' if n != 1 else ''} to do in your photo. Check that I read it right, and change "
+        text += "what is wrong. Nothing is saved until you approve it."
+        if found.done:
+            text += f" I left out {found.done} that {'is' if found.done == 1 else 'are'} already ticked off."
+        if found.left_out:
+            text += f" These did not fit, so ask me to plan them next: {'; '.join(found.left_out)}."
+        return text
+
     def _project_for(self, recording: Recording, tasks: Sequence[TaskDraft]) -> str:
         """Several promises from one meeting usually lead to the same goal. The user can change it on the card."""
         title = recording.title
@@ -150,17 +181,20 @@ class ExecutionAgent:
         args = SendInAppArgs(app="WhatsApp", to=person, message=message)
         return TOOLS["send_in_app"].run(self.ctx, args)  # type: ignore[return-value]
 
-    def _start_conversation(self, title: str, text: str, proposals: Sequence[tuple[str, Proposal]]) -> Message:
+    def _start_conversation(
+        self, title: str, text: str, proposals: Sequence[tuple[str, Proposal]], client_id: uuid.UUID | None = None,
+        engine: str | None = None,
+    ) -> Message:
         """Suggestions that started with a button rather than with a message."""
         conversation = Conversation(user_id=self.user.id, title=title[:80], updated_at=utcnow())
         self.db.add(conversation)
         self.db.flush()
         common = {"user_id": self.user.id, "conversation_id": conversation.id}
         question = Message(
-            **common, client_id=uuid.uuid4(), role=MessageRole.user, content=title, created_at=utcnow()
+            **common, client_id=client_id or uuid.uuid4(), role=MessageRole.user, content=title, created_at=utcnow()
         )
         reply = Message(
-            **common, role=MessageRole.assistant, content=text, engine=self.settings.sarvam_chat_model,
+            **common, role=MessageRole.assistant, content=text, engine=engine or self.settings.sarvam_chat_model,
             created_at=utcnow() + timedelta(milliseconds=1),
         )
         self.db.add_all([question, reply])

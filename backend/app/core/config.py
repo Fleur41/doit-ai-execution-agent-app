@@ -23,6 +23,7 @@ class Settings(BaseSettings):
     # Sarvam AI. An empty key disables AI and voice; the app falls back to typed input + the basic planner.
     sarvam_api_key: str = ""
     sarvam_chat_model: str = "sarvam-105b"
+    sarvam_vision_model: str = "gemma4"  # reads photos; sarvam-105b takes text only
     sarvam_stt_model: str = "saaras:v4"
     sarvam_tts_model: str = "bulbul:v4-flash"
     sarvam_timeout_seconds: int = 60

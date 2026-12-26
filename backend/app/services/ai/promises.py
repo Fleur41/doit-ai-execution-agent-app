@@ -228,7 +228,7 @@ def _is_user(who: str, user: User) -> bool:
 
 def _due(p: _Promise, tz: ZoneInfo) -> datetime | None:
     day = p.day - timedelta(days=1) if p.day and p.before else p.day
-    return datetime.combine(day, _time(p.time), tz) if day else None
+    return datetime.combine(day, time_of(p.time), tz) if day else None
 
 
 def _said(p: _Promise, sentences: list[tuple[str, str]]) -> str:
@@ -257,7 +257,7 @@ def _sentences(transcript: str) -> list[tuple[str, str]]:
     return found
 
 
-def _time(text: str | None) -> time:
+def time_of(text: str | None) -> time:
     try:
         return time.fromisoformat(text or "").replace(tzinfo=None)
     except ValueError:
