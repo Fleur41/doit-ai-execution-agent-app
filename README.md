@@ -94,7 +94,9 @@ Both apps also have:
 - **A focus timer** that counts today's sessions and lets you choose the break. On Android you can tick off steps beside it, and it can
   turn on Do Not Disturb while it runs.
 - **A daily score**, compared with yesterday, and charts that show how you did against the days before.
-- **Capture** (Android): speak, add a task, write an email or record a meeting from one place.
+- **Tasks from a photo:** take a picture of a handwritten list, a whiteboard or a letter, and DOIT suggests the tasks, with the line each
+  one comes from. On Android you can also share a photo to DOIT. The photo is made smaller, loses its location, and is not stored.
+- **Capture** (Android): speak, take a photo, add a task, write an email or record a meeting from one place.
 - **Do it for me**, a button that drafts the work of a task.
 - Spoken progress updates in 11 languages, reminders, and light and dark themes.
 
@@ -171,6 +173,7 @@ on the model, so the same facts always give the same plan.
 | Sarvam model | Used for |
 |---|---|
 | `sarvam-105b` | Understanding requests, breaking down goals, minutes, promises, drafting and translation |
+| `gemma4`, hosted by Sarvam | Reading the tasks in a photo |
 | `saaras:v4` | Turning speech into text, and telling the speakers of a meeting apart |
 | `bulbul:v4-flash` | Speaking replies and progress updates |
 
