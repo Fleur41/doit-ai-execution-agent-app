@@ -1,17 +1,28 @@
 package com.fleur41.doit.ui
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
+import androidx.compose.material.icons.automirrored.rounded.Send
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -21,7 +32,10 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -29,6 +43,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.fleur41.doit.AppModel
 import com.fleur41.doit.data.LANGUAGES
@@ -41,16 +56,61 @@ import java.time.LocalTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
+private val INTRO = listOf(
+    "Stop planning.\nGet it done." to "Say what you need to finish and how long you have. DOIT plans it, keeps you focused, and re-plans when life happens.",
+    "A day that\nfits you." to "Your tasks go around your meetings, with breaks. Nothing changes until you approve it.",
+    "Meetings that\nlead somewhere." to "Record one and get the minutes, your tasks, and reminders for what others promised.",
+)
+
+/** An example, so a screen reader skips it: the text below says the same. */
+@Composable
+private fun SamplePlan() = Column(Modifier.clearAndSetSemantics {}, Arrangement.spacedBy(10.dp)) {
+    for ((i, item) in listOf("9:00" to "Update my CV", "9:50" to "Practise for the interview", "11:00" to "Team meeting").withIndex()) {
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Txt(item.first, Modifier.width(44.dp), 13, FontWeight.SemiBold, Palette.Muted, TextAlign.End)
+            val shape = RoundedCornerShape(18.dp)
+            Box(Modifier.weight(1f).clip(shape).then(if (i == 0) Modifier.background(Palette.Accent) else Modifier.background(Palette.Raised)).padding(18.dp)) {
+                Txt(item.second, weight = FontWeight.SemiBold, color = if (i == 0) Palette.OnAccent else Palette.Text)
+            }
+        }
+    }
+}
+
+@Composable
+private fun SampleMeeting() = Column(Modifier.clearAndSetSemantics {}, Arrangement.spacedBy(10.dp)) {
+    Panel {
+        Txt("“I'll send the budget by Friday.”", weight = FontWeight.Medium, color = Palette.Lilac)
+    }
+    for ((icon, text) in listOf(Icons.Rounded.CheckCircle to "Your task: send the budget, due Friday", Icons.AutoMirrored.Rounded.Send to "A message to Sam about the slides, ready to send")) Panel {
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(icon, null, tint = Palette.Green)
+            Txt(text, Modifier.weight(1f), 14, FontWeight.Medium)
+        }
+    }
+}
+
 @Composable
 fun Welcome(start: (creating: Boolean) -> Unit) = Backdrop {
     Column(Modifier.fillMaxSize().safeDrawingPadding().padding(28.dp)) {
-        Txt("DOIT", size = 22, weight = FontWeight.Bold)
-        Box(Modifier.weight(1f).fillMaxWidth(), Alignment.Center) { VoiceRing(280.dp, null, "Start") { start(true) } }
-        Title("Stop planning.\nGet it done.", size = 38)
-        Txt(
-            "Say what you need to finish and how long you have. DOIT plans it, keeps you focused, and re-plans when life happens.",
-            Modifier.padding(top = 12.dp, bottom = 24.dp), 16, color = Palette.Muted,
-        )
+        val pages = rememberPagerState { INTRO.size }
+        Row(Modifier.fillMaxWidth().clearAndSetSemantics {}, Arrangement.spacedBy(6.dp)) {
+            repeat(INTRO.size) { Box(Modifier.weight(1f).height(4.dp).background(if (it <= pages.currentPage) Palette.Violet else Palette.Raised, CircleShape)) }
+        }
+        Txt("DOIT", Modifier.padding(top = 16.dp), size = 22, weight = FontWeight.Bold)
+        HorizontalPager(pages, Modifier.weight(1f), pageSpacing = 28.dp) { page ->
+            val (title, text) = INTRO[page]
+            Column(Modifier.fillMaxSize()) {
+                Box(Modifier.weight(1f).fillMaxWidth().clipToBounds(), Alignment.Center) {
+                    when (page) {
+                        0 -> VoiceRing(280.dp, null, "Start") { start(true) }
+                        1 -> SamplePlan()
+                        else -> SampleMeeting()
+                    }
+                }
+                Title(title, size = 34)
+                Txt(text, Modifier.padding(top = 12.dp, bottom = 24.dp), 16, color = Palette.Muted)
+            }
+        }
         Btn("Get started", { start(true) }, Modifier.fillMaxWidth(), icon = Icons.AutoMirrored.Rounded.ArrowForward)
         Spacer(Modifier.height(8.dp))
         Btn("I already have an account", { start(false) }, Modifier.fillMaxWidth(), Kind.Ghost)
