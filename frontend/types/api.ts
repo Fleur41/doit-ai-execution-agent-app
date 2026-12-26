@@ -117,6 +117,8 @@ export interface Summary {
   tasks_completed: number;
   tasks_pending: number;
   completion_rate: number | null;
+  /** The same number of days before these. Missing on older servers. */
+  previous_completion_rate?: number | null;
   focus_minutes: number;
   focus_sessions: number;
   interruptions: number;

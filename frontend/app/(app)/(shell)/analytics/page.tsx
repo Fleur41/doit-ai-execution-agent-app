@@ -6,6 +6,7 @@ import { useState } from "react";
 import { DailyBars } from "@/components/app/bar-chart";
 import { PageHeader } from "@/components/app/page-header";
 import { Ring } from "@/components/app/ring";
+import { ScoreLine } from "@/components/app/score-line";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { calendarDay, duration } from "@/lib/format";
@@ -56,6 +57,9 @@ export default function AnalyticsPage() {
         ))}
       </dl>
       <div className="mt-6 grid items-start gap-6 lg:grid-cols-2">
+        <div className="grid empty:hidden lg:col-span-2">
+          <ScoreLine summary={data} />
+        </div>
         <DailyBars title="Tasks completed" unit="done" tickEvery={tickEvery} data={perDay((p) => p.tasks_completed)} />
         <DailyBars title="Focus time" unit="min" tickEvery={tickEvery} data={perDay((p) => p.focus_minutes)} />
         <div className="grid lg:col-span-2">
