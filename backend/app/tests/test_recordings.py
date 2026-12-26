@@ -38,9 +38,9 @@ def speech(sarvam):
     return service
 
 
-def upload(client, client_id=None, mime="audio/aac", **fields):
+def upload(client, client_id=None, mime="audio/aac", name="m", **fields):
     data = {"client_id": str(client_id or uuid.uuid4()), "started_at": utcnow().isoformat(), "seconds": 60} | fields
-    return client.post(URL, data=data, files={"audio": ("m", io.BytesIO(b"sound"), mime)})
+    return client.post(URL, data=data, files={"audio": (name, io.BytesIO(b"sound"), mime)})
 
 
 def work(speech, recording_id):
@@ -76,6 +76,27 @@ def test_a_repeated_upload_is_the_same_recording(client, speech):
 def test_bad_uploads(client, speech):
     assert upload(client, mime="text/html").status_code == 400
     assert upload(client, seconds=9000).status_code == 400
+
+
+@pytest.mark.parametrize(
+    "mime, name, ending",
+    [
+        ("audio/mpeg", "call.mp3", "mp3"), ("audio/mp4", "m", "m4a"), ("audio/x-m4a", "m", "m4a"),
+        ("audio/ogg; codecs=opus", "PTT-1.opus", "ogg"), ("audio/x-wav", "m", "wav"),
+        ("audio/webm;codecs=opus", "m", "webm"), ("application/octet-stream", "Voice 1.M4A", "m4a"),
+    ],
+)
+def test_files_from_other_recorders(client, speech, mime, name, ending):
+    paths = []
+    speech.start_transcript = lambda path: paths.append(path) or "job"
+    assert upload(client, mime=mime, name=name).status_code == 201
+    assert paths[0].endswith(f"meeting.{ending}")
+
+
+def test_files_without_sound_are_refused(client, speech):
+    others = (("application/octet-stream", "notes.pdf"), ("video/mp4", "film.mp4"), ("audio/midi", "song.mid"))
+    for mime, name in others:
+        assert upload(client, mime=mime, name=name).json()["error"]["code"] == "unsupported_audio"
 
 
 def test_sarvam_trouble_is_tried_again_and_then_given_up(client, sarvam, speech, db):

@@ -37,7 +37,8 @@ def add(
 ):
     hit("recording", str(service.user.id), 20, 3600)
     return service.add(
-        audio.file, audio.content_type or "", audio.size or 0, client_id, title, started_at, seconds
+        audio.file, audio.content_type or "", audio.size or 0, client_id, title, started_at, seconds,
+        audio.filename or "",
     )
 
 

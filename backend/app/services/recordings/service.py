@@ -24,11 +24,15 @@ from app.repositories.base import get_owned
 from app.services.ai.promises import with_names
 from app.services.notifications.service import NotificationService
 from app.services.sarvam.client import AIUnavailable, SarvamService
-from app.services.voice.service import AUDIO_TYPE
 
 log = logging.getLogger("doit.recordings")
 
 MAX_BYTES = 120 * 1024 * 1024
+# What phones, browsers and voice recorders call a format, and the ending that Sarvam knows it by.
+FORMATS = {
+    "webm": "webm", "ogg": "ogg", "opus": "opus", "mp4": "m4a", "m4a": "m4a", "mpeg": "mp3", "mp3": "mp3",
+    "wav": "wav", "wave": "wav", "vnd.wave": "wav", "aac": "aac", "aac-adts": "aac", "flac": "flac", "amr": "amr",
+}
 MAX_SECONDS = 2 * 3600  # Sarvam's limit for one file
 MAX_TRANSCRIPT = 240_000
 CLAIM = timedelta(minutes=6)  # longer than the worker's time limit
@@ -37,6 +41,16 @@ MIN_WORDS = 6  # different ones
 TOO_QUIET = (
     "Hardly any speech was heard in this recording. Start recording before people speak, and keep the microphone close."
 )
+
+
+def ending(mime: str, name: str) -> str | None:
+    """The file ending for this audio, or None if it is something else. Not every browser knows the type of a file."""
+    family, _, kind = mime.split(";")[0].strip().lower().partition("/")
+    if family == "audio" or (family, kind) == ("video", "webm"):
+        return FORMATS.get(kind.removeprefix("x-"))
+    if mime in ("", "application/octet-stream", "application/ogg"):
+        return FORMATS.get(Path(name).suffix.lower().removeprefix("."))
+    return None
 
 
 class RecordingService:
@@ -56,18 +70,18 @@ class RecordingService:
 
     def add(
         self, audio: BinaryIO, mime: str, size: int, client_id: uuid.UUID, title: str, started_at: datetime,
-        seconds: int,
+        seconds: int, name: str = "",
     ) -> Recording:
         if earlier := self._by_client(client_id):
             return earlier
-        if not AUDIO_TYPE.match(mime):
+        kind = ending(mime, name)
+        if kind is None:
             raise AppError("This audio format is not supported.", code="unsupported_audio")
         if size > MAX_BYTES or seconds > MAX_SECONDS:
             raise AppError("That recording is too long. The limit is two hours.", code="audio_too_large")
         self.db.commit()  # never hold a transaction open during the upload
-        kind = mime.split(";")[0].rsplit("/", 1)[-1].lower().removeprefix("x-")
         with tempfile.TemporaryDirectory() as folder:
-            path = Path(folder) / f"meeting.{'m4a' if kind == 'mp4' else kind}"
+            path = Path(folder) / f"meeting.{kind}"
             with path.open("wb") as copy:
                 shutil.copyfileobj(audio, copy)
             job_id = self.sarvam.start_transcript(str(path))
