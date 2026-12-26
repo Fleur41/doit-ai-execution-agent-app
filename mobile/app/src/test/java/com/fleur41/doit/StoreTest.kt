@@ -38,7 +38,7 @@ class StoreTest {
     private lateinit var tasks: TaskStore
 
     /** What the server has, by status. */
-    private val lists = mutableMapOf("open" to (1..3).map { "o$it" }, "completed" to (1..120).map { "d$it" })
+    private val lists = mutableMapOf("open" to (1..3).map { "o$it" }, "in_progress" to listOf("o2"), "completed" to (1..120).map { "d$it" })
 
     @Before
     fun start() = runBlocking {
@@ -49,7 +49,7 @@ class StoreTest {
                 val from = request.url.queryParameter("offset")!!.toInt()
                 val all = lists.getValue(status).filter { "Task $it".contains(request.url.queryParameter("q").orEmpty(), true) && request.url.queryParameter("priority") in listOf(null, "high") && request.url.queryParameter("category") in listOf(null, if (it.endsWith("2")) "home" else "work") }
                 val page = all.drop(from).take(request.url.queryParameter("limit")!!.toInt())
-                val items = page.joinToString { """{"id":"$it","title":"Task $it","status":"${if (status == "open") "pending" else status}","priority":"high","estimated_minutes":30,"deadline":"2026-12-24T17:00:00+03:00","steps":[{"id":"$it-b","title":"first","is_done":true},{"id":"$it-a","title":"second","is_done":false}],"output":"","category":"${if (it.endsWith("2")) "Home" else "Work"}"}""" }
+                val items = page.joinToString { """{"id":"$it","title":"Task $it","status":"${if (status == "completed") status else if (it == "o2") "in_progress" else "pending"}","priority":"high","estimated_minutes":30,"deadline":"2026-12-24T17:00:00+03:00","steps":[{"id":"$it-b","title":"first","is_done":true},{"id":"$it-a","title":"second","is_done":false}],"output":"","category":"${if (it.endsWith("2")) "Home" else "Work"}"}""" }
                 answer("""{"items":[$items],"total":${all.size},"limit":50,"offset":$from}""")
             }
         }
@@ -125,6 +125,16 @@ class StoreTest {
         tasks.refresh()
         server.close()
         assertEquals(listOf("o2"), tasks.matching(TaskFilter(finished = false, query = "o2", priority = Priority.High)).asSnapshot().map { it.id })
+    }
+
+    @Test
+    fun startedTasksAreFoundWithAndWithoutAConnection() = runBlocking {
+        val started = TaskFilter(finished = false, started = true)
+        tasks.refresh()
+        assertEquals(listOf("o2"), tasks.matching(started).asSnapshot().map { it.id })
+        server.close()
+        assertEquals(listOf("o2"), tasks.matching(started).asSnapshot().map { it.id })
+        assertEquals(listOf("home"), tasks.categories(finished = false, started = true))
     }
 
     @Test

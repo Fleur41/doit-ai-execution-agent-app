@@ -19,10 +19,15 @@ import kotlinx.coroutines.sync.withLock
 
 private const val PAGE = 50
 
-data class TaskFilter(val finished: Boolean, val query: String = "", val priority: Priority? = null, val category: String? = null) {
-    val active get() = query.isNotEmpty() || priority != null || category != null
+private const val STARTED = "in_progress"
 
-    fun accepts(task: Task) = task.done == finished && task.title.contains(query, ignoreCase = true) && (priority == null || task.priority == priority) &&
+/** `started` keeps only the open tasks that were begun. */
+data class TaskFilter(
+    val finished: Boolean, val query: String = "", val priority: Priority? = null, val category: String? = null, val started: Boolean = false,
+) {
+    val active get() = started || query.isNotEmpty() || priority != null || category != null
+
+    fun accepts(task: Task) = task.done == finished && (!started || task.status == STARTED) && task.title.contains(query, ignoreCase = true) && (priority == null || task.priority == priority) &&
         (category == null || task.category.equals(category, ignoreCase = true))
 }
 
@@ -46,10 +51,10 @@ class TaskStore(private val api: Api, private val dao: TaskDao) {
     }
 
     /** The categories in use, in lower case and most used first. Without a connection, those of the saved tasks. */
-    suspend fun categories(finished: Boolean): List<String> = try {
-        api.call { categories(if (finished) done.status else open.status) }
+    suspend fun categories(finished: Boolean, started: Boolean = false): List<String> = try {
+        api.call { categories(if (finished) done.status else if (started) STARTED else open.status) }
     } catch (_: ApiException) {
-        dao.all(finished).groupingBy { it.task.category.lowercase() }.eachCount().entries.sortedByDescending { it.value }.map { it.key }
+        dao.all(finished).filter { !started || it.task.status == STARTED }.groupingBy { it.task.category.lowercase() }.eachCount().entries.sortedByDescending { it.value }.map { it.key }
     }
 
     suspend fun savedOpen(): List<Task> = dao.all(done = false).map { it.toTask() }
@@ -120,7 +125,7 @@ class TaskStore(private val api: Api, private val dao: TaskDao) {
             return try {
                 val page = api.call {
                     tasks(
-                        if (filter.finished) done.status else open.status, PAGE, from,
+                        if (filter.finished) done.status else if (filter.started) STARTED else open.status, PAGE, from,
                         filter.query.ifEmpty { null }, filter.priority?.name?.lowercase(), filter.category,
                     )
                 }

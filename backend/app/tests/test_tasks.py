@@ -37,6 +37,15 @@ def test_search_and_priority_work_together(client, add_task):
     assert client.get("/api/v1/tasks?priority=someday").status_code == 422
 
 
+def test_started_tasks_can_be_listed_alone(client, add_task):
+    started = add_task("Write report")
+    add_task("Call Mum", category="Family")
+    client.patch(f"/api/v1/tasks/{started['id']}", json={"status": "in_progress"})
+    assert [t["title"] for t in client.get("/api/v1/tasks?status=in_progress").json()["items"]] == ["Write report"]
+    assert client.get("/api/v1/tasks?status=open").json()["total"] == 2  # started tasks are still open
+    assert client.get("/api/v1/tasks/categories?status=in_progress").json() == ["general"]
+
+
 def test_categories_ignore_case(client, make_client, add_task):
     for title, category in (("Report", "Work"), ("Invoice", "work"), ("Run", "Health")):
         add_task(title, category=category)

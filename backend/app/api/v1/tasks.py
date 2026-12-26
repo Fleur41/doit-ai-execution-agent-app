@@ -14,12 +14,15 @@ from app.services.sarvam.client import SarvamService, get_sarvam
 from app.services.tasks.service import TaskService
 
 router = APIRouter(prefix="/tasks", tags=["tasks"])
-FILTERS = {"open": OPEN_STATUSES, "completed": (TaskStatus.completed,), "all": None}
+StatusFilter = Literal["open", "in_progress", "completed", "all"]
+FILTERS = {
+    "open": OPEN_STATUSES, "in_progress": (TaskStatus.in_progress,), "completed": (TaskStatus.completed,), "all": None,
+}
 
 
 @router.get("", response_model=Page[TaskOut])
 def list_tasks(
-    db: Db, user: CurrentUser, status: Literal["open", "completed", "all"] = "all",
+    db: Db, user: CurrentUser, status: StatusFilter = "all",
     q: str | None = Query(None, max_length=100), priority: Priority | None = None,
     category: str | None = Query(None, max_length=40), limit: Limit = 50, offset: Offset = 0,
 ):
@@ -30,7 +33,7 @@ def list_tasks(
 
 
 @router.get("/categories", response_model=list[str])
-def categories(db: Db, user: CurrentUser, status: Literal["open", "completed", "all"] = "all"):
+def categories(db: Db, user: CurrentUser, status: StatusFilter = "all"):
     """The categories in use, most used first. "work" and "Work" are the same one."""
     return TaskService(db, user).repo.categories(FILTERS[status])
 

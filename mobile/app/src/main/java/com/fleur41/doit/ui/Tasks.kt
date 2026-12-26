@@ -83,25 +83,30 @@ import com.fleur41.doit.data.duration
 import java.time.Instant
 import java.time.ZoneId
 
+/** What the list shows. Started tasks are also among the open ones. */
+private enum class Show { Open, Started, Done }
+
 @Composable
 fun Tasks(app: AppModel, user: User, busy: Boolean, open: (String) -> Unit) = Backdrop {
-    var done by rememberSaveable { mutableStateOf(false) }
+    var show by rememberSaveable { mutableStateOf(Show.Open) }
+    val done = show == Show.Done
+    val started = show == Show.Started
     var typed by rememberSaveable { mutableStateOf("") }
     var query by rememberSaveable { mutableStateOf("") }
     var priority by rememberSaveable { mutableStateOf<Priority?>(null) }
     var category by rememberSaveable { mutableStateOf<String?>(null) }
     var categories by remember { mutableStateOf(emptyList<String>()) }
     val work by app.work.collectAsState()
-    LaunchedEffect(done, work.savedAt) { categories = app.tasks.categories(done) }
+    LaunchedEffect(show, work.savedAt) { categories = app.tasks.categories(done, started) }
     LaunchedEffect(typed) {
         if (typed.isNotBlank()) delay(300) // asks once someone stops typing, not after every letter
         query = typed.trim()
     }
-    val filter = TaskFilter(done, query, priority, category)
+    val filter = TaskFilter(done, query, priority, category, started)
     Column(Modifier.fillMaxSize().safeDrawingPadding().padding(start = 20.dp, end = 20.dp, top = 12.dp), Arrangement.spacedBy(14.dp)) {
         TopBar("Tasks", null) { IconBtn(Icons.Rounded.Add, "New task") { open("task") } }
         SearchBox(typed) { typed = it }
-        Choice(listOf(false to "To do", true to "Done"), done) { done = it }
+        Choice(listOf(Show.Open to "To do", Show.Started to "In progress", Show.Done to "Done"), show) { show = it }
         Chips(Priority.entries.reversed(), priority, { it.name }, { it.color }) { priority = it }
         val shown = (categories + listOfNotNull(category)).distinct() // the chosen one stays, so it can be switched off
         if (shown.size > 1 || category != null) Chips(shown, category, { it.replaceFirstChar(Char::uppercase) }) { category = it }
@@ -116,7 +121,7 @@ fun Tasks(app: AppModel, user: User, busy: Boolean, open: (String) -> Unit) = Ba
             val more = found.loadState.append
             val first = found.loadState.refresh
             TaskList(
-                found, remember(filter) { LazyListState() }, "No tasks match.", ((if (found.itemCount == 0) first else more) as? LoadState.Error)?.error?.message,
+                found, remember(filter) { LazyListState() }, if (filter == TaskFilter(false, started = true)) "Nothing in progress. Start a focus session on a task and it appears here." else "No tasks match.", ((if (found.itemCount == 0) first else more) as? LoadState.Error)?.error?.message,
                 more is LoadState.Loading || (first is LoadState.Loading && found.itemCount == 0), group, card,
             )
         } else {
@@ -233,9 +238,9 @@ private fun TaskCard(app: AppModel, t: Task, zone: ZoneId, busy: Boolean, open: 
     }
 }
 
-/** How far along a task is. The card also says it in words, so a screen reader does not need the bar. */
+/** How far along a task is. The screen also says it in words, so a screen reader does not need the bar. */
 @Composable
-private fun StepsBar(done: Float) {
+fun StepsBar(done: Float) {
     val width by animateFloatAsState(done, label = "steps")
     Box(Modifier.padding(top = 2.dp).fillMaxWidth().height(6.dp).clip(CircleShape).background(Palette.Raised)) {
         Box(Modifier.fillMaxWidth(width).fillMaxHeight().background(Palette.Accent, CircleShape))
