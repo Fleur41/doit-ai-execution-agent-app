@@ -56,7 +56,7 @@ and remembering what you promised other people. DOIT works on that part.
 
 ## From meeting to done
 
-Record a meeting, read the minutes, then tap **Get it done**. DOIT works out who is speaking from the way people address each
+Record a meeting or choose a recording you already have, read the minutes, then tap **Get it done**. DOIT works out who is speaking from the way people address each
 other, and sorts every promise:
 
 - **Yours** become tasks with deadlines, planned around your other work. Each one quotes the sentence where you agreed to it.
@@ -194,7 +194,8 @@ Always tell people that you are recording them.
 - WhatsApp does not let other apps press Send or choose a group, so you do that last step.
 - Android does not let apps record a call on the same phone. Record a meeting in the room, or on a laptop next to the phone. The
   website can record a meeting from a browser tab, in Chrome or Edge on a computer.
-- Recordings can be up to two hours, in English and the Indian languages that Sarvam supports.
+- On Android you can also share a voice note or recording to DOIT from another app, such as WhatsApp.
+- Recordings can be up to two hours and 120 MB, in English and the Indian languages that Sarvam supports.
 - The AI can mishear or misunderstand. Check a card before you approve it.
 
 ## Development
