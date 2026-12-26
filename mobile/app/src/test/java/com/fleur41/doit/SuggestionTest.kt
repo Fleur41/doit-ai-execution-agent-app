@@ -7,6 +7,7 @@ import com.fleur41.doit.data.Plan
 import com.fleur41.doit.data.PlanDay
 import com.fleur41.doit.data.Priority
 import com.fleur41.doit.data.Task
+import com.fleur41.doit.data.deadlines
 import com.fleur41.doit.data.suggest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -59,6 +60,20 @@ class SuggestionTest {
         assertEquals("Due tomorrow.", why(task("2026-12-24T21:30:00Z"))) // still the 24th in UTC
         assertEquals("Urgent priority.", why(task(priority = Priority.Urgent)))
         assertEquals("First on your list.", why(task()))
+    }
+
+    @Test
+    fun deadlinesAreCountedUnlessTheSuggestionCoversThem() {
+        fun due(id: String, at: String?) = task(at).copy(id = id, title = id)
+        fun shown(suggested: String?, vararg tasks: Task) = deadlines(tasks.toList(), suggested, now, nairobi)
+        val late = due("Rent", "2026-12-24T10:00:00Z")
+        val soon = due("Call", "2026-12-24T14:00:00Z")
+        val both = shown(null, due("Someday", null), soon, late, due("Tomorrow", "2026-12-24T21:30:00Z"))!!
+        assertEquals(Triple("1 overdue, 1 due today", "Rent, Call", true), Triple(both.title, both.names, both.late))
+        assertEquals("1 due today" to false, shown(null, soon)!!.run { title to this.late })
+        assertEquals("Rent, Call and 1 more", shown("Rent", late, soon, due("Post", "2026-12-24T15:00:00Z"))!!.names)
+        assertNull(shown("Rent", late))
+        assertNull(shown(null, due("Someday", null)))
     }
 
     @Test

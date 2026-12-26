@@ -28,6 +28,21 @@ fun suggest(day: PlanDay?, next: Task?, hours: List<HourPoint>, focusMinutes: In
     }
 }
 
+/** Deadlines to look at now. `late` is true when at least one has passed. */
+data class Deadlines(val title: String, val names: String, val late: Boolean)
+
+/** Nothing when the suggestion already covers it. */
+fun deadlines(open: List<Task>, suggested: String?, now: Instant, zone: ZoneId): Deadlines? {
+    val groups = open.sortedBy { it.deadline }.groupBy { dueGroup(it.deadline, now, zone) }
+    val late = groups["Overdue"].orEmpty()
+    val today = groups["Today"].orEmpty()
+    val all = late + today
+    if (all.all { it.id == suggested }) return null
+    val title = listOfNotNull("${late.size} overdue".takeIf { late.isNotEmpty() }, "${today.size} due today".takeIf { today.isNotEmpty() }).joinToString(", ")
+    val more = all.size - 2
+    return Deadlines(title, all.take(2).joinToString { it.title } + if (more > 0) " and $more more" else "", late.isNotEmpty())
+}
+
 private fun reason(task: Task, now: Instant, zone: ZoneId): String {
     val today = now.atZone(zone).toLocalDate()
     val due = task.deadline?.atZone(zone)?.toLocalDate()

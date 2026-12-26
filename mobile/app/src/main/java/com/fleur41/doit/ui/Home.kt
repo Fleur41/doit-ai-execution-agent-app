@@ -27,7 +27,9 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.CloudOff
+import androidx.compose.material.icons.rounded.EventBusy
 import androidx.compose.material.icons.rounded.LocalFireDepartment
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.Notifications
@@ -60,7 +62,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.fleur41.doit.AppModel
 import com.fleur41.doit.Work
+import com.fleur41.doit.data.Deadlines
 import com.fleur41.doit.data.Suggestion
+import com.fleur41.doit.data.deadlines
 import com.fleur41.doit.data.User
 import com.fleur41.doit.data.dueLabel
 import com.fleur41.doit.data.duration
@@ -75,6 +79,7 @@ fun Home(app: AppModel, user: User, work: Work, busy: Boolean, open: (String) ->
     val now = rememberNow(1000)
     val local = now.atZone(zone)
     var reminders by remember { mutableStateOf(false) }
+    var capturing by remember { mutableStateOf(false) }
     val speaking by app.speaker.speaking.collectAsState()
     val briefing by app.briefing.collectAsState()
 
@@ -154,15 +159,15 @@ fun Home(app: AppModel, user: User, work: Work, busy: Boolean, open: (String) ->
             Txt(timer(session.remaining(now)), size = 20, weight = FontWeight.Bold, color = Palette.OnAccent)
         }
     }
-    if (work.focus == null && work.error == null) {
-        suggest(work.today, work.next, work.week?.hours.orEmpty(), user.preferences.focusMinutes, now, zone)?.let { SuggestionCard(app, it, busy) { open("focus") } }
-    }
+    val suggestion = if (work.focus != null || work.error != null) null else suggest(work.today, work.next, work.week?.hours.orEmpty(), user.preferences.focusMinutes, now, zone)
+    suggestion?.let { SuggestionCard(app, it, busy) { open("focus") } }
+    deadlines(work.open.orEmpty(), suggestion?.taskId, now, zone)?.let { DeadlineAlert(it) { open("tasks") } }
     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         Quick(Icons.Rounded.Timer, Palette.Lilac, "Focus") { open("focus") }
         Quick(Icons.Rounded.CalendarMonth, Palette.Blue, "Plan") { open("planner") }
         if (speaking) Quick(Icons.AutoMirrored.Rounded.VolumeOff, Palette.Orange, "Stop", app.speaker::stop)
         else Quick(Icons.AutoMirrored.Rounded.VolumeUp, Palette.Orange, "Update", app::tellMeHowIAmDoing)
-        Quick(Icons.Rounded.Add, Palette.Green, "Add task") { open("task") }
+        Quick(Icons.Rounded.Add, Palette.Green, "Capture") { capturing = true }
     }
     briefing?.let { Txt(it.text, Modifier.semantics { liveRegion = LiveRegionMode.Polite }, color = Palette.Muted) }
 
@@ -190,6 +195,7 @@ fun Home(app: AppModel, user: User, work: Work, busy: Boolean, open: (String) ->
         for (c in work.owed) WaitingFor(app, c, zone, now, busy) { open("assistant") }
     }
 
+    if (capturing) Capture(app, { capturing = false }, open)
     if (reminders) Sheet("Reminders", {
         reminders = false
         app.readReminders()
@@ -222,6 +228,22 @@ private fun SuggestionCard(app: AppModel, s: Suggestion, busy: Boolean, openFocu
         Txt(s.why, size = 13, color = Palette.Muted)
     }
     Btn("Focus for ${duration(s.minutes)}", { app.startFocus(s.taskId, s.minutes, then = openFocus) }, Modifier.fillMaxWidth(), icon = Icons.Rounded.PlayArrow, enabled = !busy)
+}
+
+@Composable
+private fun DeadlineAlert(d: Deadlines, onClick: () -> Unit) {
+    val tint = if (d.late) Palette.Red else Palette.Orange
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(tint.copy(alpha = 0.12f)).clickable(onClickLabel = "Open tasks", role = Role.Button, onClick = onClick).padding(16.dp),
+        Arrangement.spacedBy(12.dp), Alignment.CenterVertically,
+    ) {
+        Icon(Icons.Rounded.EventBusy, null, tint = tint)
+        Column(Modifier.weight(1f)) {
+            Txt(d.title, weight = FontWeight.Bold)
+            Txt(d.names, size = 13, color = Palette.Muted)
+        }
+        Icon(Icons.Rounded.ChevronRight, null, tint = Palette.Muted)
+    }
 }
 
 /** What someone else promised: tick it off, or let DOIT write them a reminder. */
