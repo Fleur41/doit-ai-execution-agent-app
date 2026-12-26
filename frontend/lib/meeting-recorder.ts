@@ -6,6 +6,8 @@ import { errorMessage, request } from "@/lib/api";
 import type { Recording } from "@/types/api";
 
 const MAX_MS = 115 * 60_000; // Sarvam accepts up to two hours in one file
+const MAX_FILE_SECONDS = 2 * 3600;
+const MAX_FILE_BYTES = 120 * 1024 * 1024;
 const TYPES = ["audio/webm;codecs=opus", "audio/mp4", "audio/ogg;codecs=opus"];
 
 type State =
@@ -84,14 +86,8 @@ export async function startMeeting(title: string, online: boolean, saved: () => 
     close();
     void context.close();
     recorder = null;
-    const form = new FormData();
-    form.set("audio", new Blob(chunks, { type: rec.mimeType }), "meeting");
-    form.set("client_id", crypto.randomUUID());
-    form.set("title", title.trim());
-    form.set("started_at", new Date(startedAt).toISOString());
-    form.set("seconds", String(Math.max(1, Math.round((Date.now() - startedAt) / 1000))));
-    unsent = form;
-    void sendMeeting();
+    const audio = new File(chunks, "meeting", { type: rec.mimeType });
+    void send(audio, title, startedAt, (Date.now() - startedAt) / 1000);
   };
   // "Stop sharing" in the browser's own bar ends the recording too.
   streams[0].getTracks().forEach((t) => t.addEventListener("ended", stopMeeting));
@@ -99,6 +95,42 @@ export async function startMeeting(title: string, online: boolean, saved: () => 
   recorder = rec;
   rec.start(5_000);
   set({ step: "recording", title: title.trim(), startedAt, online, silent: false });
+}
+
+function send(audio: File, title: string, startedAt: number, seconds: number) {
+  const form = new FormData();
+  form.set("audio", audio);
+  form.set("client_id", crypto.randomUUID());
+  form.set("title", title.trim().slice(0, 200));
+  form.set("started_at", new Date(startedAt).toISOString());
+  form.set("seconds", String(Math.max(1, Math.round(seconds))));
+  unsent = form;
+  return sendMeeting();
+}
+
+/** Sends a recording made elsewhere. Throws a readable error when it can't be used. */
+export async function uploadMeeting(file: File, title: string, saved: () => void) {
+  if (state.step !== "idle") return;
+  if (file.size > MAX_FILE_BYTES) throw new Error("That file is too large. The limit is 120 MB.");
+  const seconds = await length(file);
+  if (seconds > MAX_FILE_SECONDS) throw new Error("That recording is too long. The limit is two hours.");
+  if (state.step !== "idle") return;
+  onSaved = saved;
+  // The file was last written when the recording ended. Words like "tomorrow" count from that day.
+  await send(file, title.trim() || file.name.replace(/\.[^.]+$/, ""), file.lastModified - seconds * 1000, seconds);
+}
+
+function length(file: File): Promise<number> {
+  const url = URL.createObjectURL(file);
+  const audio = new Audio();
+  return new Promise<number>((resolve, reject) => {
+    audio.onerror = () => reject(new Error("This file can't be read. Choose an MP3, M4A, WAV, OGG, AAC, FLAC or WebM recording."));
+    audio.ondurationchange = () => {
+      if (Number.isFinite(audio.duration)) resolve(audio.duration);
+      else audio.currentTime = Number.MAX_SAFE_INTEGER; // browsers' own recordings only tell their length at the end
+    };
+    audio.src = url;
+  }).finally(() => URL.revokeObjectURL(url));
 }
 
 export function stopMeeting() {

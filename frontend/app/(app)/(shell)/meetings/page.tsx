@@ -1,9 +1,9 @@
 "use client";
 
 import { useQueryClient } from "@tanstack/react-query";
-import { Loader2, Mic, MonitorSpeaker, Square, Trash2, Zap } from "lucide-react";
+import { Loader2, Mic, MonitorSpeaker, Square, Trash2, Upload, Zap } from "lucide-react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { Suspense, useState } from "react";
+import { Suspense, useRef, useState } from "react";
 import { toast } from "sonner";
 
 import { PageHeader } from "@/components/app/page-header";
@@ -15,7 +15,7 @@ import { useNow } from "@/hooks/use-now";
 import { useUser } from "@/hooks/use-user";
 import { errorMessage } from "@/lib/api";
 import { clock, dueLabel, duration } from "@/lib/format";
-import { discardMeeting, sendMeeting, startMeeting, stopMeeting, useMeetingRecorder } from "@/lib/meeting-recorder";
+import { discardMeeting, sendMeeting, startMeeting, stopMeeting, uploadMeeting, useMeetingRecorder } from "@/lib/meeting-recorder";
 import { useDeleteRecording, useFollowUp, useRecordings } from "@/services/queries";
 import type { Recording } from "@/types/api";
 
@@ -40,11 +40,13 @@ function Recorder() {
   const client = useQueryClient();
   const now = useNow(1000);
   const [title, setTitle] = useState(useSearchParams().get("title") ?? "");
-  const start = (online: boolean) =>
-    startMeeting(title, online, () => {
-      setTitle("");
-      void client.invalidateQueries({ queryKey: ["recordings"] });
-    }).catch((e) => toast.error(errorMessage(e)));
+  const picker = useRef<HTMLInputElement>(null);
+  const saved = () => {
+    setTitle("");
+    void client.invalidateQueries({ queryKey: ["recordings"] });
+  };
+  const failed = (e: unknown) => toast.error(errorMessage(e));
+  const start = (online: boolean) => startMeeting(title, online, saved).catch(failed);
 
   if (recorder.step === "recording") {
     return (
@@ -100,6 +102,21 @@ function Recorder() {
         <Button variant="outline" onClick={() => start(false)}>
           <Mic /> Record this room
         </Button>
+        <Button variant="outline" onClick={() => picker.current?.click()}>
+          <Upload /> Upload a recording
+        </Button>
+        <input
+          ref={picker}
+          type="file"
+          accept="audio/*,.opus,.m4a"
+          aria-label="Recording to upload"
+          hidden
+          onChange={(e) => {
+            const file = e.target.files?.[0];
+            e.target.value = ""; // so that the same file can be chosen again
+            if (file) uploadMeeting(file, title, saved).catch(failed);
+          }}
+        />
       </div>
       <p className="text-sm text-muted-foreground">
         For an online meeting, join it in a browser tab first, then choose that tab and turn on its audio. Tell everyone that you are
