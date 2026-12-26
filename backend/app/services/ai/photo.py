@@ -2,6 +2,7 @@
 
 import json
 import logging
+import re
 from datetime import date, datetime, timedelta
 
 from pydantic import BaseModel, ValidationError
@@ -23,7 +24,7 @@ AHEAD = 14  # days of the calendar that goes along, for words such as "Friday"
 _TEXT = {"type": "string"}
 _MAYBE = {"anyOf": [_TEXT, {"type": "null"}]}
 _TASK = {
-    "written": _TEXT, "title": _TEXT, "done": {"type": "boolean"},
+    "written": _TEXT, "mark": {"type": "string", "enum": ["none", "ticked", "crossed_out"]}, "title": _TEXT,
     "steps": {"type": "array", "maxItems": 20, "items": _TEXT}, "minutes": {"type": "integer"},
     "priority": {"type": "string", "enum": ["low", "medium", "high", "urgent"]}, "day": _MAYBE, "time": _MAYBE,
 }
@@ -39,7 +40,7 @@ SCHEMA = _object({"goal": _TEXT, "tasks": {"type": "array", "maxItems": 40, "ite
 class _Line(BaseModel):
     written: str = ""
     title: str
-    done: bool = False
+    mark: str = "none"
     steps: list[str] = []
     minutes: int = 30
     priority: str = "medium"
@@ -76,7 +77,7 @@ def read_photo(sarvam: SarvamService, user: User, photo: bytes) -> InPhoto:
         raise AppError("Choose a photo in the JPEG, PNG or WebP format.", code="bad_photo")
     seen = _ask(sarvam, user, photo, mime)
     lines = [t for t in seen.tasks if sum(c.isalnum() for c in t.title) >= 2]
-    todo = [t for t in lines if not t.done]
+    todo = [t for t in lines if t.mark not in ("ticked", "crossed_out")]
     if not todo:
         raise AppError(
             "Everything in that photo is already ticked off." if lines else
@@ -101,8 +102,14 @@ def _ask(sarvam: SarvamService, user: User, photo: bytes, mime: str) -> _Seen:
     raise AIUnavailable("I could not make sense of that photo. Please try again.")
 
 
+def _plain(text: str) -> str:
+    """Without the bullet, and with real arrows: the model sometimes writes one as "$\\rightarrow$"."""
+    text = re.sub(r"\$?\\(?:right|long|Right)\w*arrow\$?", "→", text)
+    return re.sub(r"^\s*[-–•*☐☑]\s+", "", text).strip()
+
+
 def _draft(n: int, t: _Line, user: User) -> TaskDraft:
-    title, written = t.title.strip()[:200], t.written.strip()[:500]
+    title, written = _plain(t.title)[:200], _plain(t.written)[:500]
     return TaskDraft(
         ref=str(n), title=title, description=f"From the photo: “{written}”" if written else "",
         priority=t.priority if t.priority in ("low", "medium", "high", "urgent") else "medium",

@@ -107,8 +107,8 @@ Write in the language with code {language}. Answer with the message only. The JS
 PHOTO_PROMPT = """\
 You read a photo, such as a handwritten to-do list, a whiteboard, a sticky note, a letter or a poster, and list what the person has to do. You get the photo and a JSON object with today's date and a calendar.
 
-- One task for each thing to do, in the order of the photo. `written` is the line exactly as it is written there. `title` says it as a clear task that starts with a verb, in the language of the photo.
-- `done` is true if the line is ticked off or crossed out.
+- One task for each thing to do, in the order of the photo. `written` is the line exactly as it is written there, in plain characters such as →, never LaTeX. `title` says it as a clear task that starts with a verb, in the language of the photo.
+- `mark` is what the pen did to the line. Look at each line on its own: "crossed_out" if a stroke runs through its words, "ticked" if its box or bullet has a tick or a cross, otherwise "none". An empty box is "none", and a stroke under the words is "none". Lines with a mark are listed too.
 - Things to buy or bring that stand together are one task, such as "Buy groceries", with the things as `steps`. Otherwise `steps` holds only the smaller points that are written below a task. Never invent any.
 - `day` is the date the photo gives for the task, or for all of them, and `time` the time as HH:MM. Words such as "Friday" mean the next one in the calendar. Use null when the photo gives none. Never guess.
 - `minutes` is your estimate of the work. `priority` is "medium", unless the photo marks the task as important or urgent.

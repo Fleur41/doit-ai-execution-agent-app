@@ -16,7 +16,7 @@ JPEG = b"\xff\xd8\xff\xe0 a picture"
 
 
 def seen(*tasks, goal=""):
-    base = {"written": "", "done": False, "steps": [], "minutes": 32, "priority": "medium", "day": None, "time": None}
+    base = {"written": "", "mark": "none", "steps": [], "minutes": 32, "priority": "medium", "day": None, "time": None}
     return text(json.dumps({"goal": goal, "tasks": [base | t for t in tasks]}))
 
 
@@ -29,7 +29,7 @@ def test_a_list_becomes_a_plan(client, sarvam):
     day = (utcnow() + timedelta(days=3)).date().isoformat()
     sarvam.replies = [seen(
         {"title": "Order the tiles", "written": "order tiles - fri!!", "priority": "high", "day": day, "time": "15:30"},
-        {"title": "Paint the wall", "steps": ["white", "grey"]}, {"title": "Measure the room", "done": True},
+        {"title": "Paint the wall", "steps": ["white", "grey"]}, {"title": "Measure the room", "mark": "crossed_out"},
         goal="Kitchen renovation",
     )]
     reply = send(client, mime="application/pdf").json()  # the bytes decide, not the name
@@ -75,7 +75,10 @@ def test_long_lists_lose_nothing(client, sarvam):
 
 
 def test_odd_answers_are_repaired(client, sarvam):
-    odd = {"title": "Pay rent", "day": "soon", "time": "late", "priority": "ASAP", "minutes": 0}
+    odd = {
+        "title": "Pay rent", "written": "- rent $\\rightarrow$ Anna",
+        "day": "soon", "time": "late", "priority": "ASAP", "minutes": 0,
+    }
     past = {"title": "File taxes", "day": "2020-01-01"}
     fenced = "```json\n" + json.dumps({"tasks": [odd, past, {"title": "-"}]}) + "\n```"
     sarvam.replies = [text("I see a list."), text(fenced)]
@@ -83,10 +86,11 @@ def test_odd_answers_are_repaired(client, sarvam):
     assert [(t["title"], t["deadline"], t["priority"], t["estimated_minutes"]) for t in tasks] == [
         ("Pay rent", None, "medium", 5), ("File taxes", None, "medium", 30),
     ]
+    assert tasks[0]["description"] == "From the photo: “rent → Anna”"
 
 
 @pytest.mark.parametrize("answer, message", [
-    (seen(), "nothing to do"), (seen({"title": "Old job", "done": True}), "already ticked off"),
+    (seen(), "nothing to do"), (seen({"title": "Old job", "mark": "ticked"}), "already ticked off"),
 ])
 def test_nothing_to_do(client, sarvam, answer, message):
     sarvam.replies = [answer]
