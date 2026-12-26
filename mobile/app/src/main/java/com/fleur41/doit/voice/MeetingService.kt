@@ -25,6 +25,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import java.io.File
+import java.io.InputStream
 import java.time.Duration
 import java.time.Instant
 import java.util.UUID
@@ -36,7 +37,7 @@ private const val TITLE = "title"
 
 /** A meeting recorded on this phone. It stays here until the server has it, also if the app is closed meanwhile. */
 @JsonClass(generateAdapter = true)
-data class MeetingFile(val id: String, val title: String, @Json(name = "started_at") val startedAt: Instant, val seconds: Int = 0)
+data class MeetingFile(val id: String, val title: String, @Json(name = "started_at") val startedAt: Instant, val seconds: Int = 0, val mime: String = "audio/aac")
 
 /** `silenced`: Android gives the microphone to another app, such as a call, and this recording gets nothing.
  * `soundless`: nothing at all has come from the microphone since the start. */
@@ -148,6 +149,12 @@ class MeetingService : Service() {
         private fun about(context: Context, id: String) = File(folder(context), "$id.json")
 
         private fun save(context: Context, meeting: MeetingFile) = about(context, meeting.id).writeText(meeting.toJson())
+
+        /** The description comes last: without it, a half copied file is never sent. */
+        fun add(context: Context, meeting: MeetingFile, sound: InputStream) {
+            audio(context, meeting.id).outputStream().use(sound::copyTo)
+            save(context, meeting)
+        }
 
         /** Finished recordings that the server does not have yet. */
         fun waiting(context: Context): List<MeetingFile> = folder(context).listFiles { f -> f.extension == "json" }.orEmpty()

@@ -1,12 +1,16 @@
 package com.fleur41.doit.ui
 
 import android.Manifest
+import android.content.ActivityNotFoundException
 import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AudioFile
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Mic
@@ -31,6 +35,7 @@ import com.fleur41.doit.data.User
 import com.fleur41.doit.data.dueLabel
 import com.fleur41.doit.data.duration
 import com.fleur41.doit.data.timer
+import com.fleur41.doit.voice.Existing
 import com.fleur41.doit.voice.MeetingService
 import com.fleur41.doit.voice.NO_SOUND
 import kotlinx.coroutines.delay
@@ -68,6 +73,9 @@ fun MeetingMinutes(app: AppModel, user: User, busy: Boolean, onBack: () -> Unit,
         } while (waiting)
     }
 
+    val chosen by app.chosen.collectAsState()
+    chosen?.let { ChosenPanel(app, it, zone) }
+
     val current = recording
     if (current != null) Panel(line = Palette.Red) {
         val now = rememberNow(1000)
@@ -81,8 +89,16 @@ fun MeetingMinutes(app: AppModel, user: User, busy: Boolean, onBack: () -> Unit,
         Field("What is the meeting about? (optional)", title, { title = it.take(200) })
         val start = rememberRecording(app, title) { title = "" }
         Btn("Record a meeting", start, Modifier.fillMaxWidth(), icon = Icons.Rounded.Mic)
+        val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { it?.let(app::choose) }
+        Btn("Use a recording you have", {
+            try {
+                pick.launch(arrayOf("audio/*", "application/ogg"))
+            } catch (_: ActivityNotFoundException) {
+                app.notify("This phone has no app to choose files with.")
+            }
+        }, Modifier.fillMaxWidth(), Kind.Soft, Icons.Rounded.AudioFile)
         Txt(
-            "Works for a meeting in the room, or on a laptop next to this phone. A call on this phone can't be recorded: Android doesn't allow it. " +
+            "Works for a meeting in the room, or on a laptop next to this phone. You can also share a voice note or recording to DOIT from another app. A call on this phone can't be recorded: Android doesn't allow it. " +
                 "Tell everyone that you are recording. Sarvam AI writes down what is said, and DOIT keeps the text, not the audio.",
             size = 13, color = Palette.Muted,
         )
@@ -97,6 +113,17 @@ fun MeetingMinutes(app: AppModel, user: User, busy: Boolean, onBack: () -> Unit,
     }
     for (r in recordings.orEmpty()) MinutesPanel(app, r, zone, busy, openChat)
     if (recordings?.isEmpty() == true && current == null) Txt("Your minutes appear here after your first recording.", color = Palette.Muted)
+}
+
+/** A shared or chosen file is only sent after a look at it: any app can hand one over. */
+@Composable
+private fun ChosenPanel(app: AppModel, chosen: Existing, zone: ZoneId) = Panel(line = Palette.Violet) {
+    var title by rememberSaveable(chosen.file.id) { mutableStateOf(chosen.file.title) }
+    Txt("Write the minutes of this recording?", size = 17, weight = FontWeight.Bold)
+    Txt("${dueLabel(chosen.file.startedAt, zone)}, ${duration((chosen.file.seconds / 60).coerceAtLeast(1))}", size = 13, color = Palette.Muted)
+    Field("What is it about?", title, { title = it.take(200) })
+    Btn("Write the minutes", { app.sendChosen(title) }, Modifier.fillMaxWidth(), icon = Icons.Rounded.AudioFile)
+    Btn("Cancel", { app.chosen.value = null }, Modifier.fillMaxWidth(), Kind.Ghost, small = true)
 }
 
 @Composable

@@ -1,6 +1,7 @@
 package com.fleur41.doit
 
 import android.app.Application
+import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.paging.cachedIn
@@ -26,9 +27,13 @@ import com.fleur41.doit.data.load
 import com.fleur41.doit.data.monthGrid
 import com.fleur41.doit.data.save
 import com.fleur41.doit.ui.Theme
+import com.fleur41.doit.voice.Existing
 import com.fleur41.doit.voice.MeetingFile
 import com.fleur41.doit.voice.MeetingService
 import com.fleur41.doit.voice.Speaker
+import com.fleur41.doit.voice.Unusable
+import com.fleur41.doit.voice.inspect
+import com.fleur41.doit.voice.keep
 import com.fleur41.doit.work.Jobs
 import com.fleur41.doit.work.SAVED_TODAY
 import com.fleur41.doit.work.SAVED_USER
@@ -133,6 +138,9 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     val unsent = MutableStateFlow<List<MeetingFile>>(emptyList())
     val sending: StateFlow<Sending> = Jobs.sending(app).stateIn(viewModelScope, SharingStarted.Eagerly, Sending())
 
+    /** A recording made elsewhere that waits for the user's yes. */
+    val chosen = MutableStateFlow<Existing?>(null)
+
     val google = MutableStateFlow<GoogleStatus?>(null)
     val focusHistory = MutableStateFlow<List<FocusSession>?>(null)
 
@@ -214,6 +222,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     fun signOut() {
         viewModelScope.launch {
             api.signOut()
+            chosen.value = null
             forget()
         }
     }
@@ -344,6 +353,30 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun sendMeetings() = Jobs.sendRecordings(getApplication(), now = true)
+
+    fun choose(uri: Uri) {
+        viewModelScope.launch {
+            try {
+                chosen.value = inspect(getApplication(), uri)
+            } catch (e: Unusable) {
+                notify(e.message.orEmpty())
+            }
+        }
+    }
+
+    fun sendChosen(title: String) {
+        val recording = chosen.value ?: return
+        chosen.value = null
+        viewModelScope.launch {
+            try {
+                recording.keep(getApplication(), title)
+                unsent.value = MeetingService.waiting(getApplication())
+                sendMeetings()
+            } catch (e: Unusable) {
+                notify(e.message.orEmpty())
+            }
+        }
+    }
 
     fun forgetMeeting(id: String) {
         MeetingService.forget(getApplication(), id)

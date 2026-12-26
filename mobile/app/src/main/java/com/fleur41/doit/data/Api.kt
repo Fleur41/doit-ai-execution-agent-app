@@ -14,6 +14,7 @@ import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.Interceptor
 import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.MediaType.Companion.toMediaTypeOrNull
 import okhttp3.MultipartBody
 import okhttp3.OkHttpClient
 import okhttp3.RequestBody.Companion.asRequestBody
@@ -133,7 +134,7 @@ class Api(private val settings: LocalSettings) {
     /** Its id lets the server recognise a recording that is sent twice. */
     suspend fun sendMeeting(meeting: MeetingFile, audio: File): Recording {
         val about = mapOf("client_id" to meeting.id, "title" to meeting.title, "started_at" to meeting.startedAt, "seconds" to meeting.seconds)
-        return call { sendRecording(about.mapValues { it.value.toString().toRequestBody() }, MultipartBody.Part.createFormData("audio", "meeting.aac", audio.asRequestBody("audio/aac".toMediaType()))) }
+        return call { sendRecording(about.mapValues { it.value.toString().toRequestBody() }, MultipartBody.Part.createFormData("audio", "meeting", audio.asRequestBody(meeting.mime.toMediaTypeOrNull()))) }
     }
 
     suspend fun speech(text: String, language: String): ByteArray =

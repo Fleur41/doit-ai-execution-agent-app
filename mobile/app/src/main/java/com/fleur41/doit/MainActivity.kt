@@ -3,6 +3,7 @@ package com.fleur41.doit
 import android.Manifest
 import android.app.UiModeManager
 import android.content.Intent
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -57,6 +58,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.navigation.compose.NavHost
+import androidx.core.content.IntentCompat
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
@@ -100,10 +102,16 @@ class MainActivity : ComponentActivity() {
         arrived(intent)
     }
 
-    /** From Google, or from a notification. */
+    /** From Google, from a notification, or a recording that was shared from another app. */
     private fun arrived(intent: Intent) {
         googleAnswer(intent.data)?.let(app::finishGoogle)
         intent.getStringExtra(SCREEN)?.takeIf(SCREENS::contains)?.let { app.wanted.value = it }
+        // Opening DOIT again from the recent apps repeats the last intent.
+        if (intent.action == Intent.ACTION_SEND && intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0) {
+            val sound = IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java) ?: return
+            app.choose(sound)
+            app.wanted.value = "meetings"
+        }
     }
 
     /** The first moment of the next start, before DOIT draws anything itself, then has the right colour too. */
