@@ -32,7 +32,9 @@ export interface TaskFilter {
   category?: string;
 }
 
-export const useTasks = (status: "open" | "completed" | "all", { q, priority, category }: TaskFilter = {}) =>
+export type TaskList = "open" | "in_progress" | "completed";
+
+export const useTasks = (status: TaskList | "all", { q, priority, category }: TaskFilter = {}) =>
   useQuery({
     queryKey: ["tasks", status, q, priority, category],
     queryFn: () =>
@@ -43,7 +45,7 @@ export const useTasks = (status: "open" | "completed" | "all", { q, priority, ca
   });
 
 /** The categories in use, in lower case and most used first. */
-export const useCategories = (status: "open" | "completed") =>
+export const useCategories = (status: TaskList) =>
   useQuery({
     queryKey: ["tasks", "categories", status],
     queryFn: () => api.get<string[]>(`/tasks/categories?status=${status}`),

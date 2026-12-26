@@ -30,7 +30,7 @@ import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useNow } from "@/hooks/use-now";
 import { useUser } from "@/hooks/use-user";
 import { dueGroup, dueLabel, duration } from "@/lib/format";
-import { useCategories, useDeleteTask, useSaveTask, useStartFocus, useTasks, useToggleStep } from "@/services/queries";
+import { type TaskList, useCategories, useDeleteTask, useSaveTask, useStartFocus, useTasks, useToggleStep } from "@/services/queries";
 import type { Priority, Task } from "@/types/api";
 
 const PRIORITIES: [Priority, string][] = [
@@ -52,7 +52,7 @@ function grouped(tasks: Task[], heading: (task: Task) => string) {
 }
 
 export default function TasksPage() {
-  const [status, setStatus] = useState<"open" | "completed">("open");
+  const [status, setStatus] = useState<TaskList>("open");
   const [search, setSearch] = useState("");
   const [editing, setEditing] = useState<Task | "new" | null>(null);
   const [deleting, setDeleting] = useState<Task | null>(null);
@@ -76,6 +76,7 @@ export default function TasksPage() {
         <Tabs value={status} onValueChange={(v) => setStatus(v as typeof status)}>
           <TabsList>
             <TabsTrigger value="open">To do</TabsTrigger>
+            <TabsTrigger value="in_progress">In progress</TabsTrigger>
             <TabsTrigger value="completed">Done</TabsTrigger>
           </TabsList>
         </Tabs>
@@ -125,7 +126,9 @@ export default function TasksPage() {
             ? "No tasks match."
             : status === "open"
               ? "Nothing to do. Add a task, or tell the assistant what's on your mind."
-              : "Finished tasks will show up here."}
+              : status === "in_progress"
+                ? "Nothing in progress. Start a focus session on a task and it appears here."
+                : "Finished tasks will show up here."}
         </p>
       )}
       {!!data?.items.length && (
