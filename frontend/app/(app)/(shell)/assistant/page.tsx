@@ -2,7 +2,7 @@
 
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { motion } from "framer-motion";
-import { ArrowUp, Loader2, Plus, Volume2, VolumeX } from "lucide-react";
+import { ArrowUp, Copy, Loader2, Plus, Volume2, VolumeX } from "lucide-react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useRef, useState } from "react";
@@ -34,6 +34,19 @@ const EXAMPLES = [
   "What should I do first?",
   "I'm falling behind. Rearrange my day.",
 ];
+
+/** What people often ask next. Nothing while something waits for a decision, because that comes first. */
+function followUps(last?: Message): string[] {
+  // Without the AI, none of them would work.
+  if (!last || last.role === "user" || last.engine === "error" || last.engine === "basic") return [];
+  if (last.executions.some((e) => e.status === "proposed" || e.status === "failed" || (e.result && "questions" in e.result))) return [];
+  return [
+    ...(last.content.length > 280 ? ["Make it shorter"] : []),
+    ...(last.executions.length ? [] : ["Add this to my tasks"]),
+    "Draft an email about this",
+    "What should I do next?",
+  ];
+}
 
 interface Outgoing {
   content: string;
@@ -209,6 +222,19 @@ function Assistant() {
                     <div className="flex items-start gap-3">
                       <span className="fill-accent-gradient mt-0.5 size-6 shrink-0 rounded-full" aria-hidden />
                       <p className="flex-1 whitespace-pre-wrap">{m.content}</p>
+                      <Button
+                        variant="ghost"
+                        size="icon-sm"
+                        aria-label="Copy"
+                        onClick={() =>
+                          navigator.clipboard.writeText(m.content).then(
+                            () => toast.success("Copied."),
+                            () => toast.error("Your browser did not allow copying."),
+                          )
+                        }
+                      >
+                        <Copy />
+                      </Button>
                       {status?.ai_enabled && (
                         <Button
                           variant="ghost"
@@ -249,6 +275,18 @@ function Assistant() {
               </li>
             )}
           </ol>
+        )}
+
+        {!blank && !busy && !recorder.recording && !send.isError && (
+          <ul className="flex flex-wrap gap-2 pb-3 empty:hidden">
+            {followUps(messages?.at(-1)).map((text) => (
+              <li key={text}>
+                <Button variant="outline" size="sm" className="rounded-full" onClick={() => submit(text)}>
+                  {text}
+                </Button>
+              </li>
+            ))}
+          </ul>
         )}
 
         <form
