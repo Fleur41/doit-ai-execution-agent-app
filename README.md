@@ -91,7 +91,7 @@ Both apps also have:
 - **Tasks grouped by deadline**, with search, filters for priority, category and what is in progress, and a bar that shows how many steps are done.
 - **Projects** that group tasks under one goal, each with a colour, a deadline and its own progress. When a meeting gives you
   more than one task, DOIT suggests a project for them.
-- **Repeating tasks:** every day, on chosen days or every month. Say "take out the bins every Tuesday", or set it on the task. When
+- **Repeating tasks:** every day, on chosen days, every two weeks or every month. Say "take out the bins every Tuesday", or set it on the task. When
   you finish one, the next appears by itself. Missed days do not pile up, and you can skip one.
 - **A focus timer** that counts today's sessions and lets you choose the break. On Android you can tick off steps beside it, and it can
   turn on Do Not Disturb while it runs.
@@ -102,6 +102,7 @@ Both apps also have:
   connection drops, DOIT uses the recording instead.
 - **Saved links:** share a web page to DOIT on Android, or paste its address in the assistant, and it becomes a task with a short summary
   and the time it takes to read. DOIT only opens public web pages. One that needs a sign-in is saved with its address alone.
+- **A home screen widget** (Android) with your next task, a tick to finish it and a microphone. Add it from DOIT's settings.
 - **Capture** (Android): speak, take a photo, save a page, add a task, write an email or record a meeting from one place.
 - **Do it for me**, a button that drafts the work of a task.
 - Spoken progress updates in 11 languages, reminders, and light and dark themes.
@@ -150,6 +151,7 @@ reached. Reminders arrive as notifications, and a running focus timer can be pau
 | Settings and sign-in | DataStore (`data/LocalSettings.kt`) |
 | Background work | WorkManager for reminders and recordings (`work/Jobs.kt`), a foreground service for recording |
 | Notifications | Live timer and action buttons, handled by a broadcast receiver (`alerts/`) |
+| Home screen widget | `RemoteViews`, drawn from what is saved on the phone (`widget/`) |
 | Saved minutes and drafts | Scoped storage, in Downloads/DOIT (`data/Documents.kt`) |
 | Tests | JUnit, Robolectric, MockWebServer |
 
