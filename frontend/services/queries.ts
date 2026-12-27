@@ -226,13 +226,14 @@ function useWork<V, R>(mutationFn: (variables: V) => Promise<R>) {
 }
 
 export type TaskInput = Partial<
-  Pick<Task, "title" | "description" | "category" | "priority" | "estimated_minutes" | "deadline" | "status" | "project_id" | "link">
+  Pick<Task, "title" | "description" | "category" | "priority" | "estimated_minutes" | "deadline" | "status" | "project_id" | "link" | "repeat">
 > & { steps?: string[] };
 
 export const useSaveTask = () =>
   useWork(({ id, data }: { id?: string; data: TaskInput }) =>
     id ? api.patch<Task>(`/tasks/${id}`, data) : api.post<Task>("/tasks", data),
   );
+export const useSkipTask = () => useWork((id: string) => api.post<Task>(`/tasks/${id}/skip`));
 export const useDoTask = () =>
   useWork(({ id, ...body }: { id: string; instructions: string; may_ask?: boolean }) =>
     api.post<Task & { questions: string[] }>(`/tasks/${id}/do`, body),

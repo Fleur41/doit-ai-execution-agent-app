@@ -1,7 +1,7 @@
 "use client";
 
 import { cn } from "cn";
-import { ArrowLeft, ChevronDown, Folder, MoreHorizontal, Play, Plus, Search, Sparkles } from "lucide-react";
+import { ArrowLeft, ChevronDown, Folder, MoreHorizontal, Play, Plus, Repeat, Search, Sparkles } from "lucide-react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useDeferredValue, useState } from "react";
@@ -33,7 +33,8 @@ import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useNow } from "@/hooks/use-now";
 import { useUser } from "@/hooks/use-user";
 import { dueGroup, dueLabel, duration } from "@/lib/format";
-import { type TaskList, useCategories, useDeleteTask, useProjects, useSaveTask, useStartFocus, useTasks, useToggleStep } from "@/services/queries";
+import { repeatLabel } from "@/lib/repeat";
+import { type TaskList, useCategories, useDeleteTask, useProjects, useSaveTask, useSkipTask, useStartFocus, useTasks, useToggleStep } from "@/services/queries";
 import type { Priority, Project, Task } from "@/types/api";
 
 const PRIORITIES: [Priority, string][] = [
@@ -196,7 +197,7 @@ function TasksOf({ project: projectId }: { project?: string }) {
         <DialogContent>
           <DialogHeader>
             <DialogTitle>Delete this task?</DialogTitle>
-            <DialogDescription>“{deleting?.title}” will also disappear from your plan. This can&apos;t be undone.</DialogDescription>
+            <DialogDescription>“{deleting?.title}” will also disappear from your plan{deleting?.repeat && " and stop repeating"}. This can&apos;t be undone.</DialogDescription>
           </DialogHeader>
           <DialogFooter>
             <Button variant="ghost" onClick={() => setDeleting(null)}>
@@ -253,6 +254,7 @@ function TaskRow({ task, project, onEdit, onDelete }: { task: Task; project?: Pr
   const [open, setOpen] = useState(false);
   const [working, setWorking] = useState(false);
   const save = useSaveTask();
+  const skip = useSkipTask();
   const toggle = useToggleStep();
   const start = useStartFocus();
   const router = useRouter();
@@ -275,6 +277,11 @@ function TaskRow({ task, project, onEdit, onDelete }: { task: Task; project?: Pr
           <p className={cn("font-medium", done && "text-muted-foreground line-through")}>{task.title}</p>
           <p className="flex flex-wrap gap-x-3 text-sm text-muted-foreground">
             <span>{duration(task.estimated_minutes)}</span>
+            {task.repeat && (
+              <span className="flex items-center gap-1">
+                <Repeat className="size-3.5" aria-hidden /> {repeatLabel(task.repeat)}
+              </span>
+            )}
             {task.link && <PageLink url={task.link} />}
             {project && (
               <Link href={`/tasks?project=${project.id}`} className="flex items-center gap-1.5 hover:text-foreground">
@@ -328,6 +335,7 @@ function TaskRow({ task, project, onEdit, onDelete }: { task: Task; project?: Pr
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end">
             <DropdownMenuItem onClick={onEdit}>Edit</DropdownMenuItem>
+            {task.repeat && !done && <DropdownMenuItem onClick={() => skip.mutate(task.id)}>Skip this time</DropdownMenuItem>}
             <DropdownMenuItem variant="destructive" onClick={onDelete}>
               Delete
             </DropdownMenuItem>

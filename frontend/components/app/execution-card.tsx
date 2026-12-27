@@ -13,6 +13,7 @@ import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useUser } from "@/hooks/use-user";
 import { dueLabel, duration, time } from "@/lib/format";
+import { repeatLabel } from "@/lib/repeat";
 import { useExecution, useProjects } from "@/services/queries";
 import type { Execution, Plan, Preview, TaskDraft } from "@/types/api";
 
@@ -255,6 +256,7 @@ function PreviewBody({ preview }: { preview: Preview }) {
           <p className="text-sm text-muted-foreground">
             {duration(preview.task.estimated_minutes)}, {preview.task.priority} priority
             {preview.task.deadline && `, due ${dueLabel(preview.task.deadline, timezone)}`}
+            {preview.task.repeat && `, ${repeatLabel(preview.task.repeat).replace(/^[EW]/, (first) => first.toLowerCase())}`}
           </p>
           {preview.task.link && <PageLink url={preview.task.link} />}
         </>
@@ -398,6 +400,7 @@ function handOff(preview: Preview): { app: string; href: string } | null {
 
 function show(key: string, value: unknown, timezone: string): string {
   if (value == null) return "none";
+  if (key === "repeat") return repeatLabel(String(value));
   if (key === "deadline") return dueLabel(String(value), timezone);
   return Array.isArray(value) ? value.join(", ") : String(value).replaceAll("_", " ");
 }

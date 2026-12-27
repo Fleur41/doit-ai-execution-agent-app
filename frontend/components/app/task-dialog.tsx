@@ -1,16 +1,18 @@
 "use client";
 
 import { zodResolver } from "@hookform/resolvers/zod";
-import { useForm } from "react-hook-form";
+import { Controller, useForm } from "react-hook-form";
 import { z } from "zod";
 
+import { RepeatField } from "@/components/app/repeat-field";
 import { Field } from "@/components/field";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { useUser } from "@/hooks/use-user";
-import { fromLocalInput, toLocalInput } from "@/lib/format";
+import { dayKey, fromLocalInput, toLocalInput } from "@/lib/format";
+import { DAYS } from "@/lib/repeat";
 import { useProjects, useSaveTask } from "@/services/queries";
 import type { Task } from "@/types/api";
 
@@ -22,6 +24,7 @@ const schema = z.object({
   deadline: z.string(),
   steps: z.string(),
   project_id: z.string(),
+  repeat: z.string(),
   link: z.string().trim().max(2000).refine((v) => !v || /^https?:\/\/[^\s/]+\S*$/i.test(v), "Start with https://"),
 });
 type Values = z.infer<typeof schema>;
@@ -47,7 +50,7 @@ function TaskForm({ task, project, onClose }: { task?: Task; project?: string; o
   const { timezone } = useUser().preferences;
   const save = useSaveTask();
   const { data: projects = [] } = useProjects();
-  const { register, handleSubmit, formState } = useForm<Values>({
+  const { register, control, getValues, handleSubmit, formState } = useForm<Values>({
     resolver: zodResolver(schema),
     defaultValues: {
       title: task?.title ?? "",
@@ -57,6 +60,7 @@ function TaskForm({ task, project, onClose }: { task?: Task; project?: string; o
       deadline: task?.deadline ? toLocalInput(task.deadline, timezone) : "",
       steps: task?.steps.map((s) => s.title).join("\n") ?? "",
       link: task?.link ?? "",
+      repeat: task?.repeat ?? "",
       project_id: (task ? task.project_id : project) ?? "",
     },
   });
@@ -70,6 +74,7 @@ function TaskForm({ task, project, onClose }: { task?: Task; project?: string; o
           category: v.category || "General",
           project_id: v.project_id || null,
           link: v.link || null,
+          repeat: v.repeat || null,
           deadline: v.deadline ? fromLocalInput(v.deadline, timezone) : null,
           steps: v.steps.split("\n").map((s) => s.trim()).filter(Boolean).slice(0, 12),
         },
@@ -119,6 +124,19 @@ function TaskForm({ task, project, onClose }: { task?: Task; project?: string; o
       <Field id="deadline" label="Deadline (optional)">
         <Input id="deadline" type="datetime-local" {...register("deadline")} />
       </Field>
+      <Field id="repeat" label="Repeat" hint="When you finish it, the next one appears by itself.">
+        <Controller
+          name="repeat"
+          control={control}
+          render={({ field }) => (
+            <RepeatField
+              value={field.value}
+              day={dayOf(getValues("deadline") || dayKey(new Date(), timezone))}
+              onChange={field.onChange}
+            />
+          )}
+        />
+      </Field>
       <Field id="link" label="Web page (optional)" error={errors.link?.message}>
         <Input id="link" type="url" inputMode="url" placeholder="https://" {...register("link")} />
       </Field>
@@ -136,3 +154,6 @@ function TaskForm({ task, project, onClose }: { task?: Task; project?: string; o
     </form>
   );
 }
+
+/** "mon" for a date such as 2027-01-04, with or without a time. */
+const dayOf = (date: string) => DAYS[(new Date(`${date.slice(0, 10)}T00:00:00Z`).getUTCDay() + 6) % 7];
