@@ -2,13 +2,19 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 
+import { type Heard, LiveWords } from "@/lib/live-words";
+
 const MAX_MS = 28_000; // Saaras accepts up to 30 seconds per request
 const TYPES = ["audio/webm;codecs=opus", "audio/mp4", "audio/ogg;codecs=opus"];
 
-/** Records the microphone. `level` (0 to 1) follows the voice, so the user can see they are heard. */
-export function useRecorder(onAudio: (audio: Blob) => void, onError: (message: string) => void) {
+/**
+ * Records the microphone. `level` (0 to 1) follows the voice, so the user can see they are heard, and `words` is what
+ * was understood so far. `live` gives the final words, or null when the recording has to be sent instead.
+ */
+export function useRecorder(onAudio: (audio: Blob, live: Promise<Heard | null>) => void, onError: (message: string) => void) {
   const [recording, setRecording] = useState(false);
   const [level, setLevel] = useState(0);
+  const [words, setWords] = useState("");
   const recorder = useRef<MediaRecorder | null>(null);
   const cancelled = useRef(false);
   const starting = useRef(false);
@@ -35,7 +41,11 @@ export function useRecorder(onAudio: (audio: Blob) => void, onError: (message: s
     const context = new AudioContext();
     const analyser = context.createAnalyser();
     analyser.fftSize = 512;
-    context.createMediaStreamSource(stream).connect(analyser);
+    const source = context.createMediaStreamSource(stream);
+    source.connect(analyser);
+    const live = new LiveWords(setWords);
+    setWords("");
+    void live.start(context, source);
     const samples = new Uint8Array(analyser.fftSize);
     let frame = 0;
     const measure = () => {
@@ -55,7 +65,8 @@ export function useRecorder(onAudio: (audio: Blob) => void, onError: (message: s
       recorder.current = null;
       setRecording(false);
       setLevel(0);
-      if (!cancelled.current && chunks.length) onAudio(new Blob(chunks, { type: rec.mimeType }));
+      if (!cancelled.current && chunks.length) onAudio(new Blob(chunks, { type: rec.mimeType }), live.finish());
+      else live.cancel();
     };
     cancelled.current = false;
     recorder.current = rec;
@@ -70,5 +81,5 @@ export function useRecorder(onAudio: (audio: Blob) => void, onError: (message: s
   }, []);
 
   useEffect(() => () => stop(true), [stop]);
-  return { recording, level, start, stop };
+  return { recording, level, words, start, stop };
 }

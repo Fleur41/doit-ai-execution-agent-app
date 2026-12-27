@@ -1,8 +1,9 @@
 "use client";
 
 import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { cn } from "cn";
 import { motion } from "framer-motion";
-import { ArrowUp, Camera, Copy, Loader2, Plus, Volume2, VolumeX } from "lucide-react";
+import { ArrowUp, Camera, Copy, Loader2, Pencil, Plus, Volume2, VolumeX, X } from "lucide-react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useRef, useState } from "react";
@@ -19,6 +20,7 @@ import { useSpeaker } from "@/hooks/use-speaker";
 import { useUser } from "@/hooks/use-user";
 import { api, errorMessage, request } from "@/lib/api";
 import { takeHandOff } from "@/lib/handoff";
+import type { Heard } from "@/lib/live-words";
 import { smallPhoto } from "@/lib/photo";
 import {
   messagesKey,
@@ -82,6 +84,9 @@ function Assistant() {
   const { state: speech, speak, stop: stopSpeaking } = useSpeaker();
   const latest = useRef<HTMLLIElement>(null);
   const picker = useRef<HTMLInputElement>(null);
+  const box = useRef<HTMLTextAreaElement>(null);
+  /** The words go into the box, to change them before they are sent. */
+  const editing = useRef(false);
 
   const send = useMutation({
     mutationFn: async (m: Outgoing): Promise<Message> => {
@@ -121,14 +126,21 @@ function Assistant() {
   );
 
   const onAudio = useCallback(
-    async (audio: Blob) => {
+    async (audio: Blob, live: Promise<Heard | null>) => {
       setTranscribing(true);
+      const edit = editing.current;
+      const deliver = ({ text, language }: Heard) => {
+        if (!edit) return submit(text, language ?? prefs.language);
+        setDraft((typed) => [typed.trim(), text].filter(Boolean).join(" ").slice(0, 4000));
+        requestAnimationFrame(() => box.current?.focus());
+      };
       try {
+        const heard = await live;
+        if (heard) return deliver(heard);
         const body = new FormData();
         body.append("audio", audio);
         const res = await request("/voice/transcribe", { method: "POST", body });
-        const { text, language } = await res.json();
-        submit(text, language ?? prefs.language);
+        deliver(await res.json());
       } catch (e) {
         toast.error(errorMessage(e), { description: "You can type it instead." });
       } finally {
@@ -138,6 +150,11 @@ function Assistant() {
     [prefs.language, submit],
   );
   const recorder = useRecorder(onAudio, toast.error);
+  const speaking = recorder.recording || transcribing;
+
+  useEffect(() => {
+    box.current?.scrollTo({ top: box.current.scrollHeight }); // the newest words are at the end
+  }, [recorder.words]);
 
   useEffect(() => {
     const text = takeHandOff();
@@ -168,6 +185,7 @@ function Assistant() {
   };
   const toggleMic = () => {
     stopSpeaking();
+    editing.current = false;
     if (recorder.recording) recorder.stop();
     else void recorder.start();
   };
@@ -204,13 +222,15 @@ function Assistant() {
               <h1 className="text-3xl font-semibold tracking-tight text-balance">
                 {recorder.recording ? "Listening…" : transcribing ? "Writing that down…" : "What do you want to get done?"}
               </h1>
-              <p className="mt-2 text-muted-foreground">
-                {recorder.recording
-                  ? "Tap again when you're finished."
+              <p className={cn("mt-2", speaking && recorder.words ? "text-xl font-medium text-pretty wrap-anywhere" : "text-muted-foreground")}>
+                {speaking && recorder.words
+                  ? recorder.words
+                  : recorder.recording
+                  ? "Tap again to send, or choose the pencil to change the words first."
                   : `${voiceReady ? "Tap to talk, type below, or add a photo of a list." : "Type it below."} Mention how much time you have.`}
               </p>
             </div>
-            <ul className="grid w-full gap-2">
+            <ul className={cn("grid w-full gap-2", recorder.recording && "invisible")}>
               {EXAMPLES.map((text) => (
                 <li key={text}>
                   <button
@@ -315,19 +335,24 @@ function Assistant() {
           className="panel sticky bottom-28 flex items-end gap-2 p-2 shadow-lg lg:bottom-6"
           onSubmit={(e) => {
             e.preventDefault();
-            if (busy) return;
+            if (busy || recorder.recording) return;
             submit(draft);
             setDraft("");
           }}
         >
-          {voiceReady && (
+          {recorder.recording && (
+            <Button type="button" variant="ghost" size="icon" aria-label="Cancel" title="Cancel" onClick={() => recorder.stop(true)}>
+              <X />
+            </Button>
+          )}
+          {voiceReady && !recorder.recording && (
             <Button
               type="button"
               variant="ghost"
               size="icon"
               aria-label="Find tasks in a photo"
               title="Find tasks in a photo"
-              disabled={busy || recorder.recording}
+              disabled={busy}
               onClick={() => picker.current?.click()}
             >
               <Camera />
@@ -346,12 +371,13 @@ function Assistant() {
             }}
           />
           <Textarea
+            ref={box}
             aria-label="Message"
             rows={1}
             maxLength={4000}
-            value={recorder.recording ? "" : draft}
-            disabled={recorder.recording}
-            placeholder={recorder.recording ? "Listening…" : transcribing ? "Writing that down…" : "Tell DOIT what you need to do, or paste a link"}
+            value={speaking ? (blank ? "" : recorder.words) : draft}
+            readOnly={speaking}
+            placeholder={recorder.recording ? (blank ? "Tap the ring to send, or the pencil to change it" : "Listening…") : transcribing ? "Writing that down…" : "Tell DOIT what you need to do, or paste a link"}
             className="max-h-40 min-h-10 resize-none border-0 bg-transparent! text-base shadow-none focus-visible:ring-0"
             onChange={(e) => setDraft(e.target.value)}
             onKeyDown={(e) => {
@@ -361,12 +387,29 @@ function Assistant() {
               }
             }}
           />
+          {recorder.recording && (
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              aria-label="Change the words first"
+              title="Change the words first"
+              onClick={() => {
+                editing.current = true;
+                recorder.stop();
+              }}
+            >
+              <Pencil />
+            </Button>
+          )}
           {!blank && (
             <VoiceOrb recording={recorder.recording} level={recorder.level} disabled={busy || !voiceReady} onClick={toggleMic} className="size-10" />
           )}
-          <Button type="submit" size="icon" aria-label="Send" disabled={busy || !draft.trim()}>
-            {busy ? <Loader2 className="animate-spin" /> : <ArrowUp />}
-          </Button>
+          {!recorder.recording && (
+            <Button type="submit" size="icon" aria-label="Send" disabled={busy || !draft.trim()}>
+              {busy ? <Loader2 className="animate-spin" /> : <ArrowUp />}
+            </Button>
+          )}
         </form>
         {status && !status.ai_enabled && (
           <p className="pt-3 text-center text-sm text-muted-foreground lg:pb-2">
