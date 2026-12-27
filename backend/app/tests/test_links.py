@@ -117,6 +117,15 @@ def test_without_the_ai_the_page_speaks_for_itself(client, sarvam, web):
     assert task["title"] == "Read: Long read" and 10 <= task["estimated_minutes"] <= 15 and reply["engine"] == "basic"
 
 
+def test_a_day_without_a_time_is_not_due_as_it_begins(client, sarvam, web):
+    web.pages["https://bread.example/first"] = html()
+    due = []
+    for time in (None, "00:00"):
+        sarvam.replies = [idea(day="2030-05-01", time=time)]
+        due.append(save(client).json()["executions"][0]["preview"]["task"]["deadline"])
+    assert due[0] == due[1] and due[0].startswith("2030-05-01")
+
+
 def test_a_long_article_is_measured_in_full_and_without_the_menu():
     r = reader._Reader()
     text = "<p>several words here</p>" * 2000

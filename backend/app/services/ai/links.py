@@ -65,7 +65,9 @@ def save_page(sarvam: SarvamService, user: User, url: str, title: str = "") -> S
 
 
 def _future(idea: _Idea, user: User):
-    due = deadline_of(idea.day, idea.time, user)
+    # Midnight is what the model writes when the page gives no time. It would be a day early.
+    time = None if (idea.time or "").startswith("00:00") else idea.time
+    due = deadline_of(idea.day, time, user)
     return due if due and due > utcnow() else None
 
 
