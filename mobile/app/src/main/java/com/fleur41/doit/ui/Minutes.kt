@@ -127,7 +127,7 @@ private fun ChosenPanel(app: AppModel, chosen: Existing, zone: ZoneId) = Panel(l
 }
 
 @Composable
-private fun MinutesPanel(app: AppModel, r: Recording, zone: ZoneId, busy: Boolean, openChat: () -> Unit) = Panel {
+fun MinutesPanel(app: AppModel, r: Recording, zone: ZoneId, busy: Boolean, openChat: () -> Unit) = Panel {
     var sure by remember(r.id) { mutableStateOf(false) }
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         Column(Modifier.weight(1f)) {

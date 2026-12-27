@@ -54,13 +54,7 @@ fun Projects(app: AppModel, user: User, work: Work, busy: Boolean, onBack: () ->
     var creating by rememberSaveable { mutableStateOf(false) }
     val now = rememberNow(60_000)
     Page("Projects", onBack, action = { IconBtn(Icons.Rounded.Add, "New project") { creating = true } }) {
-        for (p in work.projects) Panel(Modifier.clip(RoundedCornerShape(24.dp)).clickable(role = Role.Button) { open("project/${p.id}") }) {
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                Badge(p)
-                Txt(p.name, Modifier.weight(1f), 17, FontWeight.Bold)
-            }
-            Progress(p, app.zone(user), now)
-        }
+        for (p in work.projects) ProjectPanel(p, app.zone(user), now, open)
         if (work.projects.isEmpty()) {
             if (work.savedAt == null) LoadingOr(work.error, app::reload)
             else Panel {
@@ -71,6 +65,16 @@ fun Projects(app: AppModel, user: User, work: Work, busy: Boolean, onBack: () ->
     }
     if (creating) ProjectSheet(app, user, null, busy, { creating = false })
 }
+
+@Composable
+fun ProjectPanel(p: Project, zone: ZoneId, now: Instant, open: (String) -> Unit) =
+    Panel(Modifier.clip(RoundedCornerShape(24.dp)).clickable(role = Role.Button) { open("project/${p.id}") }) {
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Badge(p)
+            Txt(p.name, Modifier.weight(1f), 17, FontWeight.Bold)
+        }
+        Progress(p, zone, now)
+    }
 
 @Composable
 private fun Badge(p: Project) = Box(Modifier.size(42.dp).background(p.color.tint.copy(alpha = 0.18f), RoundedCornerShape(14.dp)), Alignment.Center) {

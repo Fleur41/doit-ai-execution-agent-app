@@ -131,6 +131,12 @@ internal fun apply(change: Change, open: List<Task>, done: List<Task>): Pair<Lis
     }
 }
 
+/** A task as it is after the changes that still wait for a connection. */
+fun Task.after(changes: List<Change>): Task = changes.filter { it.task == id }.fold(this) { task, change ->
+    val (open, done) = if (task.done) apply(change, emptyList(), listOf(task)) else apply(change, listOf(task), emptyList())
+    (open + done).single()
+}
+
 /** Today's plan with every part of one task finished, or to do again. */
 internal fun PlanDay.with(task: String, done: Boolean, now: Instant): PlanDay {
     fun Block.changed() = if (taskId != task) this else copy(status = if (done) BlockStatus.Completed else if (endsAt > now) BlockStatus.Scheduled else BlockStatus.Missed)

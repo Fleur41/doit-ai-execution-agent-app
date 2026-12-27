@@ -11,6 +11,7 @@ import type {
   DayMark,
   Execution,
   FocusSession,
+  Found,
   GoogleStatus,
   Message,
   Page,
@@ -45,6 +46,15 @@ export const useTasks = (status: TaskList | "all", { q, priority, category, proj
         `/tasks?${new URLSearchParams({ status, limit: "100", ...(q && { q }), ...(priority && { priority }), ...(category && { category }), ...(project && { project_id: project }) })}`,
       ),
     placeholderData: (previous) => previous,
+  });
+
+/** Starts with "tasks", so the results follow every change. */
+export const useSearch = (q: string) =>
+  useQuery({
+    queryKey: ["tasks", "search", q],
+    queryFn: () => api.get<Found>(`/search?${new URLSearchParams({ q })}`),
+    enabled: q !== "",
+    placeholderData: (previous) => (q ? previous : undefined),
   });
 
 /** Starts with "tasks", so the counts are refreshed together with the tasks. */
@@ -177,7 +187,10 @@ export function useDeleteRecording() {
   const client = useQueryClient();
   return useMutation({
     mutationFn: (id: string) => api.delete<void>(`/recordings/${id}`),
-    onSuccess: () => client.invalidateQueries({ queryKey: ["recordings"] }),
+    onSuccess: () => {
+      void client.invalidateQueries({ queryKey: ["tasks", "search"] });
+      return client.invalidateQueries({ queryKey: ["recordings"] });
+    },
     onError: (e) => toast.error(errorMessage(e)),
   });
 }

@@ -33,6 +33,7 @@ import androidx.compose.material.icons.rounded.EventBusy
 import androidx.compose.material.icons.rounded.LocalFireDepartment
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.Notifications
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material3.Icon
@@ -94,6 +95,7 @@ fun Home(app: AppModel, user: User, work: Work, busy: Boolean, open: (String) ->
             Txt(greeting, size = 13, color = Palette.Muted)
             Txt(user.fullName, size = 16, weight = FontWeight.Bold)
         }
+        IconBtn(Icons.Rounded.Search, "Search") { open("search") }
         val unread = work.reminders?.unread ?: 0
         Box {
             IconBtn(Icons.Rounded.Notifications, if (unread > 0) "Reminders, $unread unread" else "Reminders") { reminders = true }

@@ -18,6 +18,7 @@ import com.fleur41.doit.data.Priority
 import com.fleur41.doit.data.Step
 import com.fleur41.doit.data.Task
 import com.fleur41.doit.data.User
+import com.fleur41.doit.data.after
 import com.fleur41.doit.data.apply
 import com.fleur41.doit.data.body
 import com.fleur41.doit.data.fromJson
@@ -83,6 +84,16 @@ class OutboxTest {
     fun stop() {
         database.close()
         server.close()
+    }
+
+    @Test
+    fun whatWasFoundShowsChangesThatStillWait() {
+        val found = task("a", noon, listOf(Step("s", "Pack", false)))
+        val changes = listOf(Change.add(body("title" to "Other")), Change.tick("a", "s", true), Change.finish("b"), Change.finish("a"))
+        assertTrue(found.after(changes).done)
+        assertTrue(found.after(changes).steps.single().isDone)
+        assertFalse(found.after(changes + Change.finish("a", false)).done)
+        assertEquals(task("c", null), task("c", null).after(changes))
     }
 
     @Test

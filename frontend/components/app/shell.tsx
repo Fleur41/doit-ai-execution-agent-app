@@ -12,11 +12,13 @@ import {
   ListTodo,
   LogOut,
   type LucideIcon,
+  Search,
   Settings,
   Timer,
 } from "lucide-react";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
+import { useEffect } from "react";
 
 import { Logo } from "@/components/logo";
 import { Button } from "@/components/ui/button";
@@ -49,6 +51,16 @@ export function Shell({ children }: { children: React.ReactNode }) {
   const user = useUser();
   const signOut = useSignOut();
   const { data: focus } = useActiveFocus();
+  const router = useRouter();
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key.toLowerCase() !== "k" || !(e.ctrlKey || e.metaKey) || e.shiftKey || e.altKey) return;
+      e.preventDefault();
+      if (!document.querySelector('[role="dialog"]')) router.push("/search"); // a form that is open would be lost
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [router]);
   return (
     <div className="flex min-h-dvh flex-1">
       <aside className="sticky top-0 hidden h-dvh w-64 shrink-0 flex-col overflow-y-auto border-r bg-card p-4 lg:flex">
@@ -97,6 +109,9 @@ export function Shell({ children }: { children: React.ReactNode }) {
           <div className="ml-auto flex items-center gap-1">
             <RecordingPill />
             {focus && path !== "/focus" && <FocusPill session={focus} />}
+            <Button variant="ghost" size="icon" nativeButton={false} render={<Link href="/search" aria-label="Search" title="Search (Ctrl K or ⌘ K)" />}>
+              <Search />
+            </Button>
             <Reminders timezone={user.preferences.timezone} />
             <Button
               variant="ghost"

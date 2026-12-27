@@ -45,6 +45,8 @@ interface DoitService {
     @POST("tasks/{id}/do") suspend fun doTask(@Path("id") id: String, @Body body: Fields): Task
     @DELETE("tasks/{id}") suspend fun deleteTask(@Path("id") id: String)
 
+    @GET("search") suspend fun search(@Query("q") q: String): Found
+
     // Projects
     @GET("projects") suspend fun projects(): List<Project>
     @POST("projects") suspend fun addProject(@Body body: Fields): Project

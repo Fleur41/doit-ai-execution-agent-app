@@ -80,6 +80,7 @@ import com.fleur41.doit.ui.Palette
 import com.fleur41.doit.ui.Planner
 import com.fleur41.doit.ui.Progress
 import com.fleur41.doit.ui.Projects
+import com.fleur41.doit.ui.Search
 import com.fleur41.doit.ui.Settings
 import com.fleur41.doit.ui.Setup
 import com.fleur41.doit.ui.SignIn
@@ -244,6 +245,7 @@ private fun SignedIn(app: AppModel, user: User, busy: Boolean) {
             composable("focus") { Focus(app, user, work, busy, back) }
             composable("meetings") { MeetingMinutes(app, user, busy, back) { open("assistant") } }
             composable("review") { WeekReview(app, user, busy, back) }
+            composable("search") { Search(app, user, busy, back, ::open) }
             composable("settings") { Settings(app, user, busy, back) }
             composable("task?id={id}&project={project}") { TaskEditor(app, user, it.arguments?.getString("id"), it.arguments?.getString("project"), busy, back) }
         }

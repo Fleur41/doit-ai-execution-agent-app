@@ -128,7 +128,7 @@ fun Tasks(app: AppModel, user: User, busy: Boolean, projectId: String? = null, o
         }
         Unsent(app)
         if (project != null) ProjectProgress(project, app.zone(user), rememberNow(60_000))
-        SearchBox(typed) { typed = it }
+        SearchBox("Search tasks", typed) { typed = it }
         Choice(listOf(Show.Open to "To do", Show.Started to "In progress", Show.Done to "Done"), show) { show = it }
         Chips(Priority.entries.reversed(), priority, { it.name }, { it.color }) { priority = it }
         val shown = (categories + listOfNotNull(category)).distinct() // the chosen one stays, so it can be switched off
@@ -190,12 +190,12 @@ private fun ColumnScope.TaskList(
     }
 
 @Composable
-private fun SearchBox(text: String, onChange: (String) -> Unit) {
+fun SearchBox(label: String, text: String, modifier: Modifier = Modifier, onChange: (String) -> Unit) {
     val focus = LocalFocusManager.current
     OutlinedTextField(
-        text, { onChange(it.take(100)) }, Modifier.fillMaxWidth().semantics { contentDescription = "Search tasks" },
+        text, { onChange(it.take(100)) }, modifier.fillMaxWidth().semantics { contentDescription = label },
         textStyle = TextStyle(fontFamily = Jakarta, fontSize = 16.sp, color = Palette.Text),
-        placeholder = { Txt("Search tasks", color = Palette.Muted) }, singleLine = true, shape = CircleShape,
+        placeholder = { Txt(label, color = Palette.Muted) }, singleLine = true, shape = CircleShape,
         leadingIcon = { Icon(Icons.Rounded.Search, null, tint = Palette.Pink) },
         trailingIcon = if (text.isEmpty()) null else ({ IconButton({ onChange("") }) { Icon(Icons.Rounded.Close, "Clear the search", tint = Palette.Muted) } }),
         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search), keyboardActions = KeyboardActions { focus.clearFocus() },
@@ -224,8 +224,9 @@ private fun <T : Any> Chips(options: List<T>, chosen: T?, label: (T) -> String, 
         }
     }
 
+/** `found` is where the words of a search are, if they are not in the title. */
 @Composable
-private fun TaskCard(app: AppModel, t: Task, project: Project?, zone: ZoneId, busy: Boolean, open: (String) -> Unit) = Panel {
+fun TaskCard(app: AppModel, t: Task, project: Project?, zone: ZoneId, busy: Boolean, open: (String) -> Unit, found: String? = null) = Panel {
     var expanded by rememberSaveable { mutableStateOf(false) }
     val now = rememberNow(60_000)
     val overdue = !t.done && t.deadline != null && t.deadline < now
@@ -252,6 +253,7 @@ private fun TaskCard(app: AppModel, t: Task, project: Project?, zone: ZoneId, bu
                 Box(Modifier.size(8.dp).background(project.color.tint, CircleShape))
                 Txt(project.name, size = 13, color = Palette.Muted)
             }
+            found?.let { Txt(it, size = 13, color = Palette.Muted) }
             t.repeat?.let { RepeatLine(it) }
             t.link?.let { PageLink(app, it) }
             if (t.steps.isNotEmpty() && !t.done) StepsBar(t.steps.count { it.isDone } / t.steps.size.toFloat())

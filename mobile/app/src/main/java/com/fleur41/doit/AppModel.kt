@@ -124,6 +124,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     val quiet get() = shared.quiet
 
     /** How many changes the server has not seen yet. */
+    val waitingChanges: StateFlow<List<Change>> = shared.outbox.waiting.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
     val waiting: StateFlow<Int> = shared.outbox.waiting.map { it.size }.stateIn(viewModelScope, SharingStarted.Eagerly, 0)
     val talk = shared.talk
 

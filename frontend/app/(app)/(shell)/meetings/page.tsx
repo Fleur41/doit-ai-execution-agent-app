@@ -1,23 +1,21 @@
 "use client";
 
 import { useQueryClient } from "@tanstack/react-query";
-import { Loader2, Mic, MonitorSpeaker, Square, Trash2, Upload, Zap } from "lucide-react";
-import { useRouter, useSearchParams } from "next/navigation";
+import { Loader2, Mic, MonitorSpeaker, Square, Upload } from "lucide-react";
+import { useSearchParams } from "next/navigation";
 import { Suspense, useRef, useState } from "react";
 import { toast } from "sonner";
 
+import { Minutes } from "@/components/app/minutes";
 import { PageHeader } from "@/components/app/page-header";
-import { WorkText } from "@/components/app/work";
 import { Field } from "@/components/field";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useNow } from "@/hooks/use-now";
-import { useUser } from "@/hooks/use-user";
 import { errorMessage } from "@/lib/api";
-import { clock, dueLabel, duration } from "@/lib/format";
+import { clock } from "@/lib/format";
 import { discardMeeting, sendMeeting, startMeeting, stopMeeting, uploadMeeting, useMeetingRecorder } from "@/lib/meeting-recorder";
-import { useDeleteRecording, useFollowUp, useRecordings } from "@/services/queries";
-import type { Recording } from "@/types/api";
+import { useRecordings } from "@/services/queries";
 
 export default function MeetingsPage() {
   const { data: recordings } = useRecordings();
@@ -122,59 +120,6 @@ function Recorder() {
         For an online meeting, join it in a browser tab first, then choose that tab and turn on its audio. Tell everyone that you are
         recording. Sarvam AI writes down what is said, and DOIT keeps the text, not the audio. Up to two hours.
       </p>
-    </section>
-  );
-}
-
-function Minutes({ recording: r }: { recording: Recording }) {
-  const { timezone } = useUser().preferences;
-  const remove = useDeleteRecording();
-  const [sure, setSure] = useState(false);
-  const followUp = useFollowUp();
-  const router = useRouter();
-  return (
-    <section className="panel grid gap-3 p-6" aria-label={r.title}>
-      <div className="flex items-start gap-3">
-        <div className="min-w-0 flex-1">
-          <h2 className="text-lg font-semibold">{r.title}</h2>
-          <p className="text-sm text-muted-foreground">
-            {dueLabel(r.started_at, timezone)}, {duration(Math.max(1, Math.round(r.seconds / 60)))}
-          </p>
-        </div>
-        {sure ? (
-          <Button variant="destructive" size="sm" disabled={remove.isPending} onClick={() => remove.mutate(r.id)}>
-            Delete for good
-          </Button>
-        ) : (
-          <Button variant="ghost" size="icon" aria-label={`Delete ${r.title}`} onClick={() => setSure(true)}>
-            <Trash2 />
-          </Button>
-        )}
-      </div>
-      {r.status === "processing" && (
-        <p role="status" className="flex items-center gap-2 text-muted-foreground">
-          <Loader2 className="size-4 animate-spin" /> Writing the minutes. You can leave this page.
-        </p>
-      )}
-      {r.status === "failed" && <p className="text-destructive">{r.error}</p>}
-      {r.status === "ready" && (
-        <>
-          <WorkText text={r.minutes} />
-          <div className="grid gap-2 border-t pt-4">
-            <Button
-              size="lg"
-              disabled={followUp.isPending}
-              onClick={() => followUp.mutate(r.id, { onSuccess: (m) => router.push(`/assistant?conversation=${m.conversation_id}`) })}
-            >
-              {followUp.isPending ? <Loader2 className="animate-spin" /> : <Zap />}
-              {followUp.isPending ? "Finding every promise…" : "Get it done"}
-            </Button>
-            <p className="text-center text-sm text-muted-foreground">
-              Your promises become a plan. Everyone else&apos;s become a WhatsApp reminder. You approve each one.
-            </p>
-          </div>
-        </>
-      )}
     </section>
   );
 }

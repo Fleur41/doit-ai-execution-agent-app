@@ -281,6 +281,16 @@ export interface Recording {
   error: string | null;
 }
 
+export interface Found {
+  tasks: Task[];
+  projects: Project[];
+  meetings: Recording[];
+  /** By id, for what was not found by its title. */
+  excerpts: Record<string, string>;
+  /** There is more than is shown. */
+  more: boolean;
+}
+
 export interface SystemStatus {
   ai_enabled: boolean;
   models: { chat: string; stt: string; tts: string };
