@@ -81,7 +81,8 @@ DOIT also remembers what others owe you. Once you send the message, the promise 
 DOIT asks whether it was done, and **Remind** writes a friendly nudge for you to send.
 
 Under the minutes, **Show what was said** opens the full text of the meeting. If a speaker's name was never said, DOIT tells you
-so instead of guessing. Choose “Speaker 2” there and type who it was: the name goes into the text, the minutes and the promises. [Try it with the three-minute demo](docs/demo.md).
+so instead of guessing. Choose “Speaker 2” there and type who it was: the name goes into the text, the minutes and the promises.
+The pencil next to the title corrects the title and the minutes before you send them. [Try it with the three-minute demo](docs/demo.md).
 
 ## What you can ask
 
