@@ -1,5 +1,6 @@
 package com.fleur41.doit.ui
 
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.fleur41.doit.widget.NextWidget
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -70,7 +71,12 @@ fun Settings(app: AppModel, user: User, busy: Boolean, onBack: () -> Unit) = Pag
             }, Modifier.fillMaxWidth(), if (sure) Kind.Danger else Kind.Ghost, enabled = !busy, small = true)
         }
     }
-    if (remember { NextWidget.canAdd(context) }) Panel {
+    var canAddWidget by remember { mutableStateOf(NextWidget.canAdd(context)) }
+    LifecycleResumeEffect(Unit) { // also after Android's own window for adding it
+        canAddWidget = NextWidget.canAdd(context)
+        onPauseOrDispose {}
+    }
+    if (canAddWidget) Panel {
         Txt("Home screen widget", weight = FontWeight.SemiBold)
         Txt("Your next task, with a tick and a microphone.", size = 14, color = Palette.Muted)
         Btn("Add to home screen", { NextWidget.add(context) }, Modifier.fillMaxWidth(), Kind.Soft)
