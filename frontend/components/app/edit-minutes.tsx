@@ -38,7 +38,7 @@ export function EditMinutes({ recording: r, onDone }: { recording: Recording; on
         id={`${id}-minutes`}
         label="Minutes"
         error={save.error ? errorMessage(save.error) : undefined}
-        hint="What was said stays as it is. “Get it done” reads that, not the minutes."
+        hint="What was said stays as it is. “Get it done” follows your changes."
       >
         <Textarea
           id={`${id}-minutes`}

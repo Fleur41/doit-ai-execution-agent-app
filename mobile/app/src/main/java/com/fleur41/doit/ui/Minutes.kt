@@ -194,7 +194,7 @@ private fun EditMinutes(app: AppModel, r: Recording, onDone: () -> Unit) {
     var error by remember { mutableStateOf<String?>(null) }
     var working by remember { mutableStateOf(false) }
     Field("Title", title, { title = it.take(200) })
-    Field("Minutes", minutes, { minutes = it.take(50_000) }, lines = 6, hint = "What was said stays as it is. “Get it done” reads that, not the minutes.")
+    Field("Minutes", minutes, { minutes = it.take(50_000) }, lines = 6, hint = "What was said stays as it is. “Get it done” follows your changes.")
     Problem(error)
     Btn("Save", {
         val changed = buildMap {
