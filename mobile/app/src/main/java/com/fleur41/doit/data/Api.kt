@@ -1,11 +1,18 @@
 package com.fleur41.doit.data
 
+import android.util.Base64
 import android.util.Log
 import com.fleur41.doit.voice.MeetingFile
 import com.squareup.moshi.JsonDataException
 import com.squareup.moshi.JsonEncodingException
+import java.io.File
+import java.io.IOException
+import java.lang.reflect.Type
+import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
 import okhttp3.Authenticator
 import okhttp3.Cookie
 import okhttp3.CookieJar
@@ -17,18 +24,17 @@ import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.MediaType.Companion.toMediaTypeOrNull
 import okhttp3.MultipartBody
 import okhttp3.OkHttpClient
+import okhttp3.Request
 import okhttp3.RequestBody.Companion.asRequestBody
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.ResponseBody
 import okhttp3.ResponseBody.Companion.toResponseBody
+import okhttp3.WebSocket
+import okhttp3.WebSocketListener
 import retrofit2.Converter
 import retrofit2.Retrofit
 import retrofit2.await
 import retrofit2.converter.moshi.MoshiConverterFactory
-import java.io.File
-import java.io.IOException
-import java.lang.reflect.Type
-import java.util.concurrent.TimeUnit
 
 /** `status` is 0 when the server could not be reached at all, and -1 when its answer made no sense. */
 class ApiException(message: String, val status: Int) : IOException(message) {
@@ -96,6 +102,26 @@ class Api(private val settings: LocalSettings) {
     }
     private val http = plain.newBuilder().authenticator(renewing).build()
 
+    /** Without the interceptor, which reads answers to their end. This one has none. */
+    private val open = OkHttpClient.Builder().connectTimeout(8, TimeUnit.SECONDS).build()
+
+    /** Starts to send what the microphone hears. The access token goes first, and has to be good: there is no second try. */
+    suspend fun live(listener: WebSocketListener): WebSocket = withContext(Dispatchers.IO) {
+        val url = "${baseUrl()}/api/v1/voice/live".toHttpUrlOrNull() ?: throw ApiException("The server address is not valid.", 0)
+        val token = synchronized(this@Api) {
+            if (expiresAt(accessToken) < System.currentTimeMillis() + 30_000) keep(service(baseUrl(), plain).refresh().execute().body()!!)
+            accessToken.orEmpty()
+        }
+        open.newWebSocket(Request.Builder().url(url).build(), listener).apply { send(token) }
+    }
+
+    private fun expiresAt(token: String?): Long = try {
+        val payload = String(Base64.decode(token.orEmpty().split('.')[1], Base64.URL_SAFE))
+        (fromJson<Fields>(payload)?.get("exp") as Double).toLong() * 1000
+    } catch (_: RuntimeException) { // not a token that can be read, so get a new one
+        0
+    }
+
     private fun baseUrl() = runBlocking { settings.server.first() }
 
     private fun service(server: String, client: OkHttpClient): DoitService {
@@ -129,7 +155,7 @@ class Api(private val settings: LocalSettings) {
     }
 
     suspend fun transcribe(audio: File): Transcript =
-        call { transcribe(MultipartBody.Part.createFormData("audio", "speech.m4a", audio.asRequestBody("audio/mp4".toMediaType()))) }
+        call { transcribe(MultipartBody.Part.createFormData("audio", "speech.wav", audio.asRequestBody("audio/wav".toMediaType()))) }
 
     /** Its id lets the server recognise a recording that is sent twice. */
     suspend fun sendMeeting(meeting: MeetingFile, audio: File): Recording {

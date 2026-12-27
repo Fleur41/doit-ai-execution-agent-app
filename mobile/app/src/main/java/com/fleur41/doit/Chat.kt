@@ -16,6 +16,7 @@ import com.fleur41.doit.data.WebPage
 import com.fleur41.doit.data.body
 import com.fleur41.doit.data.openPhoto
 import com.fleur41.doit.data.takenPhoto
+import com.fleur41.doit.voice.LiveWords
 import com.fleur41.doit.voice.Recorder
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -61,7 +62,18 @@ fun followUps(messages: List<Message>): List<String> {
 class Chat(private val context: Context, private val app: AppModel, private val scope: CoroutineScope) {
     private val _state = MutableStateFlow(ChatState())
     val state: StateFlow<ChatState> = _state.asStateFlow()
-    val recorder = Recorder(context, scope, ::transcribe, app::notify)
+    private val live = LiveWords(app.api, scope)
+    val words = live.words
+    val recorder = Recorder(context, scope, live, ::transcribe, app::notify)
+
+    /** Spoken words to change before they are sent. The message box takes them once. */
+    val draft = MutableStateFlow<String?>(null)
+    private var editing = false
+
+    fun finishTalking(edit: Boolean = false) {
+        editing = edit
+        recorder.stop()
+    }
     private var work: Job? = null
 
     private val user get() = (app.session.value as? SessionState.SignedIn)?.user
@@ -175,12 +187,13 @@ class Chat(private val context: Context, private val app: AppModel, private val 
     }
 
     private fun transcribe(audio: File) {
+        val edit = editing.also { editing = false }
         _state.update { it.copy(transcribing = true) }
         work = scope.launch {
             try {
-                val heard = app.api.transcribe(audio)
+                val heard = live.finish() ?: app.api.transcribe(audio)
                 _state.update { it.copy(transcribing = false) }
-                send(heard.text, heard.language ?: user?.preferences?.language)
+                if (edit) draft.value = heard.text else send(heard.text, heard.language ?: user?.preferences?.language)
             } catch (e: ApiException) {
                 app.notify(e.message.orEmpty())
             } finally {

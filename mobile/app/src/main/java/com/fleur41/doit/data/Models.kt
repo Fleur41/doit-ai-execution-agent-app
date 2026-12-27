@@ -387,6 +387,10 @@ data class Recording(
 @JsonClass(generateAdapter = true)
 data class Transcript(val text: String, val language: String?)
 
+/** What was understood so far. The last one is `done`. */
+@JsonClass(generateAdapter = true)
+data class LiveMessage(val text: String, val language: String?, val done: Boolean)
+
 @JsonClass(generateAdapter = true)
 data class Briefing(val text: String, val language: String)
 

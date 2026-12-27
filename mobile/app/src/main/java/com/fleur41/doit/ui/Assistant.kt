@@ -41,7 +41,6 @@ import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.PhotoCamera
 import androidx.compose.material.icons.rounded.Share
-import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
@@ -74,6 +73,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.fleur41.doit.AppModel
+import com.fleur41.doit.Chat
 import com.fleur41.doit.ChatState
 import com.fleur41.doit.data.Message
 import com.fleur41.doit.data.Photo
@@ -93,6 +93,7 @@ fun Assistant(app: AppModel, user: User, busy: Boolean, onBack: () -> Unit, open
     val chat = app.chat
     val state by chat.state.collectAsState()
     val level by chat.recorder.level.collectAsState()
+    val words by chat.words.collectAsState()
     val voiceReady by app.voiceReady.collectAsState()
     val recording = level != null
     val context = LocalContext.current
@@ -105,7 +106,7 @@ fun Assistant(app: AppModel, user: User, busy: Boolean, onBack: () -> Unit, open
         if (granted) listen() else app.notify("Microphone access is off. Allow it in your phone's settings, or type instead.")
     }
     fun toggleMic() = when {
-        recording -> chat.recorder.stop()
+        recording -> chat.finishTalking()
         context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED -> listen()
         else -> permission.launch(Manifest.permission.RECORD_AUDIO)
     }
@@ -132,52 +133,59 @@ fun Assistant(app: AppModel, user: User, busy: Boolean, onBack: () -> Unit, open
                 }
             }
             Box(Modifier.weight(1f)) {
-                if (state.blank || recording) Ready(state, level, voiceReady, ::toggleMic, chat::send, app.zone(user), chat::open)
+                if (state.blank || recording) Ready(state, level, words, voiceReady, ::toggleMic, chat::send, app.zone(user), chat::open)
                 else Conversation(app, user, state, busy, voiceReady, open)
             }
             if (recording) Row(Modifier.fillMaxWidth().padding(20.dp), Arrangement.spacedBy(12.dp)) {
                 Btn("Cancel", { chat.recorder.stop(discard = true) }, kind = Kind.Soft)
-                Btn("Done talking", chat.recorder::stop, Modifier.weight(1f), icon = Icons.Rounded.Stop)
+                Btn("Edit", { chat.finishTalking(edit = true) }, kind = Kind.Soft)
+                Btn("Send", { chat.finishTalking() }, Modifier.weight(1f), icon = Icons.Rounded.ArrowUpward)
             } else {
                 if (!state.waiting) FollowUps(followUps(state.messages), chat::send)
-                Composer(state, voiceReady, ::toggleMic, { asking = true }, opening?.text.orEmpty(), chat::send)
+                Composer(chat, state, words, voiceReady, ::toggleMic, { asking = true }, opening?.text.orEmpty(), chat::send)
             }
         }
     }
 }
 
 @Composable
-private fun Ready(state: ChatState, level: Float?, voiceReady: Boolean, toggleMic: () -> Unit, send: (String) -> Unit, zone: ZoneId, resume: (String) -> Unit) = Column(
-    Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp), Arrangement.spacedBy(18.dp, Alignment.CenterVertically), Alignment.CenterHorizontally,
-) {
-    val recording = level != null
-    VoiceRing(250.dp, level, if (recording) "Stop and send" else "Speak to DOIT", voiceReady && !state.waiting, toggleMic)
-    val title = if (recording) "Listening…" else if (state.transcribing) "Writing that down…" else if (voiceReady) "Ready to listen" else "What do you want to get done?"
-    Title(title, size = 26, align = TextAlign.Center)
-    Txt(
-        if (recording) "Tap again when you're finished." else (if (voiceReady) "Tap the ring to talk, or type below." else "Voice is off, so type it below.") + " Mention how much time you have.",
-        color = Palette.Muted, align = TextAlign.Center,
-    )
-    if (recording) return@Column
-    for (example in EXAMPLES) Box(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Palette.Card).border(1.dp, Palette.Line, RoundedCornerShape(16.dp))
-            .clickable(!state.waiting, role = Role.Button) { send(example) }.padding(14.dp),
-    ) { Txt(example, size = 14) }
-    val previous = state.previous
-    if (previous.isEmpty()) return@Column
-    var listing by remember { mutableStateOf(false) }
-    Btn("Continue your last conversation", { resume(previous[0].id) }, kind = Kind.Ghost, small = true)
-    if (previous.size > 1) Btn("Past conversations", { listing = true }, kind = Kind.Ghost, small = true)
-    if (listing) Sheet("Past conversations", { listing = false }) {
-        Column(Modifier.heightIn(max = 480.dp).verticalScroll(rememberScrollState())) {
-            for (c in previous) Column(
-                Modifier.fillMaxWidth().clickable(role = Role.Button) {
-                    listing = false
-                    resume(c.id)
-                }.padding(vertical = 12.dp),
-            ) {
-                Txt(c.title, weight = FontWeight.SemiBold)
-                Txt(dueLabel(c.updatedAt, zone), size = 13, color = Palette.Muted)
+private fun Ready(state: ChatState, level: Float?, words: String, voiceReady: Boolean, toggleMic: () -> Unit, send: (String) -> Unit, zone: ZoneId, resume: (String) -> Unit) {
+    val scroll = rememberScrollState()
+    Column(
+        Modifier.fillMaxSize().verticalScroll(scroll).padding(20.dp), Arrangement.spacedBy(18.dp, Alignment.CenterVertically), Alignment.CenterHorizontally,
+    ) {
+        val recording = level != null
+        VoiceRing(250.dp, level, if (recording) "Stop and send" else "Speak to DOIT", voiceReady && !state.waiting, toggleMic)
+        val title = if (recording) "Listening…" else if (state.transcribing) "Writing that down…" else if (voiceReady) "Ready to listen" else "What do you want to get done?"
+        Title(title, size = 26, align = TextAlign.Center)
+        if (words.isNotEmpty() && (recording || state.transcribing)) {
+            LaunchedEffect(words) { scroll.animateScrollTo(scroll.maxValue) } // the newest words are at the end
+            Txt(words, size = 20, weight = FontWeight.Medium, align = TextAlign.Center)
+        } else Txt(
+            if (recording) "Say it, and your words appear here." else (if (voiceReady) "Tap the ring to talk, or type below." else "Voice is off, so type it below.") + " Mention how much time you have.",
+            color = Palette.Muted, align = TextAlign.Center,
+        )
+        if (recording) return@Column
+        for (example in EXAMPLES) Box(
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Palette.Card).border(1.dp, Palette.Line, RoundedCornerShape(16.dp))
+                .clickable(!state.waiting, role = Role.Button) { send(example) }.padding(14.dp),
+        ) { Txt(example, size = 14) }
+        val previous = state.previous
+        if (previous.isEmpty()) return@Column
+        var listing by remember { mutableStateOf(false) }
+        Btn("Continue your last conversation", { resume(previous[0].id) }, kind = Kind.Ghost, small = true)
+        if (previous.size > 1) Btn("Past conversations", { listing = true }, kind = Kind.Ghost, small = true)
+        if (listing) Sheet("Past conversations", { listing = false }) {
+            Column(Modifier.heightIn(max = 480.dp).verticalScroll(rememberScrollState())) {
+                for (c in previous) Column(
+                    Modifier.fillMaxWidth().clickable(role = Role.Button) {
+                        listing = false
+                        resume(c.id)
+                    }.padding(vertical = 12.dp),
+                ) {
+                    Txt(c.title, weight = FontWeight.SemiBold)
+                    Txt(dueLabel(c.updatedAt, zone), size = 13, color = Palette.Muted)
+                }
             }
         }
     }
@@ -263,7 +271,7 @@ private fun Said(text: String) = Box(Modifier.fillMaxWidth(), Alignment.CenterEn
 }
 
 @Composable
-private fun Composer(state: ChatState, voiceReady: Boolean, toggleMic: () -> Unit, addPhoto: () -> Unit, start: String, send: (String) -> Unit) = Row(
+private fun Composer(chat: Chat, state: ChatState, words: String, voiceReady: Boolean, toggleMic: () -> Unit, addPhoto: () -> Unit, start: String, send: (String) -> Unit) = Row(
     Modifier.padding(horizontal = 16.dp, vertical = 12.dp).fillMaxWidth().clip(RoundedCornerShape(30.dp)).background(Palette.Raised)
         .border(1.dp, Palette.Line, RoundedCornerShape(30.dp)).padding(start = if (voiceReady) 6.dp else 18.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
     Arrangement.spacedBy(8.dp), Alignment.Bottom,
@@ -273,6 +281,13 @@ private fun Composer(state: ChatState, voiceReady: Boolean, toggleMic: () -> Uni
     val typed = draft.text.isNotBlank()
     val field = remember { FocusRequester() }
     LaunchedEffect(Unit) { if (start.isNotEmpty()) field.requestFocus() }
+    val spoken by chat.draft.collectAsState()
+    LaunchedEffect(spoken) {
+        val text = listOf(draft.text.trim(), spoken ?: return@LaunchedEffect).filter { it.isNotEmpty() }.joinToString(" ").take(4000)
+        draft = TextFieldValue(text, TextRange(text.length))
+        chat.draft.value = null
+        field.requestFocus()
+    }
     if (voiceReady) Box(Modifier.size(46.dp).clip(CircleShape).clickable(!state.waiting, role = Role.Button, onClick = addPhoto), Alignment.Center) {
         Icon(Icons.Rounded.PhotoCamera, "Find tasks in a photo", tint = Palette.Muted)
     }
@@ -281,7 +296,7 @@ private fun Composer(state: ChatState, voiceReady: Boolean, toggleMic: () -> Uni
         Modifier.weight(1f).focusRequester(field).heightIn(min = 46.dp, max = 140.dp).padding(vertical = 12.dp).semantics { contentDescription = "Message" },
         textStyle = TextStyle(fontFamily = Jakarta, fontSize = 16.sp, color = Palette.Text), cursorBrush = SolidColor(Palette.Pink),
         decorationBox = { input ->
-            if (draft.text.isEmpty()) Txt(if (state.transcribing) "Writing that down…" else "Tell DOIT what you need to do", color = Palette.Muted)
+            if (draft.text.isEmpty()) Txt(if (state.transcribing) words.ifEmpty { "Writing that down…" } else "Tell DOIT what you need to do", color = Palette.Muted)
             input()
         },
     )
