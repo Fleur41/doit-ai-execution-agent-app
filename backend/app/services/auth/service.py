@@ -1,7 +1,7 @@
 import uuid
 from datetime import UTC, datetime, timedelta
 
-from sqlalchemy import select
+from sqlalchemy import delete, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -10,6 +10,7 @@ from app.core.errors import AppError, Conflict, Unauthorized
 from app.core.security import create_token, decode_token, hash_password, verify_password
 from app.models import AuthSession, User, UserPreference
 from app.schemas.auth import LoginIn, PreferencesIn, RegisterIn
+from app.services.google.client import GoogleService
 
 
 class AuthService:
@@ -54,6 +55,31 @@ class AuthService:
         if session := self.db.get(AuthSession, session_id):
             session.revoked_at = datetime.now(UTC)
             self.db.commit()
+
+    def change_password(self, user: User, access_token: str, current: str, new: str) -> None:
+        """Whoever else is signed in to this account has to sign in again."""
+        self._confirm(user, current)
+        user.password_hash = hash_password(new)
+        _, session_id = decode_token(access_token, "access")
+        self.db.execute(
+            update(AuthSession)
+            .where(AuthSession.user_id == user.id, AuthSession.id != session_id, AuthSession.revoked_at.is_(None))
+            .values(revoked_at=datetime.now(UTC))
+        )
+        self.db.commit()
+
+    def delete_account(self, user: User, password: str) -> None:
+        """Everything goes with it: each table points to the user and is cleared by the database."""
+        self._confirm(user, password)
+        GoogleService(self.db, user).disconnect()  # also withdraws the permission at Google
+        self.db.execute(delete(User).where(User.id == user.id))
+        self.db.commit()
+
+    @staticmethod
+    def _confirm(user: User, password: str) -> None:
+        # Not a 401: that would tell the apps that the sign-in has ended.
+        if not verify_password(password, user.password_hash):
+            raise AppError("That is not your current password.", code="wrong_password")
 
     def update_preferences(self, user: User, data: PreferencesIn) -> User:
         prefs = user.preferences

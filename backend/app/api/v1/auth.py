@@ -1,10 +1,19 @@
 from fastapi import APIRouter, Cookie, Request, Response
 
-from app.api.deps import CurrentUser, Db
+from app.api.deps import AccessToken, CurrentUser, Db
 from app.core.config import get_settings
 from app.core.errors import Unauthorized
 from app.core.rate_limit import hit
-from app.schemas.auth import LoginIn, PreferencesIn, ProfileIn, RegisterIn, TokenOut, UserOut
+from app.schemas.auth import (
+    DeleteAccountIn,
+    LoginIn,
+    PasswordIn,
+    PreferencesIn,
+    ProfileIn,
+    RegisterIn,
+    TokenOut,
+    UserOut,
+)
 from app.services.auth.service import AuthService
 
 router = APIRouter(tags=["auth"])
@@ -65,3 +74,18 @@ def update_profile(data: ProfileIn, user: CurrentUser, db: Db):
 @router.patch("/users/me/preferences", response_model=UserOut)
 def update_preferences(data: PreferencesIn, user: CurrentUser, db: Db):
     return AuthService(db).update_preferences(user, data)
+
+
+@router.post("/users/me/password", status_code=204)
+def change_password(data: PasswordIn, user: CurrentUser, token: AccessToken, db: Db):
+    """Signs out every other device."""
+    hit("password", str(user.id), 8, 600)
+    AuthService(db).change_password(user, token, data.current_password, data.new_password)
+
+
+@router.post("/users/me/delete", status_code=204)
+def delete_account(data: DeleteAccountIn, user: CurrentUser, response: Response, db: Db):
+    """Deletes the account and everything in it, for good."""
+    hit("password", str(user.id), 8, 600)
+    AuthService(db).delete_account(user, data.password)
+    response.delete_cookie(COOKIE, path=COOKIE_PATH)

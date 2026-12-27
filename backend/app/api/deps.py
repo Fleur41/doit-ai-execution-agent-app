@@ -19,6 +19,11 @@ def current_user(db: Db, creds: Annotated[HTTPAuthorizationCredentials | None, D
     return AuthService(db).authenticate(creds.credentials)
 
 
+def access_token(creds: Annotated[HTTPAuthorizationCredentials | None, Depends(_bearer)]) -> str:
+    return creds.credentials if creds else ""
+
+
+AccessToken = Annotated[str, Depends(access_token)]
 CurrentUser = Annotated[User, Depends(current_user)]
 Limit = Annotated[int, Query(ge=1, le=100)]
 Offset = Annotated[int, Query(ge=0)]
