@@ -25,10 +25,10 @@ def speakers(transcript: str) -> list[Speaker]:
     return [Speaker(name, shorten(said, 160, placeholder="…")) for name, said in longest.items()]
 
 
-def rename(transcript: str, minutes: str, old: str, new: str) -> tuple[str, str]:
+def rename(transcript: str, old: str, new: str) -> str:
     """What people say about each other stays as it was said: only the start of a line tells who is speaking."""
-    label = re.escape(old)
-    return (
-        re.sub(rf"(?m)^{label}(?=: )", lambda _: new, transcript),
-        re.sub(rf"(?<!\w){label}(?!\w)", lambda _: new, minutes),
-    )
+    return re.sub(rf"(?m)^{re.escape(old)}(?=: )", lambda _: new, transcript)
+
+
+def rename_everywhere(minutes: str, old: str, new: str) -> str:
+    return re.sub(rf"(?<!\w){re.escape(old)}(?!\w)", lambda _: new, minutes)

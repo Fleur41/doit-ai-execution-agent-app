@@ -126,6 +126,7 @@ class SavedMeeting(Row):
     status: str
     transcript: Long = ""
     minutes: Long = ""
+    drafted: Long | None = None
 
 
 class SavedPromise(Row):

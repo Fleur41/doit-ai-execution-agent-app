@@ -26,6 +26,7 @@ class Recording(Entity):
     job_id: Mapped[str] = mapped_column(String(100))
     transcript: Mapped[str] = mapped_column(Text, default="")
     minutes: Mapped[str] = mapped_column(Text, default="")
+    drafted: Mapped[str | None] = mapped_column(Text)  # the minutes as DOIT wrote them, once the user corrected them
     error: Mapped[str | None] = mapped_column(String(300))
     claimed_at: Mapped[datetime | None]  # a worker is busy with it since then
 

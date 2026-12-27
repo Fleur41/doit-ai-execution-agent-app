@@ -23,7 +23,7 @@ from app.models.enums import RecordingStatus, ReminderKind
 from app.repositories.base import get_owned
 from app.services.ai.promises import with_names
 from app.services.notifications.service import NotificationService
-from app.services.recordings.speakers import rename
+from app.services.recordings.speakers import rename, rename_everywhere
 from app.services.sarvam.client import AIUnavailable, SarvamService
 
 log = logging.getLogger("doit.recordings")
@@ -74,10 +74,12 @@ class RecordingService:
         self.db.commit()
 
     def edit(self, recording_id: uuid.UUID, title: str | None, minutes: str | None) -> Recording:
-        """The user's own corrections. What was said stays as it is."""
+        """The user's own corrections. What was said stays as it is, and so do the first minutes, to compare them."""
         recording = self.get(recording_id)
         if recording.status != RecordingStatus.ready:
             raise AppError("The minutes are not ready yet.", code="not_ready")
+        if minutes and recording.drafted is None:
+            recording.drafted = recording.minutes
         recording.title, recording.minutes = title or recording.title, minutes or recording.minutes
         self.db.commit()
         return recording
@@ -95,7 +97,10 @@ class RecordingService:
         if speaker not in names:
             raise AppError("That speaker has another name by now. Please open the meeting again.", code="no_speaker")
         name = next((n for n in names if n != speaker and n.casefold() == name.casefold()), name)
-        recording.transcript, recording.minutes = rename(recording.transcript, recording.minutes, speaker, name)
+        recording.transcript = rename(recording.transcript, speaker, name)
+        recording.minutes = rename_everywhere(recording.minutes, speaker, name)
+        if recording.drafted is not None:  # or the name would look like a correction
+            recording.drafted = rename_everywhere(recording.drafted, speaker, name)
         self.db.commit()
         return recording
 

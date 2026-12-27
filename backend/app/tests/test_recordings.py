@@ -13,6 +13,7 @@ from app.core.errors import AppError
 from app.db.session import new_session
 from app.main import app
 from app.models import Recording, User
+from app.services.ai.promises import corrections
 from app.services.recordings.service import GIVE_UP, RecordingService
 from app.services.recordings.speakers import speakers
 from app.services.sarvam.client import AIUnavailable, get_sarvam
@@ -364,3 +365,57 @@ def test_minutes_can_be_corrected(client, make_client, sarvam, speech):
     new = f"{URL}/{upload(client).json()['id']}"
     assert client.patch(new, json={"title": "A"}).json()["error"]["code"] == "not_ready"
     assert client.get(url).json() == seen
+
+
+def test_only_real_corrections_count():
+    def changed(now, was="To do\n- Zoë: bake by Monday\n- Ann: sweep"):
+        return [(c["was"], c["now"]) for c in corrections(Recording(drafted=was, minutes=now))]
+
+    assert changed("anything", was=None) == [] == changed("To do\n\n- Zoë: bake by Monday \n- Ann: sweep\n")
+    assert changed("To do\n- Zoë: bake by Monday") == []  # a removed line
+    assert changed("To do\n- Zoë: bake by Friday\n- Ann: sweep\n- Order the sign") == [
+        ("- Zoë: bake by Monday", "- Zoë: bake by Friday"), ("", "- Order the sign"),
+    ]
+    # A new line next to a changed one, before or after it:
+    both = [("- Zoë: bake by Monday", "- Zoë: bake by Sunday"), ("", "- Order the sign")]
+    assert changed("- Zoë: bake by Sunday\n- Order the sign", was="- Zoë: bake by Monday") == both
+    assert changed("- Order the sign\n- Zoë: bake by Sunday", was="- Zoë: bake by Monday") == both[::-1]
+
+
+def test_get_it_done_follows_the_corrections(client, sarvam, speech, db):
+    speech.said = "Speaker 1: Who bakes?\nSpeaker 2: I will bake by Monday.\nSpeaker 1: Sweep, Ann."
+    rec = ready(client, sarvam, speech)
+    url = f"{URL}/{rec['id']}"
+    db.query(Recording).update({"minutes": "- Speaker 2: bake by Monday"})
+    db.commit()
+    client.patch(url, json={"minutes": "- Speaker 2: bake by Friday"})
+    client.patch(url, json={"minutes": "- Speaker 2: bake by Sunday\n- Zoë: order the sign\n- Paint"})
+    name(client, rec, "Speaker 2", "Zoë")  # this is no correction
+    edits = [
+        {"sentence": 2, "corrections": [1, 3], "who": "Zoë", "said": "Zoë: I will bake by Sunday."},
+        {"sentence": 3, "corrections": [1], "who": "", "said": "Sweep, Ann"},  # not changed at all
+        {"sentence": 2, "corrections": [2], "who": "", "said": "I will order the sign."},
+        {"sentence": 1, "corrections": [9], "who": "", "said": "Made up"},
+        {"sentence": 99, "corrections": [1], "who": "", "said": "Made up"},
+    ]
+    sunday = utcnow().date() + timedelta(days=2)
+    mine = [promise(f"Task {n}", sentence=n, day=f"{sunday:%A} {sunday}") for n in (2, 3, 9)]
+    sarvam.replies = [text(json.dumps({"sentences": edits}))] * 2 + promises(promises=mine)[2:]
+    seen = len(sarvam.requests)
+    [plan] = client.post(f"{url}/follow-up").json()["executions"]
+    sent = [json.loads(json.loads(r.content)["messages"][1]["content"]) for r in sarvam.requests[seen:]]
+    assert sent[0]["corrections"] == [
+        {"number": 1, "was": "- Zoë: bake by Monday", "now": "- Zoë: bake by Sunday"},
+        {"number": 2, "was": "", "now": "- Zoë: order the sign"}, {"number": 3, "was": "", "now": "- Paint"},
+    ]
+    assert sent[-1]["transcript"] == [
+        "1. Speaker 1: Who bakes?", "2. Zoë: I will bake by Sunday.", "3. Speaker 1: Sweep, Ann.",
+        "4. Zoë: I will order the sign.", "5. ?: Paint",  # the second one was left out by the model
+    ]
+    tasks = {t["title"]: t for t in plan["preview"]["tasks"]}
+    assert tasks["Task 2"]["description"] == "From the meeting: “Zoë: bake by Sunday”"
+    assert tasks["Task 3"]["description"] == "From the meeting: “Sweep, Ann.”" and not tasks["Task 9"]["description"]
+    assert tasks["Task 2"]["deadline"].startswith(str(sunday))
+
+    sarvam.replies = [text("?")] * 2  # better no answer than one that leaves the corrections out
+    assert "your corrections" in client.post(f"{url}/follow-up").json()["error"]["message"]

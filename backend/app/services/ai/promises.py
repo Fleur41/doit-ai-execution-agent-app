@@ -6,14 +6,15 @@ import re
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, time, timedelta
+from difflib import SequenceMatcher
 from itertools import pairwise
 from time import monotonic
-from typing import Any
+from typing import Annotated, Any
 from zoneinfo import ZoneInfo
 
-from pydantic import BaseModel, ValidationError
+from pydantic import BaseModel, BeforeValidator, ValidationError
 
-from app.agents.prompts import NAMES_PROMPT, PROMISES_PROMPT
+from app.agents.prompts import CORRECTIONS_PROMPT, NAMES_PROMPT, PROMISES_PROMPT
 from app.core.clock import utcnow, zone
 from app.models import Recording, User
 from app.schemas.commitments import Owed
@@ -55,7 +56,7 @@ class _Promise(BaseModel):
     steps: list[str]
     minutes: int
     priority: str
-    day: date | None
+    day: Annotated[date | None, BeforeValidator(lambda v: v.split()[-1] if v else None)]  # "Friday 2027-01-01"
     before: bool
     time: str | None
 
@@ -63,6 +64,17 @@ class _Promise(BaseModel):
 class _Answer(BaseModel):
     promises: list[_Promise]
     messages: list[FollowUp]
+
+
+class _Correction(BaseModel):
+    sentence: int
+    corrections: list[int]
+    who: str
+    said: str
+
+
+class _Corrections(BaseModel):
+    sentences: list[_Correction]
 
 
 class Promises(BaseModel):
@@ -88,12 +100,24 @@ NAMES_SCHEMA = _object(
 )
 
 
+CORRECTIONS_SCHEMA = _object(
+    sentences={
+        "type": "array", "maxItems": 60,
+        "items": _object(
+            sentence={"type": "integer"}, corrections={"type": "array", "maxItems": 10, "items": {"type": "integer"}},
+            who=TEXT, said=TEXT,
+        ),
+    },
+)
+
+
 def _schema(days: list[date]) -> dict[str, Any]:
-    """The days are a fixed choice, so that the model cannot make up a date."""
+    """The days are a fixed choice, so that the model cannot make up a date. They begin with the weekday: measured on
+    sarvam-105b, a bare date was sometimes a day or two beside the weekday that was said."""
     promise = _object(
         sentence={"type": "integer"}, who=TEXT, title=TEXT, steps={"type": "array", "maxItems": 4, "items": TEXT},
         minutes={"type": "integer"}, priority={"type": "string", "enum": ["low", "medium", "high", "urgent"]},
-        day={"anyOf": [{"type": "string", "enum": [d.isoformat() for d in days]}, {"type": "null"}]},
+        day={"anyOf": [{"type": "string", "enum": [f"{d:%A} {d}" for d in days]}, {"type": "null"}]},
         before={"type": "boolean"}, time={"anyOf": [TEXT, {"type": "null"}]},
     )
     return _object(
@@ -107,7 +131,7 @@ def find_promises(sarvam: SarvamService, user: User, recording: Recording) -> Pr
     first = recording.started_at.astimezone(tz).date()
     days = [first + timedelta(days=n) for n in range(AHEAD)]
     transcript = with_names(sarvam, recording.transcript[:60_000], user)
-    sentences = _sentences(transcript)
+    sentences, quotes = _corrected(sarvam, user, _sentences(transcript), corrections(recording))
     context = {
         "user": user.full_name,
         "meeting": recording.title,
@@ -130,15 +154,95 @@ def find_promises(sarvam: SarvamService, user: User, recording: Recording) -> Pr
     owed: dict[str, list[Owed]] = {}
     for p in real:
         if p not in mine:
-            due, said = _due(p, tz), _said(p, sentences)
+            due, said = _due(p, tz), _said(p, quotes)
             promise = Owed(what=p.title.strip()[:200], quote=said, meeting=recording.title[:200], due_at=due)
             owed.setdefault(p.who.strip().casefold(), []).append(promise)
     return Promises(
-        mine=tidy([_draft(n, p, tz, sentences) for n, p in enumerate(mine, 1)]),
+        mine=tidy([_draft(n, p, tz, quotes) for n, p in enumerate(mine, 1)]),
         unclear=[p.title for p in mine if _nobody(p.who)],
         others=_one_each(found.messages, owed),
         nameless=[p.title for p in real if p.who.casefold().startswith("speaker")][:5],
     )
+
+
+def _corrected(
+    sarvam: SarvamService, user: User, sentences: list[tuple[str, str]], changed: list[dict[str, str]]
+) -> tuple[list[tuple[str, str]], list[tuple[str, str]]]:
+    """The sentences as they should have been said, and what to quote for each: the user's own line if it was corrected.
+    This is a step of its own. Measured on sarvam-105b: given the corrections while it looks for the promises, the model
+    often keeps the old day, or loses other promises."""
+    if not changed:
+        return sentences, sentences
+    context = {
+        "transcript": [f"{n}. {who}: {said}" for n, (who, said) in enumerate(sentences, 1)],
+        "corrections": [{"number": n} | c for n, c in enumerate(changed, 1)],
+    }
+    messages = [
+        {"role": "system", "content": CORRECTIONS_PROMPT.format(user=user.full_name)},
+        {"role": "user", "content": json.dumps(context, ensure_ascii=False)},
+    ]
+    answers = _ask_twice(sarvam, messages, CORRECTIONS_SCHEMA, _Corrections, 600 + 200 * len(changed))
+    if not answers:
+        raise AIUnavailable("The assistant could not read your corrections to this meeting. Please try again.")
+    result = [*zip(sentences, sentences, strict=True)]  # each one with its quote
+    people = {who for who, _ in sentences} | {user.full_name, user.full_name.split()[0]}
+    done: set[int] = set()
+    # The second answer only counts for what the first one left out.
+    for answer in sorted(answers, key=lambda a: -len({n for s in a.sentences for n in s.corrections})):
+        before = {*done}
+        for s in answer.sentences:
+            numbers = [n for n in s.corrections if 1 <= n <= len(changed)]
+            # An added line is a sentence of its own. The model may say it is part of another one, and then forget it.
+            numbers = [n for n in numbers if changed[n - 1]["was"]] or numbers
+            numbers = [n for n in numbers if n not in before]
+            who = s.who.strip()
+            said = " ".join(s.said.split()).removeprefix(f"{who}: ")
+            if not numbers or not said:
+                continue
+            quote = " ".join(_bare(changed[n - 1]["now"]) for n in numbers)
+            if not any(changed[n - 1]["was"] for n in numbers):  # an added line never takes the place of a sentence
+                named = quote.partition(": ")[0]
+                result.append(((who or (named if named in people else "?"), said), (who, quote)))
+            elif 1 <= s.sentence <= len(sentences):
+                old_who, old = sentences[s.sentence - 1]
+                who = who or old_who
+                if (who, said.rstrip(".")) == (old_who, old.rstrip(".")):
+                    continue  # nothing was corrected here, so it keeps its own quote
+                result[s.sentence - 1] = (who, said), (who, quote)
+            else:
+                continue
+            done.update(numbers)
+    for n, c in enumerate(changed, 1):
+        if n not in done and not c["was"]:
+            who, colon, said = _bare(c["now"]).partition(": ")
+            result.append(((who, said) if colon else ("?", who), ("", _bare(c["now"]))))
+    return [said for said, _ in result], [quote for _, quote in result]
+
+
+def _bare(line: str) -> str:
+    return line.lstrip("-•* ")
+
+
+def corrections(recording: Recording) -> list[dict[str, str]]:
+    """The lines of the minutes that the user changed or added. A line they removed may only have been too long to send,
+    so it says nothing about the promise."""
+    if recording.drafted is None:
+        return []
+    old, new = ([x.strip() for x in text.splitlines() if x.strip()] for text in (recording.drafted, recording.minutes))
+    changed: list[tuple[str, str]] = []
+    for kind, a, b, c, d in SequenceMatcher(None, old, new, autojunk=False).get_opcodes():
+        if kind == "replace" and b - a == d - c:
+            changed += zip(old[a:b], new[c:d], strict=True)
+        elif kind in ("replace", "insert"):
+            changed += [(_most_like(now, old[a:b][:40]), now) for now in new[c:d][:40]]
+    return [{"was": was[:1000], "now": now[:1000]} for was, now in changed[:40]]
+
+
+def _most_like(line: str, others: list[str]) -> str:
+    """The line that this one was made from, or nothing if it is a new one."""
+    alike = [(SequenceMatcher(None, line, other, autojunk=False).ratio(), other) for other in others]
+    ratio, other = max(alike, default=(0, ""))
+    return other if ratio > 0.6 else ""
 
 
 def _ask_twice[T: BaseModel](
