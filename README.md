@@ -210,6 +210,8 @@ and Jetpack Compose; Docker and GitHub Actions. The [architecture notes](docs/ar
 - **Google access is narrow.** DOIT can send email and use calendar events. It cannot read your email. The access token is stored
   encrypted.
 - **Recordings are not kept.** Sarvam AI receives the audio to write it down, and DOIT stores only the text.
+- **You can leave.** Settings lets you change your password, which signs out your other devices, and delete your account with
+  everything in it.
 - **Your contact list stays on the phone.** The app looks a person up there and never uploads the list.
 - **What the AI sees.** Your messages, tasks and plans go to Sarvam AI. If a calendar is connected, so do the titles, times and
   places of your next two weeks.
