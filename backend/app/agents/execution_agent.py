@@ -63,6 +63,17 @@ def _only_a_link(text: str) -> str | None:
         return None
 
 
+def _redated(before: list[TaskDraft], after: list[TaskDraft]) -> list[TaskDraft]:
+    """A deadline that the user chose no longer comes from what was said."""
+    known = {t.ref: t.deadline for t in before}
+    chosen = [t for t in after if t.deadline != known.get(t.ref)]
+    for t in chosen:
+        if t.deadline and t.deadline <= utcnow():
+            message = f"The deadline of “{t.title}” has already passed. Choose a later one."
+            raise AppError(message, code="deadline_passed")
+    return [t.model_copy(update={"due_words": ""}) if t in chosen else t for t in after]
+
+
 class ExecutionAgent:
     def __init__(self, db: Session, user: User, sarvam: SarvamService):
         self.db, self.user, self.sarvam = db, user, sarvam
@@ -425,8 +436,9 @@ class ExecutionAgent:
             raise AppError("This suggestion cannot be edited.", code="not_editable")
         before = PlanDrafts.model_validate(execution.arguments)
         project = before.project if data.project is None else data.project
+        tasks = tidy(_redated(before.tasks, data.tasks))
         args = before.model_copy(
-            update={"tasks": tidy(data.tasks), "available_minutes": data.available_minutes, "project": project}
+            update={"tasks": tasks, "available_minutes": data.available_minutes, "project": project}
         )
         schedule = schedule_drafts(PlannerService(self.db, self.user, args.busy), args)
         execution.arguments = args.model_dump(mode="json")

@@ -3,7 +3,7 @@
 import io
 import json
 import uuid
-from datetime import UTC, date, timedelta
+from datetime import UTC, date, datetime, timedelta
 from typing import get_args
 
 import httpx
@@ -494,3 +494,30 @@ def test_the_words_behind_a_date_are_shown(client, sarvam, speech):
     assert edited["preview"]["tasks"][0]["due_words"] == "Before Friday"
     assert decide(client, plan).json()["status"] == "executed"
     assert decide(client, message).json()["status"] == "executed"
+
+
+def test_a_wrong_date_is_changed_before_approval(client, sarvam, speech):
+    speech.said = "Speaker 1: I will bake before Friday, sweep by Monday, and paint."
+    rec = ready(client, sarvam, speech)
+    sarvam.replies = promises(
+        promise("Bake", day="Friday", before=True, when="before Friday"),
+        promise("Sweep", day="Monday", when="by Monday"), promise("Paint"),
+    )
+    [plan] = client.post(f"{URL}/{rec['id']}/follow-up").json()["executions"]
+    url, tasks = f"/api/v1/agent/executions/{plan['id']}", plan["preview"]["tasks"]
+
+    def edit(*deadlines):
+        changed = [t | {"deadline": d} for t, d in zip(tasks, deadlines, strict=True)]
+        return client.patch(url, json={"tasks": changed, "available_minutes": 240})
+
+    late = edit("2020-01-01T12:00:00Z", tasks[1]["deadline"], None)
+    assert late.status_code == 400 and "“Bake” has already passed" in late.json()["error"]["message"]
+
+    chosen = (utcnow() + timedelta(days=9)).replace(microsecond=0).isoformat()
+    bake, sweep, paint = edit(chosen, tasks[1]["deadline"], chosen).json()["preview"]["tasks"]
+    assert (bake["due_words"], sweep["due_words"]) == ("", "by Monday")  # the user's own date is not from the meeting
+    assert edit(chosen, None, chosen).json()["preview"]["tasks"][1]["deadline"] is None
+    assert decide(client, plan).json()["status"] == "executed"
+    saved = {t["title"]: t["deadline"] for t in client.get("/api/v1/tasks").json()["items"]}
+    assert saved["Sweep"] is None
+    assert {datetime.fromisoformat(saved[t]) for t in ("Bake", "Paint")} == {datetime.fromisoformat(chosen)}
