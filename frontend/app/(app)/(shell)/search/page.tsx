@@ -62,7 +62,7 @@ function Finder() {
           <Button onClick={() => refetch()}>Try again</Button>
         </div>
       ) : data ? (
-        <Results found={data} />
+        <Results found={data} words={q} />
       ) : (
         <Skeleton className="h-64 rounded-2xl" />
       )}
@@ -70,7 +70,7 @@ function Finder() {
   );
 }
 
-function Results({ found }: { found: Found }) {
+function Results({ found, words }: { found: Found; words: string }) {
   const { data: projects = [] } = useProjects();
   const { timezone } = useUser().preferences;
   const [editing, setEditing] = useState<Task | null>(null);
@@ -124,7 +124,7 @@ function Results({ found }: { found: Found }) {
         <Group title="Conversations">
           {found.conversations.map((c) => (
             <li key={c.id}>
-              <Link href={`/assistant?conversation=${c.id}`} className="flex items-center gap-3 px-4 py-3 hover:bg-muted">
+              <Link href={`/assistant?${new URLSearchParams({ conversation: c.id, ...(found.places[c.id] && { message: found.places[c.id], q: words }) })}`} className="flex items-center gap-3 px-4 py-3 hover:bg-muted">
                 <MessageCircle className="size-5 shrink-0 text-primary" aria-hidden />
                 <span className="min-w-0">
                   <span className="block font-medium break-words">{c.title}</span>

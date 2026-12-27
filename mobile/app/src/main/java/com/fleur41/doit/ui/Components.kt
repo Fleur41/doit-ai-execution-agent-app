@@ -60,7 +60,9 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
@@ -80,6 +82,17 @@ fun Txt(
     align: TextAlign = TextAlign.Start,
     style: TextStyle = TextStyle.Default,
 ) = Text(text, modifier, color, fontSize = size.sp, lineHeight = (size * 1.38).sp, fontWeight = weight, fontFamily = Jakarta, textAlign = align, style = style)
+
+/** With one part marked, such as what a search found. */
+@Composable
+fun Marked(text: String, part: IntRange?, mark: Color, modifier: Modifier = Modifier, size: Int = 15, weight: FontWeight = FontWeight.Normal, color: Color = Palette.Text, onPlaced: (top: Int) -> Unit) = Text(
+    buildAnnotatedString {
+        append(text)
+        if (part != null) addStyle(SpanStyle(background = mark), part.first, part.last + 1)
+    },
+    modifier, color, fontSize = size.sp, lineHeight = (size * 1.38).sp, fontWeight = weight, fontFamily = Jakarta, style = TextStyle.Default,
+    onTextLayout = { onPlaced(it.getLineTop(it.getLineForOffset(part?.first ?: 0)).toInt()) },
+)
 
 @Composable
 fun Title(text: String, modifier: Modifier = Modifier, size: Int = 28, align: TextAlign = TextAlign.Start) =

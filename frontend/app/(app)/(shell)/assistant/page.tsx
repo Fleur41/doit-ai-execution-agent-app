@@ -22,6 +22,7 @@ import { api, errorMessage, request } from "@/lib/api";
 import { takeHandOff } from "@/lib/handoff";
 import type { Heard } from "@/lib/live-words";
 import { smallPhoto } from "@/lib/photo";
+import { sentenceWith } from "@/lib/sentence";
 import {
   messagesKey,
   useConversations,
@@ -73,7 +74,11 @@ function Assistant() {
   const prefs = useUser().preferences;
   const client = useQueryClient();
   const refresh = useRefreshWork();
-  const [conversation, setConversation] = useState<string | null>(useSearchParams().get("conversation"));
+  const params = useSearchParams();
+  const [conversation, setConversation] = useState<string | null>(params.get("conversation"));
+  /** The message that a search found. The conversation opens there, instead of at its end. */
+  const [wanted, setWanted] = useState(params.get("message"));
+  const words = params.get("q")?.split(/\s+/).filter(Boolean) ?? [];
   const [draft, setDraft] = useState("");
   const [transcribing, setTranscribing] = useState(false);
   /** By conversation, to compare with the tasks that were found. Only until the page is left. */
@@ -87,18 +92,22 @@ function Assistant() {
     below.current = document.documentElement.scrollHeight - window.scrollY;
   });
   /** Old messages are not news, so a screen reader does not read them all out. */
-  const [quiet, setQuiet] = useState(false);
+  const [quiet, setQuiet] = useState(!!wanted);
   const { data: conversations } = useConversations();
   const { data: plan } = usePlanDay();
   const { state: speech, speak, stop: stopSpeaking } = useSpeaker();
   const latest = useRef<HTMLLIElement>(null);
+  const found = useRef<HTMLLIElement>(null);
   const picker = useRef<HTMLInputElement>(null);
   const box = useRef<HTMLTextAreaElement>(null);
   /** The words go into the box, to change them before they are sent. */
   const editing = useRef(false);
 
   const send = useMutation({
-    onMutate: () => setQuiet(false),
+    onMutate: () => {
+      setQuiet(false);
+      setWanted(null);
+    },
     mutationFn: async (m: Outgoing): Promise<Message> => {
       if (!m.photo) return api.post("/agent/messages", { content: m.content, conversation_id: conversation, client_id: m.clientId });
       const body = new FormData();
@@ -187,10 +196,23 @@ function Assistant() {
     earlier.mutate(first);
   };
 
+  const arrived = !!wanted && !!messages?.some((m) => m.id === wanted);
+  const seeking = !!wanted && (!messages || arrived || !!thread?.more);
+  const { mutate: loadEarlier } = earlier;
   useEffect(() => {
+    if (first && seeking && !arrived) loadEarlier(first); // again for each page, until it is there
+  }, [first, seeking, arrived, loadEarlier]);
+  useEffect(() => {
+    if (!arrived || !found.current) return;
+    (found.current.querySelector("mark") ?? found.current).scrollIntoView({ behavior: "instant", block: "center" });
+    found.current.focus({ preventScroll: true }); // a screen reader goes on from there
+  }, [arrived]);
+
+  useEffect(() => {
+    if (seeking) return;
     // Bring the newest exchange to the top, so a long proposal is read from its beginning.
     latest.current?.scrollIntoView({ behavior: "smooth", block: "start" });
-  }, [last, send.isPending]);
+  }, [last, send.isPending, seeking]);
 
   const busy = send.isPending || transcribing;
   const voiceReady = !!status?.ai_enabled;
@@ -198,6 +220,7 @@ function Assistant() {
   const reset = (id: string | null) => {
     stopSpeaking();
     send.reset();
+    setWanted(null);
     setConversation(id);
   };
   const sendPhoto = async (file: File) => {
@@ -291,16 +314,18 @@ function Assistant() {
             {messages?.map((m, i) => (
               <motion.li
                 key={m.id}
-                ref={i === messages.length - 2 && !send.isPending ? latest : undefined} initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }}
-                className="grid scroll-mt-20 gap-3"
+                ref={m.id === wanted ? found : i === messages.length - 2 && !send.isPending ? latest : undefined}
+                tabIndex={m.id === wanted ? -1 : undefined}
+                initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }}
+                className="grid scroll-mt-20 gap-3 outline-none"
               >
                 {m.role === "user" ? (
-                  i === 0 && photos[m.conversation_id] ? <Shown url={photos[m.conversation_id]} /> : <Said>{m.content}</Said>
+                  i === 0 && photos[m.conversation_id] ? <Shown url={photos[m.conversation_id]} /> : <Said>{m.id === wanted ? <Marked text={m.content} words={words} /> : m.content}</Said>
                 ) : (
                   <>
                     <div className="flex items-start gap-3">
                       <span className="fill-accent-gradient mt-0.5 size-6 shrink-0 rounded-full" aria-hidden />
-                      <p className="flex-1 whitespace-pre-wrap">{m.content}</p>
+                      <p className="flex-1 whitespace-pre-wrap">{m.id === wanted ? <Marked text={m.content} words={words} /> : m.content}</p>
                       <Button
                         variant="ghost"
                         size="icon-sm"
@@ -477,6 +502,18 @@ function Assistant() {
 function Shown({ url }: { url: string }) {
   // eslint-disable-next-line @next/next/no-img-element -- a picture from this computer
   return <img src={url} alt="Your photo" className="ml-auto max-h-72 max-w-[85%] rounded-3xl rounded-br-md" />;
+}
+
+/** The text with the sentence that a search found. */
+function Marked({ text, words }: { text: string; words: string[] }) {
+  const [start, end] = sentenceWith(text, words) ?? [0, 0];
+  return (
+    <>
+      {text.slice(0, start)}
+      {end > 0 && <mark className="rounded-sm bg-amber-200 px-0.5 text-neutral-900">{text.slice(start, end)}</mark>}
+      {text.slice(end)}
+    </>
+  );
 }
 
 function Said({ children }: { children: React.ReactNode }) {

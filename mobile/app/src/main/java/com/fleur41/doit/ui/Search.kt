@@ -85,7 +85,7 @@ fun Search(app: AppModel, user: User, busy: Boolean, onBack: () -> Unit, open: (
     if (f.conversations.isNotEmpty()) Title("Conversations", size = 18)
     for (c in f.conversations) key(c.id) {
         Panel(Modifier.clip(RoundedCornerShape(24.dp)).clickable(onClickLabel = "Open the conversation", role = Role.Button) {
-            app.chat.open(c.id)
+            app.chat.open(c.id, f.places[c.id], words.split(Regex("\\s+")))
             open("assistant")
         }) { Hit(Icons.AutoMirrored.Rounded.Chat, c.title, dueLabel(c.updatedAt, zone), f.excerpts[c.id]) }
     }

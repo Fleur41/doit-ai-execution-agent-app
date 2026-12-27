@@ -294,6 +294,8 @@ export interface Found {
   conversations: Conversation[];
   /** By id, for what was not found by its title. */
   excerpts: Record<string, string>;
+  /** By conversation, the message that the excerpt is from. */
+  places: Record<string, string>;
   /** There is more than is shown. */
   more: boolean;
 }

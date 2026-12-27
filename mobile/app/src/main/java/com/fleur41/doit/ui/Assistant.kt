@@ -49,6 +49,10 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import com.fleur41.doit.data.sentenceWith
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -140,7 +144,8 @@ fun Assistant(app: AppModel, user: User, busy: Boolean, onBack: () -> Unit, open
                 }
             }
             Box(Modifier.weight(1f)) {
-                if (state.blank || recording) Ready(state, level, words, voiceReady, ::toggleMic, chat::send, app.zone(user), chat::open)
+                if (state.opening && !recording) Loading()
+                else if (state.blank || recording) Ready(state, level, words, voiceReady, ::toggleMic, chat::send, app.zone(user), chat::open)
                 else Conversation(app, user, state, busy, voiceReady, open)
             }
             if (recording) Row(Modifier.fillMaxWidth().padding(20.dp), Arrangement.spacedBy(12.dp)) {
@@ -211,7 +216,11 @@ private fun Conversation(app: AppModel, user: User, state: ChatState, busy: Bool
         if (at > 0) list.scrollToItem(at + above)
         topmost = first
     }
-    LaunchedEffect(state.messages.lastOrNull()?.id, state.sending) {
+    var sentence by remember { mutableIntStateOf(0) } // how far down in its message the found sentence is
+    val margin = with(LocalDensity.current) { 120.dp.roundToPx() }
+    LaunchedEffect(state.messages.lastOrNull()?.id, state.sending, sentence) {
+        val found = if (state.wanted == null) -1 else state.messages.indexOfFirst { it.id == state.wanted }
+        if (found >= 0) return@LaunchedEffect list.scrollToItem(found + above, sentence - margin)
         // Bring the newest exchange to the top, so a long proposal is read from its beginning.
         val newest = if (state.sending != null) state.messages.size else state.messages.indexOfLast { it.role == "user" }
         if (newest >= 0) list.animateScrollToItem(newest + above)
@@ -222,9 +231,12 @@ private fun Conversation(app: AppModel, user: User, state: ChatState, busy: Bool
         }
         items(state.messages, Message::id) { m ->
             if (m.role == "user" && m.id == state.messages.first().id && state.photo != null) Shown(state.photo)
-            else if (m.role == "user") Said(m.content) else Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            else if (m.role == "user") Said(m.content, state.words.takeIf { m.id == state.wanted }) { sentence = it } else Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
                 Column {
-                    SelectionContainer { Txt(m.content, size = 16) }
+                    SelectionContainer {
+                        if (m.id == state.wanted) Marked(m.content, sentenceWith(m.content, state.words), Palette.Violet.copy(alpha = 0.4f), size = 16) { sentence = it }
+                        else Txt(m.content, size = 16)
+                    }
                     Row(Modifier.offset(x = (-12).dp)) { // lines the first icon up with the text
                         ReplyAction(Icons.Rounded.ContentCopy, "Copy") { copyText(app, context, m.content) }
                         ReplyAction(Icons.Rounded.Share, "Share") { shareText(context, m.content) }
@@ -281,11 +293,10 @@ private fun Shown(photo: Photo) = Box(Modifier.fillMaxWidth(), Alignment.CenterE
 }
 
 @Composable
-private fun Said(text: String) = Box(Modifier.fillMaxWidth(), Alignment.CenterEnd) {
-    Txt(
-        text, Modifier.widthIn(max = 310.dp).clip(RoundedCornerShape(22.dp, 22.dp, 6.dp, 22.dp)).background(Palette.Accent).padding(horizontal = 16.dp, vertical = 12.dp),
-        weight = FontWeight.Medium, color = Palette.OnAccent,
-    )
+private fun Said(text: String, words: List<String>? = null, onPlaced: (Int) -> Unit = {}) = Box(Modifier.fillMaxWidth(), Alignment.CenterEnd) {
+    val bubble = Modifier.widthIn(max = 310.dp).clip(RoundedCornerShape(22.dp, 22.dp, 6.dp, 22.dp)).background(Palette.Accent).padding(horizontal = 16.dp, vertical = 12.dp)
+    if (words == null) Txt(text, bubble, weight = FontWeight.Medium, color = Palette.OnAccent)
+    else Marked(text, sentenceWith(text, words), Color.Black.copy(alpha = 0.35f), bubble, weight = FontWeight.Medium, color = Palette.OnAccent, onPlaced = onPlaced)
 }
 
 @Composable

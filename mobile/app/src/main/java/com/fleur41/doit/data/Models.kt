@@ -414,6 +414,7 @@ data class Recording(
 data class Found(
     val tasks: List<Task>, val projects: List<Project>, val meetings: List<Recording>, val excerpts: Map<String, String>, val more: Boolean,
     val conversations: List<Conversation> = emptyList(), // missing on an older server
+    val places: Map<String, String> = emptyMap(), // by conversation, the message that the excerpt is from
 ) {
     val none get() = tasks.isEmpty() && projects.isEmpty() && meetings.isEmpty() && conversations.isEmpty()
 }

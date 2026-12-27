@@ -41,6 +41,9 @@ data class ChatState(
     val photo: Photo? = null, // what this conversation started with, to compare with the tasks that were found
     val more: Boolean = false, // there are messages before the first one
     val loadingEarlier: Boolean = false,
+    val opening: Boolean = false,
+    val wanted: String? = null, // the message that a search found, to open the conversation there
+    val words: List<String> = emptyList(), // what the search was for
 ) {
     val waiting get() = transcribing || (sending != null && error == null)
     val blank get() = messages.isEmpty() && sending == null
@@ -150,10 +153,10 @@ class Chat(private val context: Context, private val app: AppModel, private val 
         _state.value = ChatState()
     }
 
-    /** Opens a conversation, or a blank one when `id` is null. */
-    fun open(id: String?) {
+    /** Opens a conversation, or a blank one when `id` is null. With `at`, as far back as that message. */
+    fun open(id: String?, at: String? = null, words: List<String> = emptyList()) {
         forget()
-        _state.value = ChatState(conversation = id)
+        _state.value = ChatState(conversation = id, opening = id != null)
         if (user == null) return
         work = scope.launch {
             try {
@@ -162,9 +165,15 @@ class Chat(private val context: Context, private val app: AppModel, private val 
                     _state.update { it.copy(previous = previous) }
                 } else {
                     val messages = app.api.call { messages(id) }
-                    _state.update { it.copy(messages = messages, more = messages.size == MESSAGES) }
+                    var loaded = ChatState(id, messages, more = messages.size == MESSAGES)
+                    while (at != null && loaded.more && loaded.messages.none { it.id == at }) {
+                        val first = loaded.messages.first().id
+                        loaded = loaded.withEarlier(first, app.api.call { messages(id, first) })
+                    }
+                    _state.value = loaded.copy(wanted = at?.takeIf { loaded.messages.any { m -> m.id == at } }, words = words)
                 }
             } catch (e: ApiException) {
+                _state.update { it.copy(opening = false) }
                 app.notify(e.message.orEmpty())
             }
         }
@@ -196,7 +205,7 @@ class Chat(private val context: Context, private val app: AppModel, private val 
     }
 
     private fun deliver(message: Outgoing) {
-        _state.update { it.copy(sending = message, error = null) }
+        _state.update { it.copy(sending = message, error = null, wanted = null) }
         work = scope.launch {
             try {
                 val reply = if (message.photo != null) app.api.sendPhoto(message.photo, message.id)

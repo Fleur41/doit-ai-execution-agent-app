@@ -132,3 +132,8 @@ fun reviewFacts(r: Review, locale: Locale = Locale.getDefault()): List<String> {
         r.bestDay?.let { "Most done on ${it.dayOfWeek.getDisplayName(TextStyle.FULL, locale)}" },
     )
 }
+
+/** Where the sentence with the most of the words is, or null when it has none of them. */
+fun sentenceWith(text: String, words: List<String>): IntRange? =
+    Regex("\\S[^\\n]*?(?:[.!?।]+(?=\\s|$)|(?=\\n|$))").findAll(text).map { m -> m.range to words.count { m.value.contains(it, ignoreCase = true) } }
+        .filter { it.second > 0 }.maxByOrNull { it.second }?.first

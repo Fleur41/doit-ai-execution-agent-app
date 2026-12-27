@@ -3,6 +3,7 @@ package com.fleur41.doit
 import com.fleur41.doit.data.Execution
 import com.fleur41.doit.data.ExecutionStatus
 import com.fleur41.doit.data.Message
+import com.fleur41.doit.data.sentenceWith
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -39,5 +40,15 @@ class ChatTest {
         assertEquals(both, both.withEarlier("150", page(50..149))) // asked before something else was opened
         val old = latest.withEarlier("150", page(150..249)) // a server that knows no pages
         assertEquals(latest.messages to false, old.messages to old.more)
+    }
+
+    @Test
+    fun theSentenceWithMostWordsIsMarked() {
+        fun marked(text: String, vararg words: String) = sentenceWith(text, words.toList())?.let(text::substring)
+        val text = "Book the hall. The florist is Zawadi, at 9.30 sharp!\nCall the florist"
+        assertEquals("The florist is Zawadi, at 9.30 sharp!", marked(text, "FLORIST"))
+        assertEquals("Call the florist", marked(text, "florist", "call"))
+        assertEquals("यह दूसरा है।", marked("पहला। यह दूसरा है। तीसरा", "दूसरा"))
+        assertEquals(null, marked(text, "zebra"))
     }
 }
