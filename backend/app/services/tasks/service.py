@@ -41,7 +41,7 @@ class TaskService:
         status = changes.pop("status", None)
         self._check_project(changes.get("project_id"))
         for key, value in changes.items():
-            if value is not None or key in ("deadline", "project_id"):
+            if value is not None or key in ("deadline", "project_id", "link"):
                 setattr(task, key, value)
         if steps is not None:
             done = {s.title for s in task.steps if s.is_done}

@@ -9,7 +9,7 @@ from collections.abc import Sequence
 from datetime import timedelta
 from typing import Any
 
-from pydantic import ValidationError
+from pydantic import TypeAdapter, ValidationError
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -30,14 +30,16 @@ from app.agents.tools import (
 from app.core.clock import localize, utcnow, zone
 from app.core.config import get_settings
 from app.core.errors import AppError, Conflict
-from app.models import AgentExecution, Commitment, Conversation, DailyPlan, Message, Recording, User
-from app.models.enums import ExecutionStatus, MessageRole, PlanStatus
+from app.models import AgentExecution, Commitment, Conversation, DailyPlan, Message, Recording, Task, User
+from app.models.enums import OPEN_STATUSES, ExecutionStatus, MessageRole, PlanStatus
 from app.repositories.base import get_owned
 from app.repositories.tasks import TaskRepository
 from app.schemas.agent import ApproveIn, DraftEdit, MessageIn
+from app.schemas.common import Link
 from app.schemas.planner import TaskDraft
 from app.services.ai.basic_planner import basic_drafts, parse_minutes
 from app.services.ai.goal_planner import tidy
+from app.services.ai.links import save_page
 from app.services.ai.photo import InPhoto, read_photo
 from app.services.ai.promises import Promises, days_needed, find_promises
 from app.services.commitments.service import CommitmentService
@@ -50,6 +52,17 @@ from app.services.sarvam.client import AIUnavailable, ChatResult, SarvamService,
 log = logging.getLogger("doit.agent")
 
 
+def _only_a_link(text: str) -> str | None:
+    """A message that is nothing but a web address means "save this page"."""
+    text = text.strip()
+    if not re.fullmatch(r"(https?://|www\.)\S+", text, re.I):
+        return None
+    try:
+        return TypeAdapter(Link).validate_python(text if "://" in text else f"https://{text}")
+    except ValidationError:
+        return None
+
+
 class ExecutionAgent:
     def __init__(self, db: Session, user: User, sarvam: SarvamService):
         self.db, self.user, self.sarvam = db, user, sarvam
@@ -59,6 +72,8 @@ class ExecutionAgent:
     # --- conversation ---------------------------------------------------------------------------------------
 
     def handle(self, data: MessageIn) -> Message:
+        if url := _only_a_link(data.content):
+            return self.from_link(url, data.client_id)
         self.ctx.calendar = merge(data.calendar, self.ctx.google.events())
         if data.conversation_id:
             conversation = get_owned(self.db, Conversation, self.user.id, data.conversation_id)
@@ -120,22 +135,40 @@ class ExecutionAgent:
 
     def from_photo(self, photo: bytes, client_id: uuid.UUID) -> Message:
         """The tasks on a list or a whiteboard become a plan, which waits for approval. The photo itself is not kept."""
-        sent = select(Message.id).where(Message.user_id == self.user.id, Message.client_id == client_id)
-        if self.db.scalar(sent):
+        if self._sent(client_id):
             return self._earlier_reply(client_id)
         self.db.commit()  # never hold a transaction open while waiting for the model
         found = read_photo(self.sarvam, self.user, photo)
         self.ctx.calendar = self.ctx.google.events()
         project = found.goal if len(found.tasks) > 1 else ""
         plan = propose_drafts(self.ctx, found.tasks, None, days_needed(found.tasks, self.user), project=project)
-        try:
-            return self._start_conversation(
-                f"Photo: {found.goal}" if found.goal else "Tasks from a photo", self._seen(found),
-                [("plan_goals", plan)], client_id, self.settings.sarvam_vision_model,
-            )
-        except IntegrityError:  # sent twice at the same time
-            self.db.rollback()
+        return self._start_conversation(
+            f"Photo: {found.goal}" if found.goal else "Tasks from a photo", self._seen(found), [("plan_goals", plan)],
+            client_id, self.settings.sarvam_vision_model,
+        )
+
+    def from_link(self, url: str, client_id: uuid.UUID, title: str = "") -> Message:
+        """A saved web page becomes one task, to read it or to do what it is about. It waits for approval."""
+        if self._sent(client_id):
             return self._earlier_reply(client_id)
+        self.db.commit()  # never hold a transaction open while waiting for a website or the model
+        page = save_page(self.sarvam, self.user, url, title)
+        task = page.task
+        text = task.description if page.opened else "I could not open that page, so I only know its address."
+        mine = select(Task.title).where(
+            Task.user_id == self.user.id, Task.link == task.link, Task.status.in_(OPEN_STATUSES)
+        )
+        if already := self.db.scalar(mine.limit(1)):
+            text += f" You already saved it, as “{already}”."
+        text = f"{text} Shall I add this to your tasks?".strip()
+        proposal: Proposal = TOOLS["create_task"].run(self.ctx, task)  # type: ignore[assignment]
+        return self._start_conversation(
+            task.title, text, [("create_task", proposal)], client_id, None if page.by_ai else "basic", url,
+        )
+
+    def _sent(self, client_id: uuid.UUID) -> bool:
+        mine = select(Message.id).where(Message.user_id == self.user.id, Message.client_id == client_id)
+        return self.db.scalar(mine) is not None
 
     @staticmethod
     def _seen(found: InPhoto) -> str:
@@ -183,22 +216,29 @@ class ExecutionAgent:
 
     def _start_conversation(
         self, title: str, text: str, proposals: Sequence[tuple[str, Proposal]], client_id: uuid.UUID | None = None,
-        engine: str | None = None,
+        engine: str | None = None, question: str | None = None,
     ) -> Message:
-        """Suggestions that started with a button rather than with a message."""
+        """Suggestions that started with a button, a photo or a link rather than with a request."""
         conversation = Conversation(user_id=self.user.id, title=title[:80], updated_at=utcnow())
         self.db.add(conversation)
         self.db.flush()
         common = {"user_id": self.user.id, "conversation_id": conversation.id}
-        question = Message(
-            **common, client_id=client_id or uuid.uuid4(), role=MessageRole.user, content=title, created_at=utcnow()
+        asked = Message(
+            **common, client_id=client_id or uuid.uuid4(), role=MessageRole.user, content=question or title,
+            created_at=utcnow(),
         )
         reply = Message(
             **common, role=MessageRole.assistant, content=text, engine=engine or self.settings.sarvam_chat_model,
             created_at=utcnow() + timedelta(milliseconds=1),
         )
-        self.db.add_all([question, reply])
-        self.db.flush()
+        self.db.add_all([asked, reply])
+        try:
+            self.db.flush()
+        except IntegrityError:  # the same photo or link arrived twice at once
+            self.db.rollback()
+            if client_id is None:
+                raise
+            return self._earlier_reply(client_id)
         for n, (tool, proposal) in enumerate(proposals):
             at = utcnow() + timedelta(milliseconds=n)  # keeps the cards in this order
             execution = AgentExecution(user_id=self.user.id, message_id=reply.id, tool=tool, created_at=at)

@@ -113,7 +113,7 @@ def _draft(n: int, t: _Line, user: User) -> TaskDraft:
     return TaskDraft(
         ref=str(n), title=title, description=f"From the photo: “{written}”" if written else "",
         priority=t.priority if t.priority in ("low", "medium", "high", "urgent") else "medium",
-        estimated_minutes=max(5, min(240, round(t.minutes / 5) * 5)), deadline=_deadline(t, user),
+        estimated_minutes=max(5, min(240, round(t.minutes / 5) * 5)), deadline=deadline_of(t.day, t.time, user),
         steps=_steps(t.steps),
     )
 
@@ -127,8 +127,8 @@ def _steps(steps: list[str]) -> list[str]:
     return [", ".join(steps[i : i + size])[:200] for i in range(0, len(steps), size)]
 
 
-def _deadline(t: _Line, user: User) -> datetime | None:
+def deadline_of(day: str | None, time: str | None, user: User) -> datetime | None:
     try:
-        return datetime.combine(date.fromisoformat((t.day or "")[:10]), time_of(t.time), zone(user))
+        return datetime.combine(date.fromisoformat((day or "")[:10]), time_of(time), zone(user))
     except ValueError:
         return None

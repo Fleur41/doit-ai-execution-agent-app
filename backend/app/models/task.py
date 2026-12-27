@@ -39,6 +39,7 @@ class Task(Entity):
     estimated_minutes: Mapped[int] = mapped_column(default=30)
     deadline: Mapped[datetime | None]
     completed_at: Mapped[datetime | None]
+    link: Mapped[str | None] = mapped_column(Text)  # the web page it is about
     output: Mapped[str] = mapped_column(Text, default="", server_default="")  # what DOIT wrote for this task
 
     steps: Mapped[list["TaskStep"]] = relationship(

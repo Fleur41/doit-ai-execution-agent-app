@@ -9,7 +9,7 @@ from app.api.deps import CurrentUser, Db, Limit, Offset
 from app.core.rate_limit import hit
 from app.models import Conversation, Message
 from app.repositories.base import get_owned
-from app.schemas.agent import ApproveIn, ConversationOut, DraftEdit, ExecutionOut, MessageIn, MessageOut
+from app.schemas.agent import ApproveIn, ConversationOut, DraftEdit, ExecutionOut, LinkIn, MessageIn, MessageOut
 from app.schemas.common import Page
 from app.services.ai.photo import MAX_PHOTO_BYTES
 from app.services.sarvam.client import SarvamService, get_sarvam
@@ -35,6 +35,13 @@ def photo(agent: Agent, photo: Annotated[UploadFile, File()], client_id: Annotat
     """Suggests the tasks in a photo, in a new conversation. The photo is read once and not stored."""
     hit("agent", str(agent.user.id), 15)
     return agent.from_photo(photo.file.read(MAX_PHOTO_BYTES + 1), client_id)
+
+
+@router.post("/link", response_model=MessageOut)
+def link(data: LinkIn, agent: Agent):
+    """Opens a web page and suggests what to do with it, in a new conversation."""
+    hit("agent", str(agent.user.id), 15)
+    return agent.from_link(data.url, data.client_id, data.title)
 
 
 @router.get("/conversations", response_model=Page[ConversationOut])

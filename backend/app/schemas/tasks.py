@@ -5,7 +5,7 @@ from typing import Annotated
 from pydantic import Field
 
 from app.models.enums import Priority, TaskStatus
-from app.schemas.common import ApiModel, AwareDatetime, StrictInput, Title
+from app.schemas.common import ApiModel, AwareDatetime, MaybeLink, StrictInput, Title
 
 Minutes = Annotated[int, Field(ge=5, le=1440)]
 Steps = Annotated[list[Title], Field(max_length=12)]
@@ -21,10 +21,11 @@ class TaskCreate(StrictInput):
     steps: Steps = []
     depends_on: list[uuid.UUID] = Field([], max_length=20)
     project_id: uuid.UUID | None = Field(None, description="Only an id from `projects`")
+    link: MaybeLink = Field(None, description="Only a web address that the user gave")
 
 
 class TaskUpdate(StrictInput):
-    """Only the fields that are sent change. `null` clears the deadline or takes the task out of its project."""
+    """Only the fields that are sent change. `null` clears the deadline, the project or the link."""
 
     title: Title | None = None
     description: str | None = Field(None, max_length=4000)
@@ -36,6 +37,7 @@ class TaskUpdate(StrictInput):
     steps: Steps | None = None
     depends_on: list[uuid.UUID] | None = Field(None, max_length=20)
     project_id: uuid.UUID | None = Field(None, description="Only an id from `projects`")
+    link: MaybeLink = Field(None, description="Only a web address that the user gave")
 
 
 class StepUpdate(StrictInput):
@@ -69,6 +71,7 @@ class TaskOut(ApiModel):
     steps: list[StepOut]
     depends_on_ids: list[uuid.UUID]
     project_id: uuid.UUID | None
+    link: str | None
 
 
 class TaskWork(TaskOut):

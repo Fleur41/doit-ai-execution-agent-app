@@ -4,7 +4,7 @@ from typing import Any
 
 from pydantic import Field
 
-from app.schemas.common import ApiModel, StrictInput
+from app.schemas.common import ApiModel, Link, StrictInput
 from app.schemas.planner import BusyTime, TaskDraft
 
 
@@ -20,6 +20,14 @@ class MessageIn(StrictInput):
     client_id: uuid.UUID
     # Sent by the phone app when the user allows it. Used for this message only, never stored as a calendar.
     calendar: list[CalendarEvent] | None = Field(None, max_length=200)
+
+
+class LinkIn(StrictInput):
+    """A web page that was shared from another app, which often sends its title along."""
+
+    url: Link
+    title: str = Field("", max_length=500)
+    client_id: uuid.UUID
 
 
 class ExecutionOut(ApiModel):
