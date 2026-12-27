@@ -82,7 +82,7 @@ DOIT asks whether it was done, and **Remind** writes a friendly nudge for you to
 
 Under the minutes, **Show what was said** opens the full text of the meeting. If a speaker's name was never said, DOIT tells you
 so instead of guessing. Choose “Speaker 2” there and type who it was: the name goes into the text, the minutes and the promises.
-The pencil next to the title corrects the title and the minutes before you send them. [Try it with the three-minute demo](docs/demo.md).
+The pencil next to the title corrects the title and the minutes, and **Get it done** follows what you changed. [Try it with the three-minute demo](docs/demo.md).
 
 ## What you can ask
 
