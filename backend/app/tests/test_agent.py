@@ -1,13 +1,13 @@
 import json
 import uuid
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 
 import httpx
 import pytest
 
 from app.agents.tools import TOOLS
 from app.core.clock import utcnow
-from app.models import AgentExecution, Task
+from app.models import AgentExecution, Conversation, Message, Task
 from app.services.ai.basic_planner import basic_drafts, parse_minutes
 from app.tests.fakes import plan, text, tool
 
@@ -236,6 +236,32 @@ def test_follow_up_carries_history(client, sarvam):
     assert [m["content"] for m in sarvam.body()["messages"][1:]] == ["hello", "Done.", "and again"]
     history = client.get(f"/api/v1/agent/conversations/{first['conversation_id']}/messages").json()
     assert [m["role"] for m in history] == ["user", "assistant"] * 2
+
+
+def test_a_long_conversation_comes_in_pages(client, make_client, db):
+    def page(who, conversation, **params):
+        return who.get(f"/api/v1/agent/conversations/{conversation}/messages", params=params)
+
+    talk, other = (Conversation(user_id=uuid.UUID(client.user_id), title=t) for t in ("Long", "Other"))
+    db.add_all([talk, other])
+    db.flush()
+    start = datetime(2027, 1, 6, 6, tzinfo=UTC)
+    db.add_all(
+        Message(user_id=talk.user_id, conversation_id=talk.id, role=("user", "assistant")[n % 2], content=str(n),
+                created_at=start + timedelta(seconds=n // 3))  # some at the same moment
+        for n in range(250)
+    )
+    db.commit()
+    pages = [page(client, talk.id).json()]
+    while len(pages[-1]) == 100:
+        pages.append(page(client, talk.id, before=pages[-1][0]["id"]).json())
+    assert [len(p) for p in pages] == [100, 100, 50]
+    shown = [m for p in reversed(pages) for m in p]
+    assert {m["content"] for m in shown} == {str(n) for n in range(250)}
+    assert [m["created_at"] for m in shown] == sorted(m["created_at"] for m in shown)
+    assert page(client, talk.id, before=shown[0]["id"]).json() == []
+    assert page(client, other.id, before=shown[9]["id"]).status_code == 404
+    assert page(make_client("else@example.com"), talk.id, before=shown[9]["id"]).status_code == 404
 
 
 @pytest.mark.parametrize("phrase,minutes", [

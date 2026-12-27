@@ -2,10 +2,11 @@ import uuid
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, File, Form, UploadFile
-from sqlalchemy import func, select
+from sqlalchemy import func, select, tuple_
 
 from app.agents.execution_agent import ExecutionAgent
 from app.api.deps import CurrentUser, Db, Limit, Offset
+from app.core.errors import NotFound
 from app.core.rate_limit import hit
 from app.models import Conversation, Message
 from app.repositories.base import get_owned
@@ -53,11 +54,16 @@ def conversations(db: Db, user: CurrentUser, limit: Limit = 20, offset: Offset =
 
 
 @router.get("/conversations/{conversation_id}/messages", response_model=list[MessageOut])
-def messages(conversation_id: uuid.UUID, db: Db, user: CurrentUser):
-    """The latest 100 messages, oldest first."""
+def messages(conversation_id: uuid.UUID, db: Db, user: CurrentUser, before: uuid.UUID | None = None):
+    """The latest 100 messages, or the 100 `before` one of them, oldest first. Fewer means that there are no more."""
     get_owned(db, Conversation, user.id, conversation_id)
     stmt = select(Message).where(Message.conversation_id == conversation_id, Message.content != "")
-    return list(reversed(db.scalars(stmt.order_by(Message.created_at.desc()).limit(100)).all()))
+    if before:
+        first = db.get(Message, before)
+        if first is None or first.conversation_id != conversation_id:
+            raise NotFound("Message not found.")
+        stmt = stmt.where(tuple_(Message.created_at, Message.id) < (first.created_at, first.id))
+    return list(reversed(db.scalars(stmt.order_by(Message.created_at.desc(), Message.id.desc()).limit(100)).all()))
 
 
 @router.patch("/executions/{execution_id}", response_model=ExecutionOut)
