@@ -3,7 +3,7 @@
 import io
 import json
 import uuid
-from datetime import date, timedelta
+from datetime import UTC, date, timedelta
 from typing import get_args
 
 import httpx
@@ -15,7 +15,7 @@ from app.db.session import new_session
 from app.main import app
 from app.models import Recording, User
 from app.schemas.auth import Language
-from app.services.ai.promises import LANGUAGES, _days, corrections
+from app.services.ai.promises import LANGUAGES, _days, _due, _Promise, corrections
 from app.services.recordings.service import GIVE_UP, RecordingService
 from app.services.recordings.speakers import speakers
 from app.services.sarvam.client import AIUnavailable, get_sarvam
@@ -400,6 +400,24 @@ def test_a_day_is_the_next_one():
     assert days["Monday next week"] == date(2026, 12, 28) and days["Friday next week"] == date(2027, 1, 1)
     assert days["8 January"] == date(2027, 1, 8) and "15 January" not in days
     assert _days(date(2026, 12, 21))["Friday next week"] == date(2027, 1, 1)  # a Monday
+
+
+@pytest.mark.parametrize(
+    "day, before, time, due",
+    [
+        ("Friday", True, None, "2026-12-31 17:00"), ("Friday", False, None, "2027-01-01 17:00"),
+        ("Friday", True, "12:00", "2027-01-01 12:00"), ("weekend", False, None, "2026-12-27 17:00"),
+        ("weekend", True, None, "2026-12-25 17:00"), (None, True, None, "None"), ("someday", True, None, "None"),
+    ],
+)
+def test_before_a_day(day, before, time, due):
+    said = _Promise.model_validate(promise("Bake", day=day, before=before, time=time))
+    assert str(_due(said, _days(date(2026, 12, 25)), UTC))[:16] == due
+
+
+def test_before_the_end_of_a_day_is_that_day():
+    said = _Promise.model_validate(promise("Bake", day="Friday", before=True, when="before the End of Friday"))
+    assert str(_due(said, _days(date(2026, 12, 25)), UTC))[:10] == "2027-01-01"
 
 
 def test_only_real_corrections_count():

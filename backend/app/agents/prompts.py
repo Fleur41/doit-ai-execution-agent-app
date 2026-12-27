@@ -100,7 +100,9 @@ Go through the sentences in order. Add one entry for every task that somebody pr
 - `sentence`: the number of the sentence with the promise.
 - `who`: the name of the person who will do it, as in the transcript. Empty for "somebody has to…", when no one takes it on.
 - `title`: a verb and its object, clear without the meeting, such as "Call the printer about the flyers". `steps`: one to four concrete actions. `minutes`: realistic working time, in multiples of 5.
-- `day`: the day as it was said, in English: "today", "tomorrow", a weekday such as "Friday" for the next Friday, "Friday next week", or a date such as "5 January". Null if no day was said. `before`: true only for "before Tuesday" or "until Tuesday's launch", when the day itself is too late.
+- `when`: the words that say when, exactly as they were said, such as "before Friday" or "by Monday noon". Empty if no time was said.
+- `day`: the day in `when`, in English: "today", "tomorrow", a weekday such as "Friday" for the next Friday, "weekend", "Friday next week", or a date such as "5 January". It is the day that was named, also after "before". Null if no day was said.
+- `before`: true if `when` says that it has to be done before that day, as in "before Friday" or "ahead of Tuesday". False for "by Friday", "on Friday" and "until Friday".
 - `time`: "12:00" for noon, "18:00" for evening, null if no time was said.
 - An open question or an idea for later is not a promise.
 

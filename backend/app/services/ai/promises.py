@@ -65,6 +65,7 @@ class _Promise(BaseModel):
     steps: list[str]
     minutes: int
     priority: str
+    when: str = ""  # copying these words first makes `day` and `before` right (measured)
     day: str | None  # one of _days
     before: bool
     time: str | None
@@ -125,6 +126,7 @@ def _days(meeting: date) -> dict[str, date]:
     days = [meeting + timedelta(days=n) for n in range(AHEAD)]
     words = {"today": days[0], "tomorrow": days[1]} | {f"{d:%A}": d for d in days[1:8]}
     monday = 7 - meeting.weekday()
+    words["weekend"] = words["Sunday"]
     words |= {f"{d:%A} next week": d for d in days[monday:monday + 7]}
     return words | {f"{d.day} {d:%B}": d for d in days}
 
@@ -133,7 +135,7 @@ def _schema(days: list[str]) -> dict[str, Any]:
     promise = _object(
         sentence={"type": "integer"}, who=TEXT, title=TEXT, steps={"type": "array", "maxItems": 4, "items": TEXT},
         minutes={"type": "integer"}, priority={"type": "string", "enum": ["low", "medium", "high", "urgent"]},
-        day={"anyOf": [{"type": "string", "enum": days}, {"type": "null"}]},
+        when=TEXT, day={"anyOf": [{"type": "string", "enum": days}, {"type": "null"}]},
         before={"type": "boolean"}, time={"anyOf": [TEXT, {"type": "null"}]},
     )
     return _object(promises={"type": "array", "maxItems": 20, "items": promise})
@@ -346,8 +348,9 @@ def _is_user(who: str, user: User) -> bool:
 
 def _due(p: _Promise, days: dict[str, date], tz: ZoneInfo) -> datetime | None:
     day = days.get(p.day or "")
-    if day and p.before:
-        day -= timedelta(days=1)
+    same_day = _clock(p.time) or "end of" in p.when.casefold()  # "before Friday noon", "before the end of Friday"
+    if day and p.before and not same_day:
+        day -= timedelta(days=2 if p.day == "weekend" else 1)
     return datetime.combine(day, time_of(p.time), tz) if day else None
 
 
