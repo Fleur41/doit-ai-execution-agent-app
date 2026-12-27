@@ -268,7 +268,12 @@ data class TaskDraft(
     val deadline: Instant?,
     val steps: List<String>,
     @Json(name = "depends_on") val dependsOn: List<String> = emptyList(),
+    @Json(name = "due_words") val dueWords: String = "", // what the deadline was worked out from
 )
+
+/** A date in a message about promises, with the words it was worked out from. */
+@JsonClass(generateAdapter = true)
+data class PromisedDate(val what: String, val deadline: Instant?, @Json(name = "due_words") val dueWords: String)
 
 /** What a single new task will be. Unlike a draft it can be about a web page, and it is never sent back. */
 @JsonClass(generateAdapter = true)
@@ -319,7 +324,7 @@ sealed interface Preview {
 
     /** A message in an app such as WhatsApp. The user sends it there. */
     @JsonClass(generateAdapter = true)
-    data class AppMessage(val app: String, val to: String, val group: Boolean, val message: String) : Preview
+    data class AppMessage(val app: String, val to: String, val group: Boolean, val message: String, val dates: List<PromisedDate> = emptyList()) : Preview
 
     @JsonClass(generateAdapter = true)
     data class OpenApp(val app: String) : Preview

@@ -23,6 +23,15 @@ export function dueLabel(iso: string, timeZone: string, now = Date.now()): strin
   return `${date}, ${time(iso, timeZone)}`;
 }
 
+/** A suggested deadline next to the words it was worked out from, so that a wrong one stands out. */
+export function draftDue(deadline: string | null, words: string | undefined, timeZone: string): string {
+  if (!words) return deadline ? `Due ${dueLabel(deadline, timeZone)}` : "";
+  if (!deadline) return `No deadline, from “${words}”`;
+  // Always with the weekday, and never "tomorrow": people compare it with what was said.
+  const day = new Intl.DateTimeFormat(undefined, { weekday: "short", timeZone }).format(new Date(deadline));
+  return `Due ${day} ${dueLabel(deadline, timeZone, 0)}, from “${words}”`;
+}
+
 /** The heading an open task belongs under. The server sorts by deadline, so each heading comes up once. */
 export function dueGroup(deadline: string | null, timeZone: string, now: number): string {
   if (!deadline) return "No deadline";

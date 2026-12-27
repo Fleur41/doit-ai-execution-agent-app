@@ -76,6 +76,14 @@ fun dueLabel(at: Instant, zone: ZoneId, now: Instant = Instant.now(), locale: Lo
     }
 }
 
+/** A suggested deadline next to the words it was worked out from, so that a wrong one stands out. */
+fun draftDue(deadline: Instant?, words: String, zone: ZoneId, now: Instant = Instant.now(), locale: Locale = Locale.getDefault()): String? = when {
+    words.isEmpty() -> deadline?.let { "Due ${dueLabel(it, zone, now, locale)}" }
+    deadline == null -> "No deadline, from “$words”"
+    // Always with the weekday, and never "tomorrow": people compare it with what was said.
+    else -> "Due ${deadline.atZone(zone).toLocalDate().show("EEE", locale)} ${dueLabel(deadline, zone, Instant.EPOCH, locale)}, from “$words”"
+}
+
 /** The heading an open task belongs under. The server sorts by deadline, so each heading comes up once. */
 fun dueGroup(deadline: Instant?, now: Instant, zone: ZoneId): String {
     val today = now.atZone(zone).toLocalDate()

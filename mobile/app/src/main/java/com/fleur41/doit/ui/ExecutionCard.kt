@@ -31,6 +31,7 @@ import com.fleur41.doit.data.Execution
 import com.fleur41.doit.data.ExecutionStatus
 import com.fleur41.doit.data.Preview
 import com.fleur41.doit.data.TaskDraft
+import com.fleur41.doit.data.draftDue
 import com.fleur41.doit.data.dueLabel
 import com.fleur41.doit.data.repeatLabel
 import com.fleur41.doit.data.duration
@@ -164,7 +165,7 @@ private fun DraftRow(t: TaskDraft, zone: ZoneId) = Row(horizontalArrangement = A
         // A task from a meeting or a photo shows the words it rests on.
         if (QUOTE.containsMatchIn(t.description)) Txt(t.description.replace(QUOTE, ""), size = 14, color = Palette.Lilac)
         for (step in t.steps) Txt("• $step", size = 13, color = Palette.Muted)
-        t.deadline?.let { Txt("Due ${dueLabel(it, zone)}", size = 13, color = Palette.Orange) }
+        draftDue(t.deadline, t.dueWords, zone)?.let { Txt(it, size = 13, color = Palette.Orange) }
     }
 }
 

@@ -12,7 +12,7 @@ import { Timeline } from "@/components/app/timeline";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useUser } from "@/hooks/use-user";
-import { dueLabel, duration, time } from "@/lib/format";
+import { draftDue, dueLabel, duration, time } from "@/lib/format";
 import { repeatLabel } from "@/lib/repeat";
 import { useExecution, useProjects } from "@/services/queries";
 import type { Execution, Plan, Preview, TaskDraft } from "@/types/api";
@@ -223,7 +223,7 @@ function PreviewBody({ preview }: { preview: Preview }) {
                 </p>
                 {QUOTE.test(t.description) && <p className="border-l-2 border-primary/40 pl-2 text-sm italic">{t.description.replace(QUOTE, "")}</p>}
                 {t.steps.length > 0 && <p className="text-sm text-muted-foreground">{t.steps.join(" · ")}</p>}
-                {t.deadline && <p className="text-sm text-warning">Due {dueLabel(t.deadline, timezone)}</p>}
+                <Due deadline={t.deadline} words={t.due_words} />
               </li>
             ))}
           </ul>
@@ -292,6 +292,12 @@ function PreviewBody({ preview }: { preview: Preview }) {
       return (
         <>
           <Quote>{preview.message}</Quote>
+          {preview.dates?.map((d, i) => (
+            <div key={i}>
+              <p className="text-sm font-medium">{d.what}</p>
+              <Due deadline={d.deadline} words={d.due_words} />
+            </div>
+          ))}
           <p className="text-sm text-muted-foreground">
             {international(preview.to) && isWhatsApp(preview.app)
               ? "It opens with the message filled in. You tap Send there."
@@ -337,6 +343,11 @@ const IntoProject = ({ name }: { name?: string }) =>
       <Folder className="size-4 text-primary" /> Project: <span className="font-medium">{name}</span>
     </p>
   ) : null;
+function Due({ deadline, words }: { deadline: string | null; words?: string }) {
+  const { timezone } = useUser().preferences;
+  const label = draftDue(deadline, words, timezone);
+  return label && <p className="text-sm text-warning">{label}</p>;
+}
 const Quote = ({ children }: { children: string }) => (
   <p className="max-h-80 overflow-y-auto rounded-2xl bg-secondary p-4 text-sm whitespace-pre-wrap">{children}</p>
 );

@@ -5,6 +5,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -38,6 +39,7 @@ import com.fleur41.doit.data.Execution
 import com.fleur41.doit.data.ExecutionStatus
 import com.fleur41.doit.data.Preview
 import com.fleur41.doit.data.clockTime
+import com.fleur41.doit.data.draftDue
 import com.fleur41.doit.data.dueLabel
 import java.time.Instant
 import java.time.ZoneId
@@ -65,6 +67,10 @@ fun DeviceAction(app: AppModel, e: Execution, zone: ZoneId, busy: Boolean, openR
             val direct = !p.group && p.app.replace(" ", "").startsWith("whatsapp", ignoreCase = true)
             val to = if (direct && p.to.isNotBlank()) recipient(app, p.to, "Phone number", KeyboardType.Phone, { n -> n.count(Char::isDigit) >= 3 && n.none(Char::isLetter) }, app.phone::numbers) else ""
             Quote(p.message)
+            for (d in p.dates) Column {
+                Txt(d.what, size = 14, weight = FontWeight.SemiBold)
+                draftDue(d.deadline, d.dueWords, zone)?.let { Txt(it, size = 13, color = Palette.Orange) }
+            }
             Txt(
                 if (to.isNotBlank()) "It opens with the message filled in. You tap Send there." else "Choose ${p.to.ifBlank { "who gets it" }} in ${p.app}, then tap Send there.",
                 size = 13, color = Palette.Muted,

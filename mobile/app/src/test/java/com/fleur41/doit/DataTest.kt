@@ -12,6 +12,7 @@ import com.fleur41.doit.data.at
 import com.fleur41.doit.data.body
 import com.fleur41.doit.data.change
 import com.fleur41.doit.data.dueGroup
+import com.fleur41.doit.data.draftDue
 import com.fleur41.doit.data.dueLabel
 import com.fleur41.doit.data.duration
 import com.fleur41.doit.data.fromJson
@@ -46,6 +47,13 @@ class DataTest {
         assertEquals("Tomorrow 12:30 AM", due("2026-12-24T21:30:00Z")) // still the 24th in UTC
         assertEquals("28 Dec, 9:00 AM", due("2026-12-28T06:00:00Z"))
         assertEquals(Instant.parse("2026-12-24T15:00:00Z"), LocalDate.parse("2026-12-24").at("18:00:00", nairobi))
+
+        fun draft(at: String?, words: String) = draftDue(at?.let(Instant::parse), words, nairobi, now, Locale.US)?.replace('\u202f', ' ')
+        assertEquals("Due Mon 28 Dec, 9:00 AM, from “before Tuesday”", draft("2026-12-28T06:00:00Z", "before Tuesday"))
+        assertEquals("Due Fri 25 Dec, 12:00 PM, from “tomorrow noon”", draft("2026-12-25T09:00:00Z", "tomorrow noon"))
+        assertEquals("Due Today 5:00 PM", draft("2026-12-24T14:00:00Z", ""))
+        assertEquals("No deadline, from “sometime”", draft(null, "sometime"))
+        assertEquals(null, draft(null, ""))
     }
 
     @Test
@@ -76,6 +84,7 @@ class DataTest {
             "deadline":"2026-12-24T17:00:00.123456+03:00","steps":["a"],"depends_on":[]}"""
         val drafts = execution("""{"type":"drafts","tasks":[$task],"available_minutes":60,"blocks":[],"unscheduled":[],"warnings":["w"]}""") as Preview.Drafts
         assertEquals(Priority.High, drafts.tasks.single().priority)
+        assertEquals("", drafts.tasks.single().dueWords) // a card from before there were any
         assertEquals(Instant.parse("2026-12-24T14:00:00.123456Z"), drafts.tasks.single().deadline)
         // Exactly what the server sends for one simple task.
         assertEquals("Call the bank", (execution("""{"type": "task", "task": {"title": "Call the bank", "description": "", "category": "General", "priority": "medium", "estimated_minutes": 30, "deadline": null, "steps": [], "depends_on": []}}""") as Preview.NewTask).task.title)

@@ -181,6 +181,8 @@ export interface TaskDraft {
   priority: Priority;
   estimated_minutes: number;
   deadline: string | null;
+  /** What was said about the time, such as "before Friday". The deadline was worked out from it. */
+  due_words?: string;
   steps: string[];
   depends_on: string[];
 }
@@ -202,7 +204,15 @@ export type Preview =
   | { type: "task"; task: TaskDraft & { link?: string | null; repeat?: string | null }; project?: string }
   | { type: "changes"; title: string; before: Record<string, unknown>; after: Record<string, unknown> }
   | { type: "text"; to: string; message: string }
-  | { type: "app_message"; app: string; to: string; group: boolean; message: string }
+  | {
+      type: "app_message";
+      app: string;
+      to: string;
+      group: boolean;
+      message: string;
+      /** The dates in a message about promises. */
+      dates?: { what: string; deadline: string | null; due_words: string }[];
+    }
   | { type: "open_app"; app: string }
   | { type: "record"; title: string }
   | { type: "email"; to: string; subject: string; body: string; blanks: string[]; google?: boolean }
