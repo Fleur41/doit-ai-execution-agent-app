@@ -151,8 +151,8 @@ make mic              # emulator only: lets it hear your computer's microphone
 Run `make mic` again after restarting the emulator. For a hosted backend, build with
 `./gradlew assembleDebug -PdoitServer=https://your-server`. There is no iPhone app; the web app fits phone screens.
 
-Without a connection, today's plan and your tasks stay readable, and you can still add tasks, finish them and tick their steps.
-DOIT sends those changes later, and counts the work for the day on which they arrive. Recordings also wait
+Without a connection, today's plan and your tasks stay readable, and you can still add, edit, finish and delete tasks
+and tick their steps. An edit sends only what you changed. DOIT sends those changes later, and counts the work for the day on which they arrive. Recordings also wait
 on the phone and are sent once the server can be reached. Reminders arrive as notifications, and a running focus timer can be paused or finished from its notification.
 
 | Part | Built with |
