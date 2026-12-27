@@ -96,7 +96,9 @@ Both apps also have:
 - **A daily score**, compared with yesterday, and charts that show how you did against the days before.
 - **Tasks from a photo:** take a picture of a handwritten list, a whiteboard or a letter, and DOIT suggests the tasks, with the line each
   one comes from. On Android you can also share a photo to DOIT. The photo is made smaller, loses its location, and is not stored.
-- **Capture** (Android): speak, take a photo, add a task, write an email or record a meeting from one place.
+- **Saved links:** share a web page to DOIT on Android, or paste its address in the assistant, and it becomes a task with a short summary
+  and the time it takes to read. DOIT only opens public web pages. One that needs a sign-in is saved with its address alone.
+- **Capture** (Android): speak, take a photo, save a page, add a task, write an email or record a meeting from one place.
 - **Do it for me**, a button that drafts the work of a task.
 - Spoken progress updates in 11 languages, reminders, and light and dark themes.
 
