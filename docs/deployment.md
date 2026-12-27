@@ -20,6 +20,9 @@ The Compose file runs the whole system on one machine behind a TLS reverse proxy
    ```
 
 HTTPS is required, not optional: browsers only allow the microphone on secure origins (`localhost` is exempt).
+The proxy also has to pass on WebSockets, for the words that appear while someone speaks. Caddy does so by itself; nginx needs its
+`Upgrade` and `Connection` headers set. Without them voice still works, but the words only appear afterwards.
+
 Allow at least 120 seconds for proxy timeouts, because planning makes several model calls.
 
 ## Operating
