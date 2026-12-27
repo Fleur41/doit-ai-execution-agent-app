@@ -1,6 +1,6 @@
 import uuid
 from datetime import date, datetime
-from typing import Annotated
+from typing import Annotated, Literal
 
 from pydantic import BeforeValidator, Field
 
@@ -77,3 +77,43 @@ class PlanDay(ApiModel):
     active: PlanOut | None
     proposal: PlanOut | None
     missed: list[BlockOut]  # missed work that is not scheduled anywhere yet
+
+
+class ReviewRequest(StrictInput):
+    busy: Busy = []
+    weekend: bool = False
+    leave_out: list[uuid.UUID] = Field([], max_length=200)
+
+
+class Slipped(ApiModel):
+    id: uuid.UUID
+    title: str
+    why: Literal["due", "planned"]  # its deadline passed, or its time in the plan did
+    at: datetime
+
+
+class Review(ApiModel):
+    """The last seven days, and a suggestion for the coming ones."""
+
+    start: date
+    end: date
+    finished: list[str]
+    completion_rate: float | None
+    previous_completion_rate: float | None
+    focus_minutes: int
+    best_day: date | None
+    slipped: list[Slipped]
+    open: int
+    already_planned: int  # these keep their time
+    days: list[date]
+    task_ids: list[uuid.UUID]
+    blocks: list[BlockOut]
+    warnings: list[str]
+
+
+class WeekPlan(StrictInput):
+    """`days` and `task_ids` as the review gave them."""
+
+    busy: Busy = []
+    days: list[date] = Field(min_length=1, max_length=7)
+    task_ids: list[uuid.UUID] = Field(min_length=1, max_length=50)

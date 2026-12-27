@@ -6,8 +6,19 @@ from fastapi import APIRouter
 from app.api.deps import CurrentUser, Db
 from app.core.clock import local_day
 from app.core.errors import AppError
-from app.schemas.planner import BusyTime, DayMark, PlanDay, PlanOut, PlanRequest, RecoverRequest
+from app.schemas.planner import (
+    BusyTime,
+    DayMark,
+    PlanDay,
+    PlanOut,
+    PlanRequest,
+    RecoverRequest,
+    Review,
+    ReviewRequest,
+    WeekPlan,
+)
 from app.services.google.client import GoogleService
+from app.services.planner.review import ReviewService
 from app.services.planner.service import PlannerService
 
 router = APIRouter(prefix="/planner", tags=["planner"])
@@ -40,6 +51,17 @@ def propose(data: PlanRequest, db: Db, user: CurrentUser):
 @router.post("/recover", response_model=PlanOut, status_code=201)
 def recover(data: RecoverRequest, db: Db, user: CurrentUser):
     return PlannerService(db, user, _busy(db, user, data.busy)).recover(data.available_minutes)
+
+
+@router.post("/review", response_model=Review)
+def review(data: ReviewRequest, db: Db, user: CurrentUser):
+    """Looks back at the last seven days and suggests a plan for the coming ones. Changes nothing."""
+    return ReviewService(db, user, _busy(db, user, data.busy)).week(data.weekend, data.leave_out)
+
+
+@router.post("/week", response_model=list[PlanOut], status_code=201)
+def plan_week(data: WeekPlan, db: Db, user: CurrentUser):
+    return ReviewService(db, user, _busy(db, user, data.busy)).plan(data.days, data.task_ids)
 
 
 @router.post("/plans/{plan_id}/approve", response_model=PlanOut)

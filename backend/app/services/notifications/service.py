@@ -128,7 +128,8 @@ class NotificationService:
             if today.weekday() == 0:
                 s = ProductivityService(self.db, self.user).summary(days=8)
                 focus = f"{s['focus_minutes'] // 60}h {s['focus_minutes'] % 60}m"
-                body = f"{s['tasks_completed']} tasks finished and {focus} of focus in the past week."
+                done = f"{s['tasks_completed']} tasks finished and {focus} of focus."
+                body = f"{done} See what slipped and plan the days ahead."
                 self.send(ReminderKind.weekly, f"weekly:{today}", "Your week in review", body)
         if closes <= minutes < closes + 60:
             t = ProductivityService(self.db, self.user).summary(days=1)["today"]
