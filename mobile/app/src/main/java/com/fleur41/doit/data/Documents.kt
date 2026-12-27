@@ -9,6 +9,10 @@ import android.provider.MediaStore
 import androidx.annotation.RequiresApi
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.MultipartBody
+import okhttp3.RequestBody.Companion.toRequestBody
+import java.io.ByteArrayOutputStream
 import java.io.IOException
 
 const val TEXT_FILE = "text/plain"
@@ -46,4 +50,22 @@ suspend fun saveToDownloads(context: Context, name: String, type: String, conten
 
 suspend fun write(context: Context, file: Uri, content: ByteArray) = withContext(Dispatchers.IO) {
     (context.contentResolver.openOutputStream(file, "wt") ?: throw IOException("no storage")).use { it.write(content) }
+}
+
+private const val LARGEST_BACKUP = 60 * 1024 * 1024
+
+/** A backup that the user chose, ready to be sent. */
+suspend fun openBackup(context: Context, uri: Uri): MultipartBody.Part = withContext(Dispatchers.IO) {
+    val content = (context.contentResolver.openInputStream(uri) ?: throw IOException("gone")).use { file ->
+        val out = ByteArrayOutputStream()
+        val part = ByteArray(64 * 1024)
+        while (true) {
+            val n = file.read(part)
+            if (n < 0) break
+            out.write(part, 0, n)
+            if (out.size() > LARGEST_BACKUP) throw IOException("too large")
+        }
+        out.toByteArray()
+    }
+    MultipartBody.Part.createFormData("backup", "backup.zip", content.toRequestBody(ZIP_FILE.toMediaType()))
 }

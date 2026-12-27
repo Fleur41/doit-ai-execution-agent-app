@@ -415,6 +415,10 @@ data class Found(val tasks: List<Task>, val projects: List<Project>, val meeting
     val none get() = tasks.isEmpty() && projects.isEmpty() && meetings.isEmpty()
 }
 
+/** What restoring a backup adds, or would add, such as "12 tasks". `kept` counts what is here already and stays as it is. */
+@JsonClass(generateAdapter = true)
+data class Restored(@Json(name = "made_at") val madeAt: Instant, val adds: List<String>, val kept: Int)
+
 @JsonClass(generateAdapter = true)
 data class Transcript(val text: String, val language: String?)
 

@@ -1,5 +1,19 @@
 package com.fleur41.doit.ui
 
+import android.content.ActivityNotFoundException
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.size
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material3.Icon
+import androidx.compose.runtime.rememberCoroutineScope
+import com.fleur41.doit.data.Restored
+import com.fleur41.doit.data.dueLabel
+import com.fleur41.doit.data.openBackup
+import kotlinx.coroutines.launch
+import okhttp3.MultipartBody
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.fleur41.doit.widget.NextWidget
 import androidx.compose.foundation.layout.Row
@@ -83,12 +97,7 @@ fun Settings(app: AppModel, user: User, busy: Boolean, onBack: () -> Unit) = Pag
         Txt("Your next task, with a tick and a microphone.", size = 14, color = Palette.Muted)
         Btn("Add to home screen", { NextWidget.add(context) }, Modifier.fillMaxWidth(), Kind.Soft)
     }
-    Panel {
-        val save = rememberSaving(app, ZIP_FILE)
-        Txt("Your data", weight = FontWeight.SemiBold)
-        Txt("Save a copy of all your tasks, projects, plans, meetings and conversations as one zip file. Keep it in a safe place: anyone who has it can read it.", size = 14, color = Palette.Muted)
-        Btn("Save a backup", { app.change({ backup().bytes() }) { save("DOIT backup ${LocalDate.now(app.zone(user))}.zip", it) } }, Modifier.fillMaxWidth(), Kind.Soft, enabled = !busy)
-    }
+    YourData(app, user, busy)
     Btn("Save settings", { app.savePreferences(prefs.fields()) { app.notify("Settings saved.") } }, Modifier.fillMaxWidth(), working = busy)
     Btn("Sign out", app::signOut, Modifier.fillMaxWidth(), Kind.Soft)
     Txt("Times are in ${prefs.timezone}. Connected to $server", Modifier.fillMaxWidth(), 12, color = Palette.Muted, align = TextAlign.Center)
@@ -100,3 +109,55 @@ fun Toggle(label: String, on: Boolean, onChange: (Boolean) -> Unit) =
         Txt(label, Modifier.weight(1f), weight = FontWeight.Medium)
         Switch(on, null, colors = SwitchDefaults.colors(checkedTrackColor = Palette.Violet, checkedThumbColor = Palette.OnAccent, uncheckedTrackColor = Palette.Raised))
     }
+
+/** Saving everything as one file, and putting it back. */
+@Composable
+private fun YourData(app: AppModel, user: User, busy: Boolean) = Panel {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val zone = app.zone(user)
+    val save = rememberSaving(app, ZIP_FILE)
+    var chosen by remember { mutableStateOf<Pair<MultipartBody.Part, Restored>?>(null) }
+    val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) scope.launch {
+            val file = try {
+                openBackup(context, uri)
+            } catch (_: Exception) { // whatever the other app's storage throws
+                return@launch app.notify("DOIT can't open that file.")
+            }
+            app.change({ restore("check", file) }) { chosen = file to it }
+        }
+    }
+    Txt("Your data", weight = FontWeight.SemiBold)
+    Txt("Save a copy of all your tasks, projects, plans, meetings and conversations as one zip file. Keep it in a safe place: anyone who has it can read it.", size = 14, color = Palette.Muted)
+    Btn("Save a backup", { app.change({ backup().bytes() }) { save("DOIT backup ${LocalDate.now(zone)}.zip", it) } }, Modifier.fillMaxWidth(), Kind.Soft, enabled = !busy)
+    Btn("Restore a backup", {
+        try {
+            pick.launch(arrayOf(ZIP_FILE, "application/json", "application/octet-stream", "application/x-zip-compressed"))
+        } catch (_: ActivityNotFoundException) {
+            app.notify("This phone has no app to choose files with.")
+        }
+    }, Modifier.fillMaxWidth(), Kind.Ghost, enabled = !busy)
+    chosen?.let { (file, found) ->
+        val close = { chosen = null }
+        Sheet(if (found.adds.isEmpty()) "Everything is here already" else "Restore this backup?", close) {
+            val made = "Made: ${dueLabel(found.madeAt, zone)}."
+            if (found.adds.isEmpty()) Txt("$made It has nothing that is missing.", color = Palette.Muted)
+            else {
+                Txt("$made DOIT adds what is missing. What you have now is not changed or removed.", color = Palette.Muted)
+                for (what in found.adds) Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Rounded.Add, null, Modifier.size(20.dp), Palette.Green)
+                    Txt(what)
+                }
+                if (found.kept > 0) Txt(if (found.kept == 1) "1 thing from the backup stays as it is here." else "${found.kept} things from the backup stay as they are here.", size = 13, color = Palette.Muted)
+                Btn("Restore", {
+                    app.change({ restore("restore", file) }) {
+                        close()
+                        app.notify("Your backup is restored.")
+                    }
+                }, Modifier.fillMaxWidth(), working = busy)
+            }
+            Btn(if (found.adds.isEmpty()) "Close" else "Cancel", close, Modifier.fillMaxWidth(), Kind.Ghost, enabled = !busy)
+        }
+    }
+}

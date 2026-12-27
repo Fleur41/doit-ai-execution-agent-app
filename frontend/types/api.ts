@@ -291,6 +291,15 @@ export interface Found {
   more: boolean;
 }
 
+/** What restoring a backup adds, or would add. */
+export interface Restored {
+  made_at: string;
+  /** Such as "12 tasks". */
+  adds: string[];
+  /** From the backup, but here already. They stay as they are. */
+  kept: number;
+}
+
 export interface SystemStatus {
   ai_enabled: boolean;
   models: { chat: string; stt: string; tts: string };

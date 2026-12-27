@@ -97,6 +97,7 @@ interface DoitService {
     @DELETE("recordings/{id}") suspend fun deleteRecording(@Path("id") id: String)
 
     @POST("backup") suspend fun backup(): ResponseBody
+    @Multipart @POST("backup/{how}") suspend fun restore(@Path("how") how: String, @Part backup: MultipartBody.Part): Restored
 
     // Google
     @GET("google") suspend fun google(): GoogleStatus
