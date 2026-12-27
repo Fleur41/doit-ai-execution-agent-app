@@ -14,8 +14,14 @@ import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.ErrorOutline
+import androidx.compose.material.icons.rounded.Event
 import androidx.compose.material.icons.rounded.Folder
+import androidx.compose.material3.DatePicker
+import androidx.compose.material3.DatePickerDialog
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.material3.SelectableDates
+import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -31,13 +37,18 @@ import com.fleur41.doit.data.Execution
 import com.fleur41.doit.data.ExecutionStatus
 import com.fleur41.doit.data.Preview
 import com.fleur41.doit.data.TaskDraft
+import com.fleur41.doit.data.at
+import com.fleur41.doit.data.clockTime
 import com.fleur41.doit.data.draftDue
 import com.fleur41.doit.data.dueLabel
-import com.fleur41.doit.data.repeatLabel
 import com.fleur41.doit.data.duration
-import java.time.OffsetDateTime
+import com.fleur41.doit.data.repeatLabel
+import com.fleur41.doit.data.show
+import java.time.Instant
 import java.time.LocalDate
+import java.time.OffsetDateTime
 import java.time.ZoneId
+import java.time.ZoneOffset
 
 private val TOOLS = mapOf(
     "list_tasks" to "Looked through your tasks",
@@ -71,7 +82,7 @@ private fun Receipt(status: ExecutionStatus, text: String, link: String? = null,
 
 /** One thing the agent did, or wants to do. Anything that changes data waits here for approval. */
 @Composable
-fun ExecutionCard(e: Execution, app: AppModel, zone: ZoneId, busy: Boolean, open: (String) -> Unit) {
+fun ExecutionCard(e: Execution, app: AppModel, zone: ZoneId, workEnd: String, busy: Boolean, open: (String) -> Unit) {
     val chat = app.chat
     var editing by remember(e.id) { mutableStateOf(false) }
     val preview = e.preview
@@ -101,7 +112,7 @@ fun ExecutionCard(e: Execution, app: AppModel, zone: ZoneId, busy: Boolean, open
     Panel(line = if (e.destructive) Palette.Red else Palette.Violet) {
         Title(e.summary, size = 17)
         if (editing && preview is Preview.Drafts) {
-            DraftEditor(preview, busy, { editing = false }) { tasks, minutes, project -> chat.edit(e, tasks, minutes, project) { editing = false } }
+            DraftEditor(preview, zone, workEnd, busy, { editing = false }) { tasks, minutes, project -> chat.edit(e, tasks, minutes, project) { editing = false } }
             return@Panel
         }
         PreviewBody(app, preview, zone)
@@ -179,22 +190,65 @@ internal fun show(key: String, value: Any?, zone: ZoneId): String = when {
 }
 
 @Composable
-private fun DraftEditor(preview: Preview.Drafts, busy: Boolean, onCancel: () -> Unit, onSave: (List<TaskDraft>, Int, String) -> Unit) {
+private fun DraftEditor(preview: Preview.Drafts, zone: ZoneId, workEnd: String, busy: Boolean, onCancel: () -> Unit, onSave: (List<TaskDraft>, Int, String) -> Unit) {
     var tasks by remember { mutableStateOf(preview.tasks) }
     var available by remember { mutableIntStateOf(preview.availableMinutes) }
     var project by remember { mutableStateOf(preview.project) }
     fun change(ref: String, edit: TaskDraft.() -> TaskDraft) {
         tasks = tasks.map { if (it.ref == ref) it.edit() else it }
     }
+    /** A deadline the user chose that is already over. */
+    fun passed(t: TaskDraft) = t.deadline != null && t.deadline <= Instant.now() && t.deadline != preview.tasks.find { it.ref == t.ref }?.deadline
     for (t in tasks) Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Field("Task", t.title, { title -> change(t.ref) { copy(title = title.take(200)) } }, Modifier.weight(1f))
             IconBtn(Icons.Rounded.Delete, "Remove ${t.title}", tint = Palette.Red) { tasks = tasks.filter { it.ref != t.ref } }
         }
         Stepper("Time", t.estimatedMinutes, 5..480, 5, ::duration) { change(t.ref) { copy(estimatedMinutes = it) } }
+        DueEditor(t, zone, workEnd) { change(t.ref) { copy(deadline = it) } }
+        if (passed(t)) Txt("This has already passed.", size = 13, color = Palette.Red)
     }
     Field("Project", project, { project = it.take(80) }, hint = "Leave empty for no project.")
     Stepper(if (preview.days > 1) "Time I have each day" else "Time I have", available, 15..960, 15, ::duration) { available = it }
-    Btn("Update plan", { onSave(tasks, available, project.trim()) }, Modifier.fillMaxWidth(), enabled = !busy && tasks.isNotEmpty() && tasks.all { it.title.isNotBlank() })
+    Btn("Update plan", { onSave(tasks, available, project.trim()) }, Modifier.fillMaxWidth(), enabled = !busy && tasks.isNotEmpty() && tasks.all { it.title.isNotBlank() && !passed(it) })
     Btn("Cancel", onCancel, Modifier.fillMaxWidth(), Kind.Ghost, small = true)
+}
+
+/** The day from a calendar, the time in steps. A new deadline starts at the end of the working day. */
+@Composable
+private fun DueEditor(t: TaskDraft, zone: ZoneId, workEnd: String, onChange: (Instant?) -> Unit) {
+    var picking by remember { mutableStateOf(false) }
+    val due = t.deadline?.atZone(zone)
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        val label = if (due == null) "Add a deadline" else "Due ${due.toLocalDate().show("EEE d MMM")}"
+        Btn(label, { picking = true }, Modifier.weight(1f), Kind.Soft, Icons.Rounded.Event, small = true)
+        if (due != null) IconBtn(Icons.Rounded.Close, "No deadline for ${t.title}") { onChange(null) }
+    }
+    if (due != null) Stepper("Due at", due.hour * 60 + due.minute, 0..1410, 30, { clockTime(t.deadline, zone) }) {
+        onChange(due.toLocalDate().atTime(it / 60, it % 60).atZone(zone).toInstant())
+    }
+    if (t.dueWords.isNotEmpty()) Txt("Said: “${t.dueWords}”", size = 13, color = Palette.Muted)
+    if (picking) DayPicker(due?.toLocalDate(), LocalDate.now(zone), { picking = false }) { day ->
+        onChange(if (due == null) day.at(workEnd, zone) else day.atTime(due.toLocalTime()).atZone(zone).toInstant())
+        picking = false
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun DayPicker(day: LocalDate?, today: LocalDate, onClose: () -> Unit, onPick: (LocalDate) -> Unit) {
+    // The calendar counts every day from midnight UTC.
+    val state = rememberDatePickerState(
+        initialSelectedDateMillis = day?.atStartOfDay(ZoneOffset.UTC)?.toInstant()?.toEpochMilli(),
+        selectableDates = object : SelectableDates {
+            override fun isSelectableDate(utcTimeMillis: Long) = utcTimeMillis >= today.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
+            override fun isSelectableYear(year: Int) = year >= today.year
+        },
+    )
+    val chosen = state.selectedDateMillis
+    DatePickerDialog(
+        onClose,
+        { Btn("Choose", { if (chosen != null) onPick(Instant.ofEpochMilli(chosen).atZone(ZoneOffset.UTC).toLocalDate()) }, enabled = chosen != null, small = true) },
+        dismissButton = { Btn("Cancel", onClose, kind = Kind.Ghost, small = true) },
+    ) { DatePicker(state) }
 }

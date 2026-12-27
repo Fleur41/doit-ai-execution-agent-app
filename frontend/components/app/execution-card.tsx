@@ -12,7 +12,7 @@ import { Timeline } from "@/components/app/timeline";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useUser } from "@/hooks/use-user";
-import { draftDue, dueLabel, duration, time } from "@/lib/format";
+import { draftDue, dueLabel, duration, fromLocalInput, time, toLocalInput } from "@/lib/format";
 import { repeatLabel } from "@/lib/repeat";
 import { useExecution, useProjects } from "@/services/queries";
 import type { Execution, Plan, Preview, TaskDraft } from "@/types/api";
@@ -426,12 +426,18 @@ interface EditorProps {
 function DraftEditor({ preview, saving, onSave, onCancel }: EditorProps) {
   const [tasks, setTasks] = useState(preview.tasks);
   const { data: projects = [] } = useProjects();
+  const { timezone } = useUser().preferences;
+  const [now] = useState(Date.now);
   const [available, setAvailable] = useState(preview.available_minutes);
   const [project, setProject] = useState(preview.project ?? "");
   const change = (ref: string, patch: Partial<TaskDraft>) =>
     setTasks((all) => all.map((t) => (t.ref === ref ? { ...t, ...patch } : t)));
+  /** A deadline the user chose that is already over. */
+  const passed = (t: TaskDraft) =>
+    !!t.deadline && Date.parse(t.deadline) <= now && t.deadline !== preview.tasks.find((x) => x.ref === t.ref)?.deadline;
   const valid =
     tasks.length > 0 &&
+    !tasks.some(passed) &&
     available >= 10 &&
     available <= 960 &&
     tasks.every((t) => t.title.trim() && t.estimated_minutes >= 5 && t.estimated_minutes <= 480);
@@ -444,7 +450,8 @@ function DraftEditor({ preview, saving, onSave, onCancel }: EditorProps) {
       }}
     >
       {tasks.map((t) => (
-        <div key={t.ref} className="flex items-center gap-2">
+        <div key={t.ref} className="grid gap-2 border-b pb-3">
+        <div className="flex items-center gap-2">
           <Input aria-label="Task name" value={t.title} onChange={(e) => change(t.ref, { title: e.target.value })} />
           <Input
             aria-label={`Minutes for ${t.title}`}
@@ -464,6 +471,24 @@ function DraftEditor({ preview, saving, onSave, onCancel }: EditorProps) {
           >
             <Trash2 />
           </Button>
+        </div>
+        <label className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm">
+          Due
+          <Input
+            aria-label={`Deadline for ${t.title}`}
+            type="datetime-local"
+            className="w-auto"
+            min={toLocalInput(new Date(now).toISOString(), timezone)}
+            defaultValue={t.deadline ? toLocalInput(t.deadline, timezone) : ""}
+            onChange={(e) => {
+              const { value, validity } = e.target;
+              // Half a date reads as empty. Only a cleared field means no deadline.
+              if (!validity.badInput) change(t.ref, { deadline: value ? fromLocalInput(value, timezone) : null });
+            }}
+          />
+          {t.due_words && <span className="text-muted-foreground">Said: “{t.due_words}”</span>}
+          {passed(t) && <span role="alert" className="text-destructive">This has already passed.</span>}
+        </label>
         </div>
       ))}
       <label className="grid gap-1.5 text-sm">

@@ -245,7 +245,7 @@ private fun Conversation(app: AppModel, user: User, state: ChatState, busy: Bool
                         ) { if (speaking) app.speaker.stop() else app.speaker.speak(m.content, user.preferences.language) }
                     }
                 }
-                for (e in m.executions) ExecutionCard(e, app, app.zone(user), busy, open)
+                for (e in m.executions) ExecutionCard(e, app, app.zone(user), user.preferences.workEnd, busy, open)
             }
         }
         state.sending?.let { sending ->
