@@ -41,6 +41,7 @@ interface DoitService {
     @POST("tasks") suspend fun addTask(@Body body: Fields)
     @PATCH("tasks/{id}") suspend fun changeTask(@Path("id") id: String, @Body body: Fields)
     @PATCH("tasks/{id}/steps/{step}") suspend fun changeStep(@Path("id") id: String, @Path("step") step: String, @Body body: Fields)
+    @POST("tasks/{id}/skip") suspend fun skipTask(@Path("id") id: String)
     @POST("tasks/{id}/do") suspend fun doTask(@Path("id") id: String, @Body body: Fields): Task
     @DELETE("tasks/{id}") suspend fun deleteTask(@Path("id") id: String)
 

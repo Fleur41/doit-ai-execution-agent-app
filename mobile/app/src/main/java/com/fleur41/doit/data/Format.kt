@@ -9,6 +9,7 @@ import java.time.YearMonth
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
+import java.time.format.TextStyle
 import java.time.temporal.TemporalAdjusters
 import java.time.temporal.WeekFields
 import java.util.Locale
@@ -106,3 +107,17 @@ fun FocusSession.remaining(now: Instant): Double {
 }
 
 fun LocalDate.at(time: String, zone: ZoneId): Instant = atTime(LocalTime.parse(time)).atZone(zone).toInstant()
+
+const val WEEKDAYS = "mon,tue,wed,thu,fri"
+
+/** "mon", as the server writes it. */
+val DayOfWeek.code get() = name.take(3).lowercase()
+
+/** How often a task comes back: "daily", "monthly:31" or days such as "mon,thu". The website shows the same words. */
+fun repeatLabel(rule: String, locale: Locale = Locale.getDefault()): String {
+    if (rule == "daily") return "Every day"
+    if (rule.startsWith("monthly")) return "Every month"
+    if (rule == WEEKDAYS) return "Weekdays"
+    val days = DayOfWeek.entries.filter { it.code in rule.split(',') }
+    return "Every " + days.joinToString { it.getDisplayName(if (days.size == 1) TextStyle.FULL else TextStyle.SHORT, locale) }
+}

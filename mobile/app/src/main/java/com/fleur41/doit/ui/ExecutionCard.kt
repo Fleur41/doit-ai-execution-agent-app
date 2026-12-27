@@ -32,6 +32,7 @@ import com.fleur41.doit.data.ExecutionStatus
 import com.fleur41.doit.data.Preview
 import com.fleur41.doit.data.TaskDraft
 import com.fleur41.doit.data.dueLabel
+import com.fleur41.doit.data.repeatLabel
 import com.fleur41.doit.data.duration
 import java.time.OffsetDateTime
 import java.time.LocalDate
@@ -133,6 +134,7 @@ private fun PreviewBody(app: AppModel, preview: Preview, zone: ZoneId) {
         is Preview.NewTask -> {
             IntoProject(preview.project)
             DraftRow(preview.task.draft, zone)
+            preview.task.repeat?.let { RepeatLine(it) }
             preview.task.link?.let { PageLink(app, it) }
         }
         is Preview.Changes -> for ((key, value) in preview.after) {
@@ -169,6 +171,7 @@ private fun DraftRow(t: TaskDraft, zone: ZoneId) = Row(horizontalArrangement = A
 internal fun show(key: String, value: Any?, zone: ZoneId): String = when {
     value == null -> "none"
     value is List<*> -> value.joinToString { show("", it, zone) }
+    value is String && key == "repeat" -> repeatLabel(value)
     value is String && key == "deadline" -> dueLabel(OffsetDateTime.parse(value).toInstant(), zone)
     value is Double && value % 1 == 0.0 -> "${value.toLong()}" // Moshi reads every number as a Double
     else -> value.toString().replace('_', ' ')

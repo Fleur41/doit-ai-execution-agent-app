@@ -1,5 +1,7 @@
 package com.fleur41.doit
 
+import com.fleur41.doit.data.repeatLabel
+import com.fleur41.doit.data.WEEKDAYS
 import com.fleur41.doit.data.Project
 import com.fleur41.doit.data.Execution
 import com.fleur41.doit.data.FocusSession
@@ -181,5 +183,11 @@ class DataTest {
         val point = """{"day":"2026-12-24","tasks_completed":0,"tasks_planned":0,"completion_rate":null,"focus_minutes":0.0"""
         assertEquals(3, fromJson<com.fleur41.doit.data.DayPoint>("$point,\"focus_sessions\":3}")!!.focusSessions)
         assertEquals(0, fromJson<com.fleur41.doit.data.DayPoint>("$point}")!!.focusSessions) // saved by an older version
+    }
+
+    @Test
+    fun repeatingInWords() {
+        val names = listOf("daily", "monthly:31", WEEKDAYS, "tue", "mon,thu").map { repeatLabel(it, java.util.Locale.UK) }
+        assertEquals(listOf("Every day", "Every month", "Weekdays", "Every Tuesday", "Every Mon, Thu"), names)
     }
 }

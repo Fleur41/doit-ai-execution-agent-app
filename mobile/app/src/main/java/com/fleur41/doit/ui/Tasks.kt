@@ -18,6 +18,7 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Icon
+import androidx.compose.material.icons.rounded.Repeat
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.foundation.text.KeyboardActions
@@ -77,6 +78,9 @@ import androidx.compose.ui.unit.dp
 import com.fleur41.doit.AppModel
 import com.fleur41.doit.data.Priority
 import com.fleur41.doit.data.Project
+import com.fleur41.doit.data.WEEKDAYS
+import com.fleur41.doit.data.code
+import com.fleur41.doit.data.repeatLabel
 import com.fleur41.doit.data.pageIn
 import com.fleur41.doit.data.Task
 import com.fleur41.doit.data.User
@@ -85,8 +89,10 @@ import com.fleur41.doit.data.body
 import com.fleur41.doit.data.dueGroup
 import com.fleur41.doit.data.dueLabel
 import com.fleur41.doit.data.duration
+import java.time.DayOfWeek
 import java.time.Instant
 import java.time.ZoneId
+import java.util.Locale
 
 /** What the list shows. Started tasks are also among the open ones. */
 private enum class Show { Open, Started, Done }
@@ -243,6 +249,7 @@ private fun TaskCard(app: AppModel, t: Task, project: Project?, zone: ZoneId, bu
                 Box(Modifier.size(8.dp).background(project.color.tint, CircleShape))
                 Txt(project.name, size = 13, color = Palette.Muted)
             }
+            t.repeat?.let { RepeatLine(it) }
             t.link?.let { PageLink(app, it) }
             if (t.steps.isNotEmpty() && !t.done) StepsBar(t.steps.count { it.isDone } / t.steps.size.toFloat())
         }
@@ -259,7 +266,39 @@ private fun TaskCard(app: AppModel, t: Task, project: Project?, zone: ZoneId, bu
         }
         TaskWork(app, t, busy)
         Btn("Edit task", { open("task?id=${t.id}") }, Modifier.fillMaxWidth(), Kind.Soft, Icons.Rounded.Edit, small = true)
+        if (t.repeat != null && !t.done) Btn("Skip this time", { app.change({ skipTask(t.id) }) }, Modifier.fillMaxWidth(), Kind.Ghost, enabled = !busy, small = true)
     }
+}
+
+/** How often a task comes back. */
+@Composable
+fun RepeatLine(rule: String) = Row(horizontalArrangement = Arrangement.spacedBy(7.dp), verticalAlignment = Alignment.CenterVertically) {
+    Icon(Icons.Rounded.Repeat, null, Modifier.size(15.dp), Palette.Muted)
+    Txt(repeatLabel(rule), size = 13, color = Palette.Muted)
+}
+
+/** `first` is the day to begin with when someone chooses days. */
+@Composable
+private fun RepeatChoice(rule: String?, first: DayOfWeek, onChange: (String?) -> Unit) = Labelled("Repeat") {
+    val kind = if (rule == null || rule == "daily" || rule == WEEKDAYS) rule else if (rule.startsWith("monthly")) "monthly" else "days"
+    Choice(listOf(null to "Never", "daily" to "Every day", WEEKDAYS to "Weekdays", "days" to "Chosen days", "monthly" to "Every month"), kind) {
+        onChange(if (it == "days") first.code else it)
+    }
+    if (kind == "days") Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(6.dp)) {
+        val chosen = rule.orEmpty().split(',')
+        for (day in DayOfWeek.entries) {
+            val on = day.code in chosen
+            Box(
+                Modifier.weight(1f).heightIn(min = 44.dp).clip(CircleShape).background(if (on) Palette.Violet else Palette.Card).border(1.dp, if (on) Palette.Violet else Palette.Line, CircleShape)
+                    .toggleable(on, role = Role.Checkbox) {
+                        val next = DayOfWeek.entries.filter { if (it == day) !on else it.code in chosen }
+                        if (next.isNotEmpty()) onChange(next.joinToString(",") { it.code })
+                    }.semantics { contentDescription = day.getDisplayName(java.time.format.TextStyle.FULL, Locale.getDefault()) },
+                Alignment.Center,
+            ) { Txt(day.getDisplayName(java.time.format.TextStyle.NARROW, Locale.getDefault()), size = 14, weight = FontWeight.SemiBold, color = if (on) Palette.OnAccent else Palette.Muted) }
+        }
+    }
+    if (rule != null) Txt("When you finish it, the next one appears by itself.", size = 13, color = Palette.Muted)
 }
 
 /** How far along a task is. The screen also says it in words, so a screen reader does not need the bar. */
@@ -309,6 +348,7 @@ private fun TaskForm(app: AppModel, user: User, task: Task?, into: String?, busy
         var project by rememberSaveable { mutableStateOf(into) }
         val work by app.work.collectAsState()
         var steps by rememberSaveable { mutableStateOf(task?.steps.orEmpty().joinToString("\n") { it.title }) }
+        var repeat by rememberSaveable { mutableStateOf(task?.repeat) }
         var link by rememberSaveable { mutableStateOf(task?.link.orEmpty()) }
         val badLink = link.isNotBlank() && pageIn(link)?.url != link.trim()
         var deleting by remember { mutableStateOf(false) }
@@ -325,13 +365,14 @@ private fun TaskForm(app: AppModel, user: User, task: Task?, into: String?, busy
             Choice(dueDates, deadline) { deadline = it }
             deadline?.let { Txt("Due ${dueLabel(it, zone)}", size = 13, color = Palette.Muted) }
         }
+        RepeatChoice(repeat, (deadline ?: Instant.now()).atZone(zone).dayOfWeek) { repeat = it }
         Field("Web page", link, { link = it.take(2000) }, hint = if (badLink) "Start with https://" else "Optional.", keyboard = KeyboardOptions(keyboardType = KeyboardType.Uri))
         Field("Steps", steps, { steps = it }, hint = "One per line. Optional.", lines = 4, keyboard = KeyboardOptions(KeyboardCapitalization.Sentences))
         Btn(if (task == null) "Add task" else "Save changes", {
             val fields = body(
                 "title" to title.trim(), "estimated_minutes" to minutes, "priority" to priority.name.lowercase(), "deadline" to deadline,
                 "category" to category.trim().ifEmpty { "General" },
-                "project_id" to project, "link" to link.trim().ifEmpty { null },
+                "project_id" to project, "link" to link.trim().ifEmpty { null }, "repeat" to repeat,
                 "steps" to steps.lines().map { it.trim() }.filter { it.isNotEmpty() }.take(12),
             )
             app.change({ if (task == null) addTask(fields) else changeTask(task.id, fields) }) { onBack() }
@@ -341,7 +382,7 @@ private fun TaskForm(app: AppModel, user: User, task: Task?, into: String?, busy
         if (deleting && task != null) AlertDialog(
             onDismissRequest = { deleting = false },
             title = { Txt("Delete this task?", size = 20, weight = FontWeight.Bold) },
-            text = { Txt("“${task.title}” will also disappear from your plan. This can't be undone.", color = Palette.Muted) },
+            text = { Txt("“${task.title}” will also disappear from your plan${if (task.repeat != null) " and stop repeating" else ""}. This can't be undone.", color = Palette.Muted) },
             confirmButton = {
                 Btn("Delete", {
                     deleting = false

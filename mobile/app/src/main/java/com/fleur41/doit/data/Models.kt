@@ -100,6 +100,7 @@ data class Task(
     @Json(name = "project_id") val projectId: String? = null,
     val description: String = "",
     val link: String? = null, // the web page it is about
+    val repeat: String? = null, // how often it comes back, see repeatLabel
 ) {
     val done get() = status == "completed"
 }
@@ -257,6 +258,7 @@ data class NewTaskFields(
     val deadline: Instant?,
     val steps: List<String>,
     val link: String? = null,
+    val repeat: String? = null,
 ) {
     val draft get() = TaskDraft("", title, description, category, priority, estimatedMinutes, deadline, steps)
 }

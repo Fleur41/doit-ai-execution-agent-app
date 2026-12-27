@@ -35,6 +35,7 @@ data class TaskRow(
     val projectId: String?,
     val description: String,
     val link: String?,
+    val repeat: String?,
 )
 
 @Entity(
@@ -47,7 +48,7 @@ data class TaskWithSteps(@Embedded val task: TaskRow, @Relation(parentColumn = "
     fun toTask() = Task(
         task.id, task.title, task.status, task.priority, task.estimatedMinutes, task.deadline,
         steps.sortedBy { it.position }.map { Step(it.id, it.title, it.isDone) }, task.output, task.category, projectId = task.projectId,
-        description = task.description, link = task.link,
+        description = task.description, link = task.link, repeat = task.repeat,
     )
 }
 
@@ -84,7 +85,7 @@ interface TaskDao {
 
     @Transaction
     suspend fun add(tasks: List<Task>, from: Int) {
-        insertTasks(tasks.mapIndexed { i, t -> TaskRow(t.id, t.title, t.status, t.done, t.priority, t.estimatedMinutes, t.deadline, t.output, t.category, from + i, t.projectId, t.description, t.link) })
+        insertTasks(tasks.mapIndexed { i, t -> TaskRow(t.id, t.title, t.status, t.done, t.priority, t.estimatedMinutes, t.deadline, t.output, t.category, from + i, t.projectId, t.description, t.link, t.repeat) })
         insertSteps(tasks.flatMap { t -> t.steps.mapIndexed { i, s -> StepRow(s.id, t.id, s.title, s.isDone, i) } })
     }
 
@@ -116,7 +117,7 @@ class Converters {
 }
 
 /** What the phone can show without a connection. The server has the original of everything in it. */
-@Database(entities = [TaskRow::class, StepRow::class, Snapshot::class], version = 4, exportSchema = false)
+@Database(entities = [TaskRow::class, StepRow::class, Snapshot::class], version = 5, exportSchema = false)
 @TypeConverters(Converters::class)
 abstract class DoitDatabase : RoomDatabase() {
     abstract fun tasks(): TaskDao
