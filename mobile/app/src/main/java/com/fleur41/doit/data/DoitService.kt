@@ -96,6 +96,8 @@ interface DoitService {
     @POST("recordings/{id}/follow-up") suspend fun followUp(@Path("id") id: String): Message
     @DELETE("recordings/{id}") suspend fun deleteRecording(@Path("id") id: String)
 
+    @POST("backup") suspend fun backup(): ResponseBody
+
     // Google
     @GET("google") suspend fun google(): GoogleStatus
     @GET("google/events") suspend fun googleEvents(): List<CalendarEvent>

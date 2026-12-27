@@ -13,7 +13,8 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { USER_KEY, useSignOut, useUser } from "@/hooks/use-user";
-import { api, errorMessage } from "@/lib/api";
+import { api, errorMessage, request } from "@/lib/api";
+import { dayKey } from "@/lib/format";
 import type { User } from "@/types/api";
 
 export default function SettingsPage() {
@@ -63,10 +64,43 @@ export default function SettingsPage() {
             </TabsList>
           </Tabs>
         </section>
+        <BackupSection />
         <Button variant="outline" className="justify-self-start" onClick={signOut}>
           Sign out
         </Button>
       </div>
     </div>
+  );
+}
+
+function BackupSection() {
+  const { timezone } = useUser().preferences;
+  const [working, setWorking] = useState(false);
+  const save = async () => {
+    setWorking(true);
+    try {
+      const url = URL.createObjectURL(await (await request("/backup", { method: "POST" })).blob());
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = `DOIT backup ${dayKey(new Date(), timezone)}.zip`;
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(url), 60_000); // some browsers are still reading it right after the click
+    } catch (error) {
+      toast.error(errorMessage(error));
+    }
+    setWorking(false);
+  };
+  return (
+    <section className="panel grid gap-4 p-6">
+      <div>
+        <h2 className="text-lg font-semibold">Your data</h2>
+        <p className="mt-1 text-sm text-muted-foreground">
+          Save a copy of all your tasks, projects, plans, meetings and conversations as one zip file. Your tasks open in Excel. Keep the file in a safe place: anyone who has it can read it.
+        </p>
+      </div>
+      <Button variant="outline" className="justify-self-start" disabled={working} onClick={save}>
+        {working ? "Collecting your data…" : "Save a backup"}
+      </Button>
+    </section>
   );
 }

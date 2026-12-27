@@ -24,6 +24,8 @@ import androidx.compose.ui.unit.dp
 import com.fleur41.doit.AppModel
 import com.fleur41.doit.openInBrowser
 import com.fleur41.doit.data.User
+import com.fleur41.doit.data.ZIP_FILE
+import java.time.LocalDate
 
 @Composable
 fun Settings(app: AppModel, user: User, busy: Boolean, onBack: () -> Unit) = Page("Settings", onBack) {
@@ -80,6 +82,12 @@ fun Settings(app: AppModel, user: User, busy: Boolean, onBack: () -> Unit) = Pag
         Txt("Home screen widget", weight = FontWeight.SemiBold)
         Txt("Your next task, with a tick and a microphone.", size = 14, color = Palette.Muted)
         Btn("Add to home screen", { NextWidget.add(context) }, Modifier.fillMaxWidth(), Kind.Soft)
+    }
+    Panel {
+        val save = rememberSaving(app, ZIP_FILE)
+        Txt("Your data", weight = FontWeight.SemiBold)
+        Txt("Save a copy of all your tasks, projects, plans, meetings and conversations as one zip file. Keep it in a safe place: anyone who has it can read it.", size = 14, color = Palette.Muted)
+        Btn("Save a backup", { app.change({ backup().bytes() }) { save("DOIT backup ${LocalDate.now(app.zone(user))}.zip", it) } }, Modifier.fillMaxWidth(), Kind.Soft, enabled = !busy)
     }
     Btn("Save settings", { app.savePreferences(prefs.fields()) { app.notify("Settings saved.") } }, Modifier.fillMaxWidth(), working = busy)
     Btn("Sign out", app::signOut, Modifier.fillMaxWidth(), Kind.Soft)

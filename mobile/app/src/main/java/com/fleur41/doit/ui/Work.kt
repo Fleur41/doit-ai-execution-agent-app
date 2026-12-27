@@ -61,7 +61,8 @@ fun WorkText(app: AppModel, title: String, text: String) {
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Btn("Copy", { copyText(app, context, text) }, Modifier.weight(1f), Kind.Soft, Icons.Rounded.ContentCopy, small = true)
         Btn("Send with…", { shareText(context, text) }, Modifier.weight(1f), Kind.Soft, Icons.Rounded.Share, small = true)
-        IconBtn(Icons.Rounded.Download, "Save on this phone", onClick = rememberSaving(app, title, text))
+        val save = rememberSaving(app, TEXT_FILE)
+        IconBtn(Icons.Rounded.Download, "Save on this phone") { save(fileName(title), text.toByteArray()) }
     }
 }
 
@@ -102,7 +103,7 @@ fun TaskWork(app: AppModel, task: Task, busy: Boolean) {
 
 /** Saves in Downloads/DOIT. Before Android 10, asks where to put the file. */
 @Composable
-private fun rememberSaving(app: AppModel, title: String, text: String): () -> Unit {
+fun rememberSaving(app: AppModel, type: String): (name: String, content: ByteArray) -> Unit {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     fun save(action: suspend () -> String) {
@@ -116,14 +117,19 @@ private fun rememberSaving(app: AppModel, title: String, text: String): () -> Un
             )
         }
     }
-    val pick = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument(TEXT_FILE)) { file ->
-        if (file != null) save {
-            write(context, file, text)
+    var asked by remember { mutableStateOf<ByteArray?>(null) }
+    val pick = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument(type)) { file ->
+        val content = asked
+        if (file != null && content != null) save {
+            write(context, file, content)
             "Saved."
         }
     }
-    return {
-        if (Build.VERSION.SDK_INT >= 29) save { "Saved as ${saveToDownloads(context, title, text)} in Downloads, folder DOIT." }
-        else pick.launch(fileName(title))
+    return { name, content ->
+        if (Build.VERSION.SDK_INT >= 29) save { "Saved as ${saveToDownloads(context, name, type, content)} in Downloads, folder DOIT." }
+        else {
+            asked = content
+            pick.launch(name)
+        }
     }
 }
