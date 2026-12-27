@@ -7,6 +7,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useDeferredValue, useState } from "react";
 
 import { PageHeader } from "@/components/app/page-header";
+import { PageLink } from "@/components/app/page-link";
 import { COLORS, DeleteProjectDialog, progressText, ProjectBar, ProjectDialog, ProjectDue } from "@/components/app/project";
 import { TaskDialog } from "@/components/app/task-dialog";
 import { WorkDialog } from "@/components/app/work";
@@ -274,6 +275,7 @@ function TaskRow({ task, project, onEdit, onDelete }: { task: Task; project?: Pr
           <p className={cn("font-medium", done && "text-muted-foreground line-through")}>{task.title}</p>
           <p className="flex flex-wrap gap-x-3 text-sm text-muted-foreground">
             <span>{duration(task.estimated_minutes)}</span>
+            {task.link && <PageLink url={task.link} />}
             {project && (
               <Link href={`/tasks?project=${project.id}`} className="flex items-center gap-1.5 hover:text-foreground">
                 <span className={cn("size-2 rounded-full", COLORS[project.color])} /> {project.name}
@@ -289,6 +291,7 @@ function TaskRow({ task, project, onEdit, onDelete }: { task: Task; project?: Pr
               </span>
             )}
           </p>
+          {task.link && task.description && !done && <p className="mt-1 line-clamp-2 text-sm text-muted-foreground">{task.description}</p>}
           {task.steps.length > 0 && !done && (
             <span className="mt-2 mb-1 block h-1.5 overflow-hidden rounded-full bg-muted" aria-hidden>
               <span

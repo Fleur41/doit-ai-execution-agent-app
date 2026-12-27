@@ -226,7 +226,7 @@ function useWork<V, R>(mutationFn: (variables: V) => Promise<R>) {
 }
 
 export type TaskInput = Partial<
-  Pick<Task, "title" | "description" | "category" | "priority" | "estimated_minutes" | "deadline" | "status" | "project_id">
+  Pick<Task, "title" | "description" | "category" | "priority" | "estimated_minutes" | "deadline" | "status" | "project_id" | "link">
 > & { steps?: string[] };
 
 export const useSaveTask = () =>

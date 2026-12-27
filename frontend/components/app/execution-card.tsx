@@ -7,6 +7,7 @@ import { toast } from "sonner";
 
 import { Warnings } from "@/components/app/plan-cards";
 import { WorkText } from "@/components/app/work";
+import { PageLink } from "@/components/app/page-link";
 import { Timeline } from "@/components/app/timeline";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -255,6 +256,7 @@ function PreviewBody({ preview }: { preview: Preview }) {
             {duration(preview.task.estimated_minutes)}, {preview.task.priority} priority
             {preview.task.deadline && `, due ${dueLabel(preview.task.deadline, timezone)}`}
           </p>
+          {preview.task.link && <PageLink url={preview.task.link} />}
         </>
       );
     case "changes":

@@ -44,6 +44,8 @@ export interface Task {
   steps: Step[];
   depends_on_ids: string[];
   project_id: string | null;
+  /** The web page it is about. */
+  link: string | null;
 }
 
 export type ProjectColor = "violet" | "blue" | "green" | "orange" | "pink" | "red";
@@ -176,7 +178,7 @@ export type Preview =
     }
   | { type: "plan"; plan: Plan }
   | { type: "days"; blocks: Block[]; warnings: string[] }
-  | { type: "task"; task: TaskDraft; project?: string }
+  | { type: "task"; task: TaskDraft & { link?: string | null }; project?: string }
   | { type: "changes"; title: string; before: Record<string, unknown>; after: Record<string, unknown> }
   | { type: "text"; to: string; message: string }
   | { type: "app_message"; app: string; to: string; group: boolean; message: string }

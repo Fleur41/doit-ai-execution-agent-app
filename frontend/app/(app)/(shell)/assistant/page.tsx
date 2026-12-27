@@ -284,7 +284,7 @@ function Assistant() {
                 {send.variables.photo ? <Shown url={send.variables.photo.url} /> : <Said>{send.variables.content}</Said>}
                 {send.isPending ? (
                   <p className="flex items-center gap-3 text-muted-foreground">
-                    <span className="fill-accent-gradient size-6 animate-pulse rounded-full" aria-hidden /> {send.variables.photo ? "Reading your photo…" : "Working on it…"}
+                    <span className="fill-accent-gradient size-6 animate-pulse rounded-full" aria-hidden /> {send.variables.photo ? "Reading your photo…" : /^(https?:\/\/|www\.)\S+$/i.test(send.variables.content) ? "Opening the page…" : "Working on it…"}
                   </p>
                 ) : (
                   <p role="alert" className="flex items-center gap-3 text-destructive">
@@ -351,7 +351,7 @@ function Assistant() {
             maxLength={4000}
             value={recorder.recording ? "" : draft}
             disabled={recorder.recording}
-            placeholder={recorder.recording ? "Listening…" : transcribing ? "Writing that down…" : "Tell DOIT what you need to do"}
+            placeholder={recorder.recording ? "Listening…" : transcribing ? "Writing that down…" : "Tell DOIT what you need to do, or paste a link"}
             className="max-h-40 min-h-10 resize-none border-0 bg-transparent! text-base shadow-none focus-visible:ring-0"
             onChange={(e) => setDraft(e.target.value)}
             onKeyDown={(e) => {
@@ -401,7 +401,7 @@ function Shown({ url }: { url: string }) {
 
 function Said({ children }: { children: React.ReactNode }) {
   return (
-    <p className="fill-accent-gradient ml-auto max-w-[85%] rounded-3xl rounded-br-md px-5 py-3 font-medium text-pretty whitespace-pre-wrap text-white">
+    <p className="fill-accent-gradient ml-auto max-w-[85%] rounded-3xl rounded-br-md px-5 py-3 font-medium text-pretty wrap-anywhere whitespace-pre-wrap text-white">
       {children}
     </p>
   );

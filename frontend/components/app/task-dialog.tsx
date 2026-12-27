@@ -22,6 +22,7 @@ const schema = z.object({
   deadline: z.string(),
   steps: z.string(),
   project_id: z.string(),
+  link: z.string().trim().max(2000).refine((v) => !v || /^https?:\/\/[^\s/]+\S*$/i.test(v), "Start with https://"),
 });
 type Values = z.infer<typeof schema>;
 
@@ -55,6 +56,7 @@ function TaskForm({ task, project, onClose }: { task?: Task; project?: string; o
       category: task?.category ?? "General",
       deadline: task?.deadline ? toLocalInput(task.deadline, timezone) : "",
       steps: task?.steps.map((s) => s.title).join("\n") ?? "",
+      link: task?.link ?? "",
       project_id: (task ? task.project_id : project) ?? "",
     },
   });
@@ -67,6 +69,7 @@ function TaskForm({ task, project, onClose }: { task?: Task; project?: string; o
           ...v,
           category: v.category || "General",
           project_id: v.project_id || null,
+          link: v.link || null,
           deadline: v.deadline ? fromLocalInput(v.deadline, timezone) : null,
           steps: v.steps.split("\n").map((s) => s.trim()).filter(Boolean).slice(0, 12),
         },
@@ -115,6 +118,9 @@ function TaskForm({ task, project, onClose }: { task?: Task; project?: string; o
       </Field>
       <Field id="deadline" label="Deadline (optional)">
         <Input id="deadline" type="datetime-local" {...register("deadline")} />
+      </Field>
+      <Field id="link" label="Web page (optional)" error={errors.link?.message}>
+        <Input id="link" type="url" inputMode="url" placeholder="https://" {...register("link")} />
       </Field>
       <Field id="steps" label="Steps (optional)" hint="One per line.">
         <Textarea id="steps" rows={4} {...register("steps")} />
