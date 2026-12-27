@@ -285,6 +285,7 @@ export interface Found {
   tasks: Task[];
   projects: Project[];
   meetings: Recording[];
+  conversations: Conversation[];
   /** By id, for what was not found by its title. */
   excerpts: Record<string, string>;
   /** There is more than is shown. */

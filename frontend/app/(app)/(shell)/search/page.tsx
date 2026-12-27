@@ -1,7 +1,7 @@
 "use client";
 
 import { cn } from "cn";
-import { Captions, ChevronDown, Folder, Search } from "lucide-react";
+import { Captions, ChevronDown, Folder, MessageCircle, Search } from "lucide-react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useState } from "react";
@@ -55,7 +55,7 @@ function Finder() {
         />
       </div>
       {!q ? (
-        <p className="text-muted-foreground">Finds tasks, projects, saved links and meetings, also by your notes, your steps and what was said in a meeting.</p>
+        <p className="text-muted-foreground">Finds tasks, projects, saved links, meetings and conversations, also by your notes, your steps and what was said.</p>
       ) : error ? (
         <div className="panel grid justify-items-start gap-3 p-6">
           <p>{errorMessage(error)}</p>
@@ -72,9 +72,10 @@ function Finder() {
 
 function Results({ found }: { found: Found }) {
   const { data: projects = [] } = useProjects();
+  const { timezone } = useUser().preferences;
   const [editing, setEditing] = useState<Task | null>(null);
   const [deleting, setDeleting] = useState<Task | null>(null);
-  const count = found.tasks.length + found.projects.length + found.meetings.length;
+  const count = found.tasks.length + found.projects.length + found.meetings.length + found.conversations.length;
   return (
     <div className="grid gap-6">
       <p role="status" className={cn(count ? "sr-only" : "panel p-10 text-center text-muted-foreground")}>
@@ -118,6 +119,24 @@ function Results({ found }: { found: Found }) {
             <Meeting key={m.id} recording={m} excerpt={found.excerpts[m.id]} />
           ))}
         </section>
+      )}
+      {found.conversations.length > 0 && (
+        <Group title="Conversations">
+          {found.conversations.map((c) => (
+            <li key={c.id}>
+              <Link href={`/assistant?conversation=${c.id}`} className="flex items-center gap-3 px-4 py-3 hover:bg-muted">
+                <MessageCircle className="size-5 shrink-0 text-primary" aria-hidden />
+                <span className="min-w-0">
+                  <span className="block font-medium break-words">{c.title}</span>
+                  <span className="block text-sm break-words text-muted-foreground">
+                    {dueLabel(c.updated_at, timezone)}
+                    {found.excerpts[c.id] && <span className="mt-1 block">{found.excerpts[c.id]}</span>}
+                  </span>
+                </span>
+              </Link>
+            </li>
+          ))}
+        </Group>
       )}
       {found.more && <p className="text-sm text-muted-foreground">There is more. Add a word to narrow it down.</p>}
       <TaskDialog task={editing ?? undefined} open={!!editing} onClose={() => setEditing(null)} />

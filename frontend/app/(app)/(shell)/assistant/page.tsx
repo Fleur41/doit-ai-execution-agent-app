@@ -203,6 +203,10 @@ function Assistant() {
               onChange={(e) => reset(e.target.value || null)}
             >
               <option value="">New conversation</option>
+              {/* The list has only the latest ones. A search also opens others. */}
+              {conversation && conversations && !conversations.items.some((c) => c.id === conversation) && (
+                <option value={conversation}>Earlier conversation</option>
+              )}
               {conversations?.items.map((c) => (
                 <option key={c.id} value={c.id}>
                   {c.title}
