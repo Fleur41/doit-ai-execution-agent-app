@@ -17,12 +17,11 @@ URL = "/api/v1/commitments"
 @pytest.fixture
 def card(client, sarvam, speech):  # noqa: F811
     """The message to Daniel after a meeting. Calling it again is pressing "Get it done" again."""
-    rec = ready(client, sarvam, speech)
+    rec = ready(client, sarvam, speech, started_at=(utcnow() - timedelta(days=2)).isoformat())
 
     def press():
-        due = (utcnow() - timedelta(days=1)).date().isoformat()
-        said = [promise("Fix the page", who="Daniel", day=due, sentence=1)]
-        sarvam.replies = promises(promises=said, messages=[{"person": "Daniel", "message": "Hi Daniel"}])
+        said = [promise("Fix the page", who="Daniel", day="tomorrow", sentence=1)]
+        sarvam.replies = promises(*said, message="Hi Daniel")
         return client.post(f"/api/v1/recordings/{rec['id']}/follow-up").json()["executions"][0]
 
     return press

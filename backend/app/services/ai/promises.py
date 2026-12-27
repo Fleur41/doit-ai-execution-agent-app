@@ -9,16 +9,17 @@ from datetime import date, datetime, time, timedelta
 from difflib import SequenceMatcher
 from itertools import pairwise
 from time import monotonic
-from typing import Annotated, Any
+from typing import Any, NamedTuple
 from zoneinfo import ZoneInfo
 
-from pydantic import BaseModel, BeforeValidator, ValidationError
+from pydantic import BaseModel, ValidationError
 
-from app.agents.prompts import CORRECTIONS_PROMPT, NAMES_PROMPT, PROMISES_PROMPT
+from app.agents.prompts import CORRECTIONS_PROMPT, NAMES_PROMPT, PROMISES_PROMPT, THANKS_PROMPT
 from app.core.clock import utcnow, zone
 from app.models import Recording, User
 from app.schemas.commitments import Owed
 from app.schemas.planner import TaskDraft
+from app.services.ai.doer import blanks
 from app.services.ai.goal_planner import tidy
 from app.services.sarvam.client import AIUnavailable, SarvamService
 
@@ -26,16 +27,24 @@ log = logging.getLogger("doit.ai")
 AHEAD = 21  # days the model can choose a deadline from
 END_OF_DAY = time(17)
 LINE = re.compile(r"(Speaker \d+): .*")
+# By name: with a code such as "en-IN", the model sometimes wrote a message in Tamil or in a mix (measured).
+LANGUAGES = {
+    "en-IN": "English", "hi-IN": "Hindi", "bn-IN": "Bengali", "ta-IN": "Tamil", "te-IN": "Telugu", "gu-IN": "Gujarati",
+    "kn-IN": "Kannada", "ml-IN": "Malayalam", "mr-IN": "Marathi", "pa-IN": "Punjabi", "od-IN": "Odia",
+}
 PATIENCE = 25  # seconds after which there is no further attempt
 
 
-class FollowUp(BaseModel):
+class Reminder(BaseModel):
     person: str
     message: str
-
-
-class Reminder(FollowUp):
     promises: list[Owed]
+
+
+class _Owed(NamedTuple):
+    person: str
+    promise: Owed
+    by: str  # the deadline in words, and only as exact as it was said
 
 
 class _Name(BaseModel):
@@ -56,14 +65,13 @@ class _Promise(BaseModel):
     steps: list[str]
     minutes: int
     priority: str
-    day: Annotated[date | None, BeforeValidator(lambda v: v.split()[-1] if v else None)]  # "Friday 2027-01-01"
+    day: str | None  # one of _days
     before: bool
     time: str | None
 
 
 class _Answer(BaseModel):
     promises: list[_Promise]
-    messages: list[FollowUp]
 
 
 class _Correction(BaseModel):
@@ -111,39 +119,44 @@ CORRECTIONS_SCHEMA = _object(
 )
 
 
-def _schema(days: list[date]) -> dict[str, Any]:
-    """The days are a fixed choice, so that the model cannot make up a date. They begin with the weekday: measured on
-    sarvam-105b, a bare date was sometimes a day or two beside the weekday that was said."""
+def _days(meeting: date) -> dict[str, date]:
+    """What the model can answer for a day, and the date that it is. It only repeats the word that was said, and a
+    weekday is always the next one. Measured on sarvam-105b: when it chose dates itself, it was often days off."""
+    days = [meeting + timedelta(days=n) for n in range(AHEAD)]
+    words = {"today": days[0], "tomorrow": days[1]} | {f"{d:%A}": d for d in days[1:8]}
+    monday = 7 - meeting.weekday()
+    words |= {f"{d:%A} next week": d for d in days[monday:monday + 7]}
+    return words | {f"{d.day} {d:%B}": d for d in days}
+
+
+def _schema(days: list[str]) -> dict[str, Any]:
     promise = _object(
         sentence={"type": "integer"}, who=TEXT, title=TEXT, steps={"type": "array", "maxItems": 4, "items": TEXT},
         minutes={"type": "integer"}, priority={"type": "string", "enum": ["low", "medium", "high", "urgent"]},
-        day={"anyOf": [{"type": "string", "enum": [f"{d:%A} {d}" for d in days]}, {"type": "null"}]},
+        day={"anyOf": [{"type": "string", "enum": days}, {"type": "null"}]},
         before={"type": "boolean"}, time={"anyOf": [TEXT, {"type": "null"}]},
     )
-    return _object(
-        promises={"type": "array", "maxItems": 20, "items": promise},
-        messages={"type": "array", "maxItems": 8, "items": _object(person=TEXT, message=TEXT)},
-    )
+    return _object(promises={"type": "array", "maxItems": 20, "items": promise})
 
 
 def find_promises(sarvam: SarvamService, user: User, recording: Recording) -> Promises:
     tz = zone(user)
     first = recording.started_at.astimezone(tz).date()
-    days = [first + timedelta(days=n) for n in range(AHEAD)]
+    days = _days(first)
     transcript = with_names(sarvam, recording.transcript[:60_000], user)
     sentences, quotes = _corrected(sarvam, user, _sentences(transcript), corrections(recording))
     context = {
         "user": user.full_name,
         "meeting": recording.title,
         "meeting_day": f"{first:%A} {first}",
-        "calendar": [f"{d:%A} {d}" for d in days],
+        "calendar": [f"{d:%A} {d.day} {d:%B}" for d in sorted({*days.values()})],
         "transcript": [f"{n}. {who}: {said}" for n, (who, said) in enumerate(sentences, 1)],
     }
     messages = [
         {"role": "system", "content": PROMISES_PROMPT.format(language=user.preferences.language)},
         {"role": "user", "content": json.dumps(context, ensure_ascii=False)},
     ]
-    schema = _schema(days)
+    schema = _schema([*days])
     started = monotonic()
     while not (answers := _ask_twice(sarvam, messages, schema, _Answer, 1200 + 80 * len(sentences))):
         if monotonic() - started > PATIENCE:
@@ -151,16 +164,17 @@ def find_promises(sarvam: SarvamService, user: User, recording: Recording) -> Pr
     found = max(answers, key=lambda a: len(a.promises))
     real = [p for p in found.promises if p.title.strip()]
     mine = [p for p in real if _nobody(p.who) or _is_user(p.who, user)][:12]
-    owed: dict[str, list[Owed]] = {}
+    owed: dict[str, list[_Owed]] = {}
     for p in real:
         if p not in mine:
-            due, said = _due(p, tz), _said(p, quotes)
+            due, said = _due(p, days, tz), _said(p, quotes)
             promise = Owed(what=p.title.strip()[:200], quote=said, meeting=recording.title[:200], due_at=due)
-            owed.setdefault(p.who.strip().casefold(), []).append(promise)
+            person = p.who.strip()[:100]
+            owed.setdefault(person.casefold(), []).append(_Owed(person, promise, _by(p, due, first)))
     return Promises(
-        mine=tidy([_draft(n, p, tz, quotes) for n, p in enumerate(mine, 1)]),
+        mine=tidy([_draft(n, p, _due(p, days, tz), quotes) for n, p in enumerate(mine, 1)]),
         unclear=[p.title for p in mine if _nobody(p.who)],
-        others=_one_each(found.messages, owed),
+        others=_messages(sarvam, user, owed),
         nameless=[p.title for p in real if p.who.casefold().startswith("speaker")][:5],
     )
 
@@ -330,8 +344,10 @@ def _is_user(who: str, user: User) -> bool:
     return who == name or who.split()[0] == name.split()[0]
 
 
-def _due(p: _Promise, tz: ZoneInfo) -> datetime | None:
-    day = p.day - timedelta(days=1) if p.day and p.before else p.day
+def _due(p: _Promise, days: dict[str, date], tz: ZoneInfo) -> datetime | None:
+    day = days.get(p.day or "")
+    if day and p.before:
+        day -= timedelta(days=1)
     return datetime.combine(day, time_of(p.time), tz) if day else None
 
 
@@ -339,13 +355,13 @@ def _said(p: _Promise, sentences: list[tuple[str, str]]) -> str:
     return sentences[p.sentence - 1][1][:500] if 1 <= p.sentence <= len(sentences) else ""
 
 
-def _draft(n: int, m: _Promise, tz: ZoneInfo, sentences: list[tuple[str, str]]) -> TaskDraft:
+def _draft(n: int, m: _Promise, due: datetime | None, sentences: list[tuple[str, str]]) -> TaskDraft:
     said = _said(m, sentences)
     return TaskDraft(
         ref=str(n), title=m.title.strip()[:200], category="Work",
         description=f"From the meeting: “{said}”" if said else "",
         priority=m.priority, estimated_minutes=max(5, min(240, round(m.minutes / 5) * 5)),
-        deadline=_due(m, tz),
+        deadline=due,
         steps=[s.strip()[:200] for s in m.steps if s.strip()][:4], depends_on=[],
     )
 
@@ -362,21 +378,53 @@ def _sentences(transcript: str) -> list[tuple[str, str]]:
 
 
 def time_of(text: str | None) -> time:
+    return _clock(text) or END_OF_DAY
+
+
+def _clock(text: str | None) -> time | None:
     try:
         return time.fromisoformat(text or "").replace(tzinfo=None)
     except ValueError:
-        return END_OF_DAY
+        return None
 
 
-def _one_each(messages: list[FollowUp], owed: dict[str, list[Owed]]) -> list[Reminder]:
-    """One message for each person who promised something, and none to a "Speaker 2" whom nobody could look up."""
-    people: dict[str, Reminder] = {}
-    for m in messages:
-        person, message = m.person.strip()[:100], m.message.strip()[:2000]
-        name = person.casefold()
-        if message and name in owed and not name.startswith("speaker"):
-            people.setdefault(name, Reminder(person=person, message=message, promises=owed[name]))
-    return list(people.values())[:5]
+def _messages(sarvam: SarvamService, user: User, owed: dict[str, list[_Owed]]) -> list[Reminder]:
+    """One message for each person who promised something, and none to a "Speaker 2" whom nobody could look up. Each one
+    is written from that person's promises alone: when the model saw them all, it mixed them up (measured)."""
+    people = [theirs for name, theirs in owed.items() if not name.startswith("speaker")][:5]
+
+    def write(theirs: list[_Owed]) -> Reminder:
+        person = theirs[0].person
+        promised = [{"what": _inside(o.promise.what)} | ({"by": o.by} if o.by else {}) for o in theirs]
+        about = {"from": user.full_name, "to": person, "promised": promised}
+        prompt = THANKS_PROMPT.format(language=LANGUAGES.get(user.preferences.language, "English"))
+        messages = [
+            {"role": "system", "content": prompt}, {"role": "user", "content": json.dumps(about, ensure_ascii=False)},
+        ]
+        try:
+            message = sarvam.chat(messages, max_tokens=1200, reason=False).text.strip()
+        except AIUnavailable:
+            message = ""
+        if not message or blanks(message):  # a plain list is better than losing the promise
+            lines = [f"- {o.promise.what}" + (f", by {o.by}" if o.by else "") for o in theirs]
+            hello = f"Hi {person}, thank you for the meeting. This is what you said you would do:"
+            message = "\n".join([hello, *lines])
+        return Reminder(person=person, message=message[:2000], promises=[o.promise for o in theirs])
+
+    with ThreadPoolExecutor(5) as pool:
+        return [*pool.map(write, people)]
+
+
+def _inside(title: str) -> str:
+    """ "Fix the page" as it is written inside a sentence, but "PDF" stays "PDF"."""
+    return title[:1].lower() + title[1:] if title[1:2].islower() or title[1:2] == " " else title
+
+
+def _by(p: _Promise, due: datetime | None, meeting: date) -> str:
+    if due is None:
+        return ""
+    day = f"{due:%A}" if (due.date() - meeting).days < 7 else f"{due:%A}, {due.day} {due:%B}"
+    return f"{day} at {due:%H:%M}" if _clock(p.time) else day
 
 
 def days_needed(drafts: list[TaskDraft], user: User) -> int:

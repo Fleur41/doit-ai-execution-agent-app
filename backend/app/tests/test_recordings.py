@@ -3,7 +3,8 @@
 import io
 import json
 import uuid
-from datetime import timedelta
+from datetime import date, timedelta
+from typing import get_args
 
 import httpx
 import pytest
@@ -13,7 +14,8 @@ from app.core.errors import AppError
 from app.db.session import new_session
 from app.main import app
 from app.models import Recording, User
-from app.services.ai.promises import corrections
+from app.schemas.auth import Language
+from app.services.ai.promises import LANGUAGES, _days, corrections
 from app.services.recordings.service import GIVE_UP, RecordingService
 from app.services.recordings.speakers import speakers
 from app.services.sarvam.client import AIUnavailable, get_sarvam
@@ -51,10 +53,10 @@ def work(speech, recording_id):
         RecordingService(db, db.get(User, recording.user_id), speech).advance(recording)
 
 
-def ready(client, sarvam, speech, title="Launch"):
+def ready(client, sarvam, speech, title="Launch", **fields):
     minutes = text("Launch, 24 December\nDecisions\n- Launch on Monday")
     sarvam.replies = [text('{"found": []}')] * 2 + [minutes]
-    rec = upload(client, title=title).json()
+    rec = upload(client, title=title, **fields).json()
     work(speech, rec["id"])
     return rec
 
@@ -178,9 +180,9 @@ def test_upload_survives_a_lost_connection(sarvam, monkeypatch, tmp_path):
     assert len(sarvam.requests) == 3
 
 
-def promises(**found):
-    """Who the speakers are, then what they promised."""
-    return [text('{"found": []}')] * 2 + [text(json.dumps({"promises": [], "messages": []} | found))]
+def promises(*found, message=None):
+    """Who the speakers are, then what they promised, both asked twice, then a message to someone who promised."""
+    return [text('{"found": []}')] * 2 + [text(json.dumps({"promises": found}))] * 2 + [text(message)] * bool(message)
 
 
 def promise(title, who="Asha", **extra):
@@ -191,14 +193,9 @@ def promise(title, who="Asha", **extra):
 
 def test_a_meeting_becomes_a_plan_and_messages(client, sarvam, speech, db):
     rec = ready(client, sarvam, speech)
-    others = [
-        {"person": "Daniel", "message": "Thanks for today. You will fix the payment page by Thursday."},
-        {"person": "Speaker 2", "message": "x"}, {"person": "daniel", "message": "again"},
-        {"person": "", "message": ""},
-    ]
     venue = promise("Book the venue", who="", minutes=32)
     said = [venue, promise("Fix it", who="Daniel"), promise("x", who="Speaker 2")]
-    sarvam.replies = promises(promises=said, messages=others)
+    sarvam.replies = promises(*said, message="Thanks for today, Daniel.")
     reply = client.post(f"{URL}/{rec['id']}/follow-up").json()
     plan, message = reply["executions"]
     assert "Daniel" in reply["content"] and "decide who does it: “Book the venue”" in reply["content"]
@@ -207,12 +204,37 @@ def test_a_meeting_becomes_a_plan_and_messages(client, sarvam, speech, db):
     assert plan["preview"]["tasks"][0]["description"] == "From the meeting: “We launch on Monday.”"
     assert plan["preview"]["tasks"][0]["estimated_minutes"] == 30
     assert message["preview"]["app"] == "WhatsApp" and message["preview"]["to"] == "Daniel"
+    assert message["preview"]["message"] == "Thanks for today, Daniel."
     assert client.get("/api/v1/tasks").json()["total"] == 0
 
     assert decide(client, plan).json()["status"] == "executed"
     assert client.get("/api/v1/tasks").json()["total"] == 1
     shown = client.get(f"/api/v1/agent/conversations/{reply['conversation_id']}/messages").json()
     assert [m["role"] for m in shown] == ["user", "assistant"] and len(shown[1]["executions"]) == 2
+
+
+def test_each_message_only_has_that_persons_promises(client, sarvam, speech):
+    rec = ready(client, sarvam, speech)
+    first = utcnow().date()
+    soon, later = first + timedelta(days=3), first + timedelta(days=9)
+    said = [
+        promise("Fix the page", who="Daniel", day=f"{soon.day} {soon:%B}", time="12:00"),
+        promise("Write the news"),
+        promise("Send photos", who="Mercy"),
+        promise("Order a cake", who="daniel ", day=f"{later.day} {later:%B}", time="?"),
+    ]
+    seen = len(sarvam.requests)
+    sarvam.replies = [*promises(*said), httpx.Response(500), text("Hi [name]")]  # so a plain list has to do
+    reply = client.post(f"{URL}/{rec['id']}/follow-up").json()
+    asked = [json.loads(json.loads(r.content)["messages"][1]["content"]) for r in sarvam.requests[seen + 4:]]
+    by = [f"{soon:%A} at 12:00", f"{later:%A}, {later.day} {later:%B}"]
+    assert {a["to"]: a["promised"] for a in asked} == {
+        "Daniel": [{"what": "fix the page", "by": by[0]}, {"what": "order a cake", "by": by[1]}],
+        "Mercy": [{"what": "send photos"}],
+    }
+    daniel, mercy = (e["preview"] for e in reply["executions"][1:])
+    assert daniel["message"].endswith(f"\n- Fix the page, by {by[0]}\n- Order a cake, by {by[1]}")
+    assert mercy["to"] == "Mercy" and mercy["message"].endswith("you would do:\n- Send photos")
 
 
 def test_a_meeting_without_promises(client, sarvam, speech):
@@ -230,10 +252,10 @@ def test_follow_up_needs_own_and_finished_minutes(client, make_client, sarvam, s
 
 def test_deadlines_come_from_the_calendar_and_quotes_are_checked(client, sarvam, speech):
     rec = ready(client, sarvam, speech)
-    due, after = ((utcnow() + timedelta(days=n)).date().isoformat() for n in (2, 3))
-    call = promise("Call Sam", day=after, before=True, sentence=99)
-    mine = [call, promise("Write", day=due, time="noonish"), promise("")]
-    sarvam.replies = [text("?")] * 2 + [text("{}"), promises(promises=mine)[2]]  # the first answer is unusable
+    due, after = ((utcnow() + timedelta(days=n)).date() for n in (2, 3))
+    call = promise("Call Sam", day=f"{after:%A}", before=True, sentence=99)
+    mine = [call, promise("Write", day=f"{due.day} {due:%B}", time="noonish"), promise("")]
+    sarvam.replies = [text("?")] * 2 + [text("{}"), promises(*mine)[2]]  # the first answer is unusable
     tasks = client.post(f"{URL}/{rec['id']}/follow-up").json()["executions"][0]["preview"]["tasks"]
     assert len(tasks) == 2 and all(t["deadline"].startswith(f"{due}T17:00") for t in tasks)
     assert tasks[0]["description"] == ""
@@ -367,6 +389,19 @@ def test_minutes_can_be_corrected(client, make_client, sarvam, speech):
     assert client.get(url).json() == seen
 
 
+def test_every_language_has_a_name():
+    assert set(LANGUAGES) == set(get_args(Language))
+
+
+def test_a_day_is_the_next_one():
+    days = _days(date(2026, 12, 25))  # a Friday
+    assert days["today"] == date(2026, 12, 25) and days["tomorrow"] == days["Saturday"] == date(2026, 12, 26)
+    assert days["Thursday"] == date(2026, 12, 31) and days["Friday"] == date(2027, 1, 1)
+    assert days["Monday next week"] == date(2026, 12, 28) and days["Friday next week"] == date(2027, 1, 1)
+    assert days["8 January"] == date(2027, 1, 8) and "15 January" not in days
+    assert _days(date(2026, 12, 21))["Friday next week"] == date(2027, 1, 1)  # a Monday
+
+
 def test_only_real_corrections_count():
     def changed(now, was="To do\n- Zoë: bake by Monday\n- Ann: sweep"):
         return [(c["was"], c["now"]) for c in corrections(Recording(drafted=was, minutes=now))]
@@ -399,8 +434,8 @@ def test_get_it_done_follows_the_corrections(client, sarvam, speech, db):
         {"sentence": 99, "corrections": [1], "who": "", "said": "Made up"},
     ]
     sunday = utcnow().date() + timedelta(days=2)
-    mine = [promise(f"Task {n}", sentence=n, day=f"{sunday:%A} {sunday}") for n in (2, 3, 9)]
-    sarvam.replies = [text(json.dumps({"sentences": edits}))] * 2 + promises(promises=mine)[2:]
+    mine = [promise(f"Task {n}", sentence=n, day=f"{sunday:%A}") for n in (2, 3, 9)]
+    sarvam.replies = [text(json.dumps({"sentences": edits}))] * 2 + promises(*mine)[2:]
     seen = len(sarvam.requests)
     [plan] = client.post(f"{url}/follow-up").json()["executions"]
     sent = [json.loads(json.loads(r.content)["messages"][1]["content"]) for r in sarvam.requests[seen:]]

@@ -110,7 +110,7 @@ def test_the_assistant_shows_names_not_ids(client, sarvam):
 )
 def test_meeting_tasks_get_a_project(client, sarvam, speech, title, count, project):  # noqa: F811
     rec = ready(client, sarvam, speech, title=title)
-    sarvam.replies = promises(promises=[promise(f"Job {n}", sentence=2) for n in range(count)])
+    sarvam.replies = promises(*(promise(f"Job {n}", sentence=2) for n in range(count)))
     [card] = client.post(f"/api/v1/recordings/{rec['id']}/follow-up").json()["executions"]
     assert card["preview"]["project"] == project
     if project:
