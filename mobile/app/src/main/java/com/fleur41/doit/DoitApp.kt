@@ -11,10 +11,12 @@ import com.fleur41.doit.data.DoitDatabase
 import com.fleur41.doit.data.LocalSettings
 import com.fleur41.doit.data.TaskStore
 import com.fleur41.doit.data.localSettings
+import com.fleur41.doit.widget.NextWidget
 import com.fleur41.doit.work.Jobs
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.withContext
 
 /** What the screens, the background jobs and the notification buttons share. Each part is made when it is first needed. */
@@ -40,6 +42,9 @@ class DoitApp : Application() {
         alerts.timeUp(session, task)
     }
 
+    /** The widget's microphone was tapped. True until the assistant listens. */
+    val talk = MutableStateFlow(false)
+
     /** Something changed outside the screens, for example through a notification button. */
     val changed = MutableSharedFlow<Unit>(extraBufferCapacity = 1, onBufferOverflow = BufferOverflow.DROP_OLDEST)
 
@@ -50,6 +55,8 @@ class DoitApp : Application() {
         quiet.follow(null)
         tasks.forget()
         withContext(Dispatchers.IO) { database.clearAllTables() }
+        talk.value = false
+        NextWidget.draw(this)
     }
 }
 

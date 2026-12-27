@@ -91,6 +91,23 @@
         <receiver
             android:name=".alerts.AlertReceiver"
             android:exported="false" />
+        <!-- The home screen widget. Android sends its updates, so it has to be exported. -->
+        <receiver
+            android:name=".widget.NextWidget"
+            android:exported="true"
+            android:label="@string/widget_name">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget" />
+        </receiver>
+        <!-- The widget's microphone. Not exported: no other app can make DOIT start listening. -->
+        <activity
+            android:name=".widget.Talk"
+            android:exported="false"
+            android:theme="@android:style/Theme.NoDisplay" />
         <service
             android:name=".voice.MeetingService"
             android:exported="false"

@@ -226,7 +226,8 @@ private fun SignedIn(app: AppModel, user: User, busy: Boolean) {
     val back: () -> Unit = { nav.popBackStack() }
     val wanted by app.wanted.collectAsStateWithLifecycle()
     LaunchedEffect(wanted) {
-        wanted?.let(::open)
+        // Opening the same screen again would stop what it is doing, such as listening.
+        wanted?.takeIf { it != nav.currentDestination?.route }?.let(::open)
         app.wanted.value = null
     }
     AskForNotifications(app, user)

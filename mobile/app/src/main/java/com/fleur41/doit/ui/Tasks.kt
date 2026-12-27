@@ -280,8 +280,9 @@ fun RepeatLine(rule: String) = Row(horizontalArrangement = Arrangement.spacedBy(
 /** `first` is the day to begin with when someone chooses days. */
 @Composable
 private fun RepeatChoice(rule: String?, first: DayOfWeek, onChange: (String?) -> Unit) = Labelled("Repeat") {
-    val kind = if (rule == null || rule == "daily" || rule == WEEKDAYS) rule else if (rule.startsWith("monthly")) "monthly" else "days"
-    Choice(listOf(null to "Never", "daily" to "Every day", WEEKDAYS to "Weekdays", "days" to "Chosen days", "monthly" to "Every month"), kind) {
+    val weeks = rule?.takeIf { it.startsWith("weeks") } ?: "weeks:2" // the assistant can also set other numbers
+    val kind = if (rule == null || rule == "daily" || rule == WEEKDAYS || rule == weeks) rule else if (rule.startsWith("monthly")) "monthly" else "days"
+    Choice(listOf(null to "Never", "daily" to "Every day", WEEKDAYS to "Weekdays", "days" to "Chosen days", weeks to repeatLabel(weeks), "monthly" to "Every month"), kind) {
         onChange(if (it == "days") first.code else it)
     }
     if (kind == "days") Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(6.dp)) {

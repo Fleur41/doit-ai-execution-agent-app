@@ -7,6 +7,9 @@ import com.fleur41.doit.DoitApp
 import com.fleur41.doit.data.ApiException
 import com.fleur41.doit.data.body
 import com.fleur41.doit.doit
+import com.fleur41.doit.widget.Glance
+import com.fleur41.doit.widget.NextWidget
+import com.fleur41.doit.work.Jobs
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -34,9 +37,13 @@ class AlertReceiver : BroadcastReceiver() {
             try {
                 val finished = withTimeoutOrNull(LIMIT_MS) { if (intent.action == FOCUS_ENDED) focusEnded(app, intent) else press(app, intent) }
                 if (finished == null) if (intent.action == FOCUS_ENDED) app.timeUp(intent.getStringExtra(SESSION).orEmpty(), intent.getStringExtra(TITLE))
-                else app.alerts.failed("DOIT took too long to answer. Open it to try again.")
+                else {
+                    app.alerts.failed("DOIT took too long to answer. Open it to try again.")
+                    NextWidget.draw(app)
+                }
             } catch (e: ApiException) {
                 app.alerts.failed(e.message.orEmpty())
+                NextWidget.draw(app) // the task is still there
             } finally {
                 app.changed.tryEmit(Unit)
                 pending.finish()
@@ -53,7 +60,12 @@ class AlertReceiver : BroadcastReceiver() {
                 app.focusChanged(null)
             }
             START_TASK -> app.focusChanged(app.api.call { startFocus(body("task_id" to id)) })
-            COMPLETE_TASK -> app.api.call { changeTask(id, body("status" to "completed")) }
+            COMPLETE_TASK -> {
+                NextWidget.show(app, Glance("Saving…", "One moment."))
+                app.api.call { changeTask(id, body("status" to "completed")) }
+                NextWidget.show(app, Glance("Done", "Looking for what comes next…"))
+                Jobs.checkNow(app)
+            }
         }
         intent.getStringExtra(TAG)?.let(app.alerts::dismiss)
     }

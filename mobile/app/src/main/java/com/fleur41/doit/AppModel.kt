@@ -35,7 +35,9 @@ import com.fleur41.doit.voice.Speaker
 import com.fleur41.doit.voice.Unusable
 import com.fleur41.doit.voice.inspect
 import com.fleur41.doit.voice.keep
+import com.fleur41.doit.widget.NextWidget
 import com.fleur41.doit.work.Jobs
+import com.fleur41.doit.work.SAVED_NEXT
 import com.fleur41.doit.work.SAVED_TODAY
 import com.fleur41.doit.work.SAVED_USER
 import com.fleur41.doit.work.Sending
@@ -118,6 +120,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
 
     val phone = Phone(app)
     val quiet get() = shared.quiet
+    val talk = shared.talk
 
     /** Null for the first moment, while it is read. Nothing is drawn until then, so that the wrong colours never flash. */
     val theme: StateFlow<Theme?> = settings.theme.stateIn(viewModelScope, SharingStarted.Eagerly, null)
@@ -158,6 +161,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
                 if (session.value is SessionState.SignedIn) loadRecordings()
             }
         }
+        viewModelScope.launch { talk.collect { if (it) wanted.value = "assistant" } }
         viewModelScope.launch { shared.changed.collect { if (session.value is SessionState.SignedIn) refresh() } }
         viewModelScope.launch {
             MeetingService.failed.collect { if (MeetingService.takeFailure()) notify("The microphone is not available. Close other apps that use it and try again.") }
@@ -289,11 +293,13 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     /** For the next time without a connection, and for the notifications. */
     private suspend fun keep(work: Work) {
         saved.save(SAVED_TODAY, work.today)
+        saved.save(SAVED_NEXT, work.next)
         saved.save(SAVED_WEEK, work.week)
         saved.save(SAVED_REMINDERS, work.reminders)
         saved.save(SAVED_OWED, work.owed)
         saved.save(SAVED_PROJECTS, work.projects)
         shared.focusChanged(work.focus)
+        NextWidget.draw(shared)
         if (work.today != announced) Jobs.remindOf(getApplication(), work.today)
         announced = work.today
     }

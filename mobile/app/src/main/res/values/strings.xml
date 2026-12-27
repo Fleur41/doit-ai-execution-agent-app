@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Only what Android itself reads, such as the list of widgets. -->
+<resources>
+    <string name="widget_name">What to do next</string>
+    <string name="widget_description">Your next task. Tick it off, or talk to DOIT.</string>
+    <string name="widget_talk">Talk to DOIT</string>
+    <string name="widget_example">Prepare the interview</string>
+    <string name="widget_example_detail">Next in your plan</string>
+</resources>

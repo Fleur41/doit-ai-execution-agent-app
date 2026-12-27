@@ -1,6 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <color name="background">#F8F6FD</color>
+    <color name="widget_card">#FFFFFF</color>
+    <color name="widget_text">#1A1430</color>
+    <color name="widget_muted">#5F5875</color>
+    <color name="widget_accent">#7C2FEA</color>
     <style name="Theme.Doit" parent="android:Theme.Material.Light.NoActionBar">
         <item name="android:windowBackground">@color/background</item>
         <item name="android:colorAccent">#A93DF5</item>

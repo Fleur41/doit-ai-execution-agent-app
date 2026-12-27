@@ -58,7 +58,7 @@ class Alerts(private val context: Context) {
         .setSmallIcon(R.drawable.ic_notification).setColor(VIOLET).setContentTitle(title).setContentText(text)
         .setContentIntent(opens(screen)).setAutoCancel(true)
 
-    private fun opens(screen: String): PendingIntent = PendingIntent.getActivity(
+    fun opens(screen: String): PendingIntent = PendingIntent.getActivity(
         context, screen.hashCode(),
         Intent(context, MainActivity::class.java).putExtra(SCREEN, screen).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP),
         PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
@@ -69,6 +69,9 @@ class Alerts(private val context: Context) {
         context, 0, Intent(context, AlertReceiver::class.java).setAction(action).setData("doit-alert:$id".toUri()).putExtra(TAG, tag),
         PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
     )
+
+    /** For the tick on the widget. */
+    fun completes(task: String) = does(COMPLETE_TASK, task)
 
     private fun show(id: Int, notification: NotificationCompat.Builder, tag: String? = null) {
         val allowed = Build.VERSION.SDK_INT < 33 || context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED

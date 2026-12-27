@@ -113,9 +113,10 @@ const val WEEKDAYS = "mon,tue,wed,thu,fri"
 /** "mon", as the server writes it. */
 val DayOfWeek.code get() = name.take(3).lowercase()
 
-/** How often a task comes back: "daily", "monthly:31" or days such as "mon,thu". The website shows the same words. */
+/** How often a task comes back: "daily", "weeks:2", "monthly:31" or days such as "mon,thu". The website shows the same words. */
 fun repeatLabel(rule: String, locale: Locale = Locale.getDefault()): String {
     if (rule == "daily") return "Every day"
+    if (rule.startsWith("weeks")) return "Every ${rule.substringAfter(':')} weeks"
     if (rule.startsWith("monthly")) return "Every month"
     if (rule == WEEKDAYS) return "Weekdays"
     val days = DayOfWeek.entries.filter { it.code in rule.split(',') }

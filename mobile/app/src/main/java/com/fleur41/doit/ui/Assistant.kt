@@ -118,8 +118,15 @@ fun Assistant(app: AppModel, user: User, busy: Boolean, onBack: () -> Unit, open
         if (state.conversation == null && state.blank && !state.waiting) chat.open(null)
         if (opening?.listen == true && voiceReady) toggleMic()
     }
+    val talk by app.talk.collectAsState()
+    LaunchedEffect(talk, voiceReady) { // right after the start, it is not known yet whether voice works
+        if (!talk || !voiceReady) return@LaunchedEffect
+        app.talk.value = false
+        if (!recording && !state.waiting) toggleMic()
+    }
     DisposableEffect(Unit) {
         onDispose {
+            app.talk.value = false
             chat.recorder.stop(discard = true)
             app.speaker.stop()
         }

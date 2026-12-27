@@ -23,6 +23,7 @@ import com.fleur41.doit.data.load
 import com.fleur41.doit.data.save
 import com.fleur41.doit.doit
 import com.fleur41.doit.voice.MeetingService
+import com.fleur41.doit.widget.NextWidget
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import java.time.Duration
@@ -31,6 +32,7 @@ import java.time.ZoneId
 import java.util.concurrent.TimeUnit
 
 private const val CHECK = "check"
+private const val CHECK_NOW = "check-now"
 private const val SEND = "send-recordings"
 private const val UP_NEXT = "up-next"
 private const val ERROR = "error"
@@ -41,6 +43,7 @@ private val AHEAD = Duration.ofMinutes(5)
 /** Names of the saved answers that the screens and the jobs both use. */
 const val SAVED_USER = "user"
 const val SAVED_TODAY = "today"
+const val SAVED_NEXT = "next"
 
 /** What DOIT does while it is closed. Android runs these when it suits the battery, also after a restart. */
 object Jobs {
@@ -52,8 +55,15 @@ object Jobs {
         WorkManager.getInstance(context).enqueueUniquePeriodicWork(CHECK, ExistingPeriodicWorkPolicy.KEEP, check)
     }
 
+    /** After a change from outside the screens, so that the widget and the notices follow it. */
+    fun checkNow(context: Context) {
+        val check = OneTimeWorkRequestBuilder<CheckWorker>().setConstraints(online).build()
+        WorkManager.getInstance(context).enqueueUniqueWork(CHECK_NOW, ExistingWorkPolicy.REPLACE, check)
+    }
+
     fun stop(context: Context) {
         val manager = WorkManager.getInstance(context)
+        manager.cancelUniqueWork(CHECK_NOW)
         manager.cancelUniqueWork(CHECK)
         manager.cancelUniqueWork(SEND)
         manager.cancelAllWorkByTag(UP_NEXT)
@@ -115,6 +125,8 @@ class CheckWorker(context: Context, parameters: WorkerParameters) : CoroutineWor
             app.settings.setAnnouncedUntil(reminders.maxOfOrNull { it.createdAt } ?: now)
             val today = app.api.call { planDay() }
             saved.save(SAVED_TODAY, today)
+            saved.save(SAVED_NEXT, app.api.call { prioritized() }.firstOrNull())
+            NextWidget.draw(app)
             Jobs.remindOf(applicationContext, today)
             Result.success()
         } catch (e: ApiException) {
@@ -130,6 +142,7 @@ class UpNextWorker(context: Context, parameters: WorkerParameters) : CoroutineWo
         val user = saved.load<User>(SAVED_USER) ?: return Result.success()
         val block = saved.load<PlanDay>(SAVED_TODAY)?.active?.blocks?.find { it.id == inputData.getString(BLOCK) }
         val current = block != null && block.status == BlockStatus.Scheduled && block.startsAt.toEpochMilli() == inputData.getLong(STARTS, 0) && block.endsAt > Instant.now()
+        NextWidget.draw(app)
         if (current && user.preferences.remindersEnabled) app.alerts.upNext(block, ZoneId.of(user.preferences.timezone))
         return Result.success()
     }

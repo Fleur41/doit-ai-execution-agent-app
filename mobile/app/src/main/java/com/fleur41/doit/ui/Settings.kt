@@ -1,5 +1,6 @@
 package com.fleur41.doit.ui
 
+import com.fleur41.doit.widget.NextWidget
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -68,6 +69,11 @@ fun Settings(app: AppModel, user: User, busy: Boolean, onBack: () -> Unit) = Pag
                 sure = !sure
             }, Modifier.fillMaxWidth(), if (sure) Kind.Danger else Kind.Ghost, enabled = !busy, small = true)
         }
+    }
+    if (remember { NextWidget.canAdd(context) }) Panel {
+        Txt("Home screen widget", weight = FontWeight.SemiBold)
+        Txt("Your next task, with a tick and a microphone.", size = 14, color = Palette.Muted)
+        Btn("Add to home screen", { NextWidget.add(context) }, Modifier.fillMaxWidth(), Kind.Soft)
     }
     Btn("Save settings", { app.savePreferences(prefs.fields()) { app.notify("Settings saved.") } }, Modifier.fillMaxWidth(), working = busy)
     Btn("Sign out", app::signOut, Modifier.fillMaxWidth(), Kind.Soft)

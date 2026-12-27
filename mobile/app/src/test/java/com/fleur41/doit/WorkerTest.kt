@@ -47,6 +47,7 @@ class WorkerTest {
             override fun dispatch(request: RecordedRequest): MockResponse = when (request.url.encodedPath.removePrefix("/api/v1/")) {
                 "reminders" -> answer("""{"items":[$reminders],"unread":1}""")
                 "planner/day" -> answer("""{"day":"2026-12-24","active":null,"proposal":null,"missed":[]}""")
+                "tasks/prioritized" -> answer("[]")
                 "recordings" -> upload
                 else -> answer("", 404)
             }

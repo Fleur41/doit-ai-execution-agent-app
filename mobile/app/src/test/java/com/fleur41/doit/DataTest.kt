@@ -187,7 +187,7 @@ class DataTest {
 
     @Test
     fun repeatingInWords() {
-        val names = listOf("daily", "monthly:31", WEEKDAYS, "tue", "mon,thu").map { repeatLabel(it, java.util.Locale.UK) }
-        assertEquals(listOf("Every day", "Every month", "Weekdays", "Every Tuesday", "Every Mon, Thu"), names)
+        val names = listOf("daily", "weeks:2", "monthly:31", WEEKDAYS, "tue", "mon,thu").map { repeatLabel(it, java.util.Locale.UK) }
+        assertEquals(listOf("Every day", "Every 2 weeks", "Every month", "Weekdays", "Every Tuesday", "Every Mon, Thu"), names)
     }
 }
