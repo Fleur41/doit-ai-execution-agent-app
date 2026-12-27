@@ -73,6 +73,15 @@ class RecordingService:
         self.db.delete(self.get(recording_id))
         self.db.commit()
 
+    def edit(self, recording_id: uuid.UUID, title: str | None, minutes: str | None) -> Recording:
+        """The user's own corrections. What was said stays as it is."""
+        recording = self.get(recording_id)
+        if recording.status != RecordingStatus.ready:
+            raise AppError("The minutes are not ready yet.", code="not_ready")
+        recording.title, recording.minutes = title or recording.title, minutes or recording.minutes
+        self.db.commit()
+        return recording
+
     def name_speaker(self, recording_id: uuid.UUID, speaker: str, name: str) -> Recording:
         """Gives a speaker their real name. With the name of another speaker, the two become one person."""
         recording = self.get(recording_id)

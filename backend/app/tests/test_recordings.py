@@ -346,3 +346,21 @@ def test_names_that_are_refused(client, make_client, sarvam, speech):
 )
 def test_who_speaks(said, names):
     assert [s.name for s in speakers(said)] == names
+
+
+def test_minutes_can_be_corrected(client, make_client, sarvam, speech):
+    rec = ready(client, sarvam, speech)
+    url = f"{URL}/{rec['id']}"
+    changed = client.patch(url, json={"minutes": "  Launch\n- Launch on Tuesday\n"}).json()
+    assert changed["minutes"] == "Launch\n- Launch on Tuesday" and changed["title"] == "Launch"
+    assert client.patch(url, json={"title": " Bakery launch "}).json()["title"] == "Bakery launch"
+    seen = client.get(url).json()
+    assert seen["minutes"] == changed["minutes"] and seen["transcript"] == SAID
+    assert client.get("/api/v1/search?q=tuesday").json()["meetings"][0]["title"] == "Bakery launch"
+
+    for bad in ({"minutes": " "}, {"title": ""}, {"title": "x" * 201}, {"minutes": "x" * 50_001}, {"transcript": "x"}):
+        assert client.patch(url, json=bad).status_code == 422
+    assert make_client("other@example.com").patch(url, json={"title": "Mine"}).status_code == 404
+    new = f"{URL}/{upload(client).json()['id']}"
+    assert client.patch(new, json={"title": "A"}).json()["error"]["code"] == "not_ready"
+    assert client.get(url).json() == seen

@@ -3,7 +3,7 @@ from datetime import datetime
 
 from pydantic import Field
 
-from app.schemas.common import ApiModel, StrictInput
+from app.schemas.common import ApiModel, StrictInput, Title
 
 
 class RecordingOut(ApiModel):
@@ -24,6 +24,11 @@ class SpeakerOut(ApiModel):
 class RecordingDetail(RecordingOut):
     transcript: str
     speakers: list[SpeakerOut]
+
+
+class RecordingEdit(StrictInput):
+    title: Title | None = None
+    minutes: str | None = Field(None, min_length=1, max_length=50_000)
 
 
 class SpeakerName(StrictInput):
