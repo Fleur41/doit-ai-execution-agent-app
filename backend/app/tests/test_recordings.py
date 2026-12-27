@@ -472,3 +472,25 @@ def test_get_it_done_follows_the_corrections(client, sarvam, speech, db):
 
     sarvam.replies = [text("?")] * 2  # better no answer than one that leaves the corrections out
     assert "your corrections" in client.post(f"{url}/follow-up").json()["error"]["message"]
+
+
+def test_the_words_behind_a_date_are_shown(client, sarvam, speech):
+    speech.said = "Speaker 1: I will bake before Friday.\nSpeaker 2: Fine, I will sweep by Monday noon, and paint."
+    rec = ready(client, sarvam, speech)
+    said = [
+        promise("Bake", day="Friday", before=True, when=" Before  Friday."), promise("Rest", when="by Easter"),
+        promise("Sweep", who="Daniel", day="Monday", time="12:00", when="by Monday noon"),
+        promise("Paint", who="Daniel", when=""),
+    ]
+    sarvam.replies = promises(*said, message="Hi Daniel")
+    plan, message = client.post(f"{URL}/{rec['id']}/follow-up").json()["executions"]
+    bake, rest = plan["preview"]["tasks"]
+    assert bake["due_words"] == "Before Friday" and rest["due_words"] == ""  # nobody said Easter
+    [sweep] = message["preview"]["dates"]
+    assert (sweep["what"], sweep["due_words"]) == ("Sweep", "by Monday noon") and "T12:00" in sweep["deadline"]
+
+    edit = {"tasks": plan["preview"]["tasks"], "available_minutes": 120}
+    edited = client.patch(f"/api/v1/agent/executions/{plan['id']}", json=edit).json()
+    assert edited["preview"]["tasks"][0]["due_words"] == "Before Friday"
+    assert decide(client, plan).json()["status"] == "executed"
+    assert decide(client, message).json()["status"] == "executed"

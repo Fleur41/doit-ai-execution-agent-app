@@ -329,7 +329,7 @@ class PlannerService:
         by_ref = {d.ref: d for d in drafts}
         created: dict[str, Task] = {}
         for item in ordered:  # dependencies first
-            data = by_ref[item.key].model_dump(exclude={"ref", "depends_on"})
+            data = by_ref[item.key].model_dump(exclude={"ref", "depends_on", "due_words"})
             data["depends_on"] = [created[ref].id for ref in by_ref[item.key].depends_on]
             data["project_id"] = project_id
             created[item.key] = service.create(TaskCreate(**data), source=TaskSource.ai, commit=False)

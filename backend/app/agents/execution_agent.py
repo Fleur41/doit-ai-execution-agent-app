@@ -129,7 +129,11 @@ class ExecutionAgent:
             proposals.append(("plan_goals", propose_drafts(self.ctx, found.mine, None, days, project=project)))
         for o in found.others:
             message = self._in_whatsapp(o.person, o.message)
-            message.arguments["promises"] = [p.model_dump(mode="json") for p in o.promises]
+            promised = message.arguments["promises"] = [p.model_dump(mode="json") for p in o.promises]
+            message.preview["dates"] = [
+                {"what": p["what"], "deadline": p["due_at"], "due_words": words}
+                for p, words in zip(promised, o.due_words, strict=True) if words
+            ]
             proposals.append(("send_in_app", message))
         return self._start_conversation(f"Get “{recording.title}” done", self._promised(found), proposals)
 

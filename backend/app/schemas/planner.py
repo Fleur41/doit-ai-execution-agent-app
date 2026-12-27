@@ -18,6 +18,7 @@ class TaskDraft(StrictInput):
     priority: Priority = Priority.medium
     estimated_minutes: int = Field(ge=5, le=480)
     deadline: AwareDatetime | None = None
+    due_words: str = Field("", max_length=100)  # what the deadline was worked out from, to check it before approval
     steps: list[Title] = Field([], max_length=8)
     depends_on: list[str] = Field([], max_length=10)
 

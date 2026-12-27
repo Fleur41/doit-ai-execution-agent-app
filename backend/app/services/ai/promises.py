@@ -39,11 +39,13 @@ class Reminder(BaseModel):
     person: str
     message: str
     promises: list[Owed]
+    due_words: list[str]  # for each promise, what its deadline was worked out from
 
 
 class _Owed(NamedTuple):
     person: str
     promise: Owed
+    due_words: str
     by: str  # the deadline in words, and only as exact as it was said
 
 
@@ -172,9 +174,12 @@ def find_promises(sarvam: SarvamService, user: User, recording: Recording) -> Pr
             due, said = _due(p, days, tz), _said(p, quotes)
             promise = Owed(what=p.title.strip()[:200], quote=said, meeting=recording.title[:200], due_at=due)
             person = p.who.strip()[:100]
-            owed.setdefault(person.casefold(), []).append(_Owed(person, promise, _by(p, due, first)))
+            theirs = _Owed(person, promise, _when(p, sentences), _by(p, due, first))
+            owed.setdefault(person.casefold(), []).append(theirs)
     return Promises(
-        mine=tidy([_draft(n, p, _due(p, days, tz), quotes) for n, p in enumerate(mine, 1)]),
+        mine=tidy([
+            _draft(n, p, _due(p, days, tz), quotes, _when(p, sentences)) for n, p in enumerate(mine, 1)
+        ]),
         unclear=[p.title for p in mine if _nobody(p.who)],
         others=_messages(sarvam, user, owed),
         nameless=[p.title for p in real if p.who.casefold().startswith("speaker")][:5],
@@ -358,13 +363,19 @@ def _said(p: _Promise, sentences: list[tuple[str, str]]) -> str:
     return sentences[p.sentence - 1][1][:500] if 1 <= p.sentence <= len(sentences) else ""
 
 
-def _draft(n: int, m: _Promise, due: datetime | None, sentences: list[tuple[str, str]]) -> TaskDraft:
+def _when(p: _Promise, sentences: list[tuple[str, str]]) -> str:
+    """Only words that really are in the meeting: people check the date against them."""
+    words = " ".join(p.when.split()).strip(" .,;!?।\"“”")
+    return words[:100] if any(words.casefold() in said.casefold() for _, said in sentences) else ""
+
+
+def _draft(n: int, m: _Promise, due: datetime | None, sentences: list[tuple[str, str]], words: str) -> TaskDraft:
     said = _said(m, sentences)
     return TaskDraft(
         ref=str(n), title=m.title.strip()[:200], category="Work",
         description=f"From the meeting: “{said}”" if said else "",
         priority=m.priority, estimated_minutes=max(5, min(240, round(m.minutes / 5) * 5)),
-        deadline=due,
+        deadline=due, due_words=words,
         steps=[s.strip()[:200] for s in m.steps if s.strip()][:4], depends_on=[],
     )
 
@@ -412,7 +423,10 @@ def _messages(sarvam: SarvamService, user: User, owed: dict[str, list[_Owed]]) -
             lines = [f"- {o.promise.what}" + (f", by {o.by}" if o.by else "") for o in theirs]
             hello = f"Hi {person}, thank you for the meeting. This is what you said you would do:"
             message = "\n".join([hello, *lines])
-        return Reminder(person=person, message=message[:2000], promises=[o.promise for o in theirs])
+        return Reminder(
+            person=person, message=message[:2000], promises=[o.promise for o in theirs],
+            due_words=[o.due_words for o in theirs],
+        )
 
     with ThreadPoolExecutor(5) as pool:
         return [*pool.map(write, people)]
