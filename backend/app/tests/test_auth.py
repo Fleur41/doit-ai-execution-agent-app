@@ -63,7 +63,7 @@ def test_preferences_validation(client):
     assert client.patch(url, json={"is_admin": True}).status_code == 422
 
 
-def test_login_is_rate_limited(client):
+def test_login_is_rate_limited(client, still_clock):
     body = {"email": "asha@example.com", "password": "nope"}
     codes = [client.post("/api/v1/auth/login", json=body).status_code for _ in range(10)]
     assert codes[0] == 401 and codes[-1] == 429

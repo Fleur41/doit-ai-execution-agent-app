@@ -46,7 +46,7 @@ def test_the_current_password_is_needed(client):
     assert sign_in(client, PASSWORD).status_code == 200
 
 
-def test_guessing_is_stopped(client):
+def test_guessing_is_stopped(client, still_clock):
     codes = [client.post(f"{ME}/delete", json={"password": "guess"}).status_code for _ in range(5)]
     codes += [change(client, current="guess").status_code for _ in range(5)]
     assert codes[0] == 400 and codes[-1] == 429

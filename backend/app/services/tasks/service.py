@@ -56,8 +56,7 @@ class TaskService:
         if changes.keys() & {"repeat", "deadline"}:
             task.repeat, task.deadline = self.settled(task.repeat, task.deadline)
         if steps is not None:
-            done = {s.title for s in task.steps if s.is_done}
-            task.steps = [TaskStep(position=i, title=t, is_done=t in done) for i, t in enumerate(steps)]
+            task.steps = self._steps(task, steps)
         if deps is not None:
             self._check_cycle(task.id, deps)
             task.depends_on = self.repo.many(deps)
@@ -65,6 +64,18 @@ class TaskService:
             self._set_status(task, status)
         self._finish(commit)
         return task
+
+    @staticmethod
+    def _steps(task: Task, titles: Sequence[str]) -> list[TaskStep]:
+        """A step that is still there stays the same one, so a tick that arrives later still finds it."""
+        known, kept = list(task.steps), []
+        for i, title in enumerate(titles):
+            step = next((s for s in known if s.title == title), None)
+            if step:
+                known.remove(step)
+                step.position = i
+            kept.append(step or TaskStep(position=i, title=title, is_done=False))
+        return kept
 
     def complete(self, task_id: uuid.UUID, *, commit: bool = True) -> Task:
         task = self.get(task_id)

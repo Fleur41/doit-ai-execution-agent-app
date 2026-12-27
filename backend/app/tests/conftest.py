@@ -1,4 +1,6 @@
 import os
+import time
+from types import SimpleNamespace
 
 # Tests need a real PostgreSQL (partial indexes, JSONB, row locks). See `make test`.
 os.environ["ENVIRONMENT"] = "test"
@@ -85,3 +87,10 @@ def add_task(client):
         return res.json()
 
     return _add
+
+
+@pytest.fixture
+def still_clock(monkeypatch):
+    """Attempts are counted per stretch of time. The next one must not begin in the middle of a test."""
+    now = time.time()
+    monkeypatch.setattr("app.core.rate_limit.time", SimpleNamespace(time=lambda: now))
