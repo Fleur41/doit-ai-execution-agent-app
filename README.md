@@ -91,6 +91,8 @@ Both apps also have:
 - **Tasks grouped by deadline**, with search, filters for priority, category and what is in progress, and a bar that shows how many steps are done.
 - **Projects** that group tasks under one goal, each with a colour, a deadline and its own progress. When a meeting gives you
   more than one task, DOIT suggests a project for them.
+- **Repeating tasks:** every day, on chosen days or every month. Say "take out the bins every Tuesday", or set it on the task. When
+  you finish one, the next appears by itself. Missed days do not pile up, and you can skip one.
 - **A focus timer** that counts today's sessions and lets you choose the break. On Android you can tick off steps beside it, and it can
   turn on Do Not Disturb while it runs.
 - **A daily score**, compared with yesterday, and charts that show how you did against the days before.
