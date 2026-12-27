@@ -60,6 +60,12 @@ def update_task(task_id: uuid.UUID, data: TaskUpdate, db: Db, user: CurrentUser)
     return TaskService(db, user).update(task_id, data)
 
 
+@router.post("/{task_id}/skip", response_model=TaskOut)
+def skip_task(task_id: uuid.UUID, db: Db, user: CurrentUser):
+    """Moves a repeating task on to its next day."""
+    return TaskService(db, user).skip(task_id)
+
+
 @router.patch("/{task_id}/steps/{step_id}", response_model=TaskOut)
 def update_step(task_id: uuid.UUID, step_id: uuid.UUID, data: StepUpdate, db: Db, user: CurrentUser):
     return TaskService(db, user).set_step(task_id, step_id, data.is_done)

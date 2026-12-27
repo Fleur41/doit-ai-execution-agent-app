@@ -95,7 +95,7 @@ class PlannerService:
         return [(a, b) for a, b in gaps if b - a >= timedelta(minutes=minutes)]
 
     def prioritized(self) -> list[Task]:
-        tasks = self.tasks.open()
+        tasks = self._due_by(self.tasks.open(), local_day(self.user))
         ordered, blocked = order_items(self._items(tasks), utcnow())
         by_key = {str(t.id): t for t in tasks}
         return [by_key[i.key] for i in [*ordered, *blocked]]
@@ -155,14 +155,18 @@ class PlannerService:
         place = {id_: n for n, id_ in enumerate(task_ids)}
         return sorted(self.tasks.many(task_ids), key=lambda t: place[t.id])
 
-    def open_items(self, task_ids: Sequence[uuid.UUID] | None = None) -> list[Item]:
-        tasks = self._in_order(task_ids) if task_ids is not None else self.tasks.open()
+    def _due_by(self, tasks: Sequence[Task], day: date) -> list[Task]:
+        """A repeating task waits for its day: finishing today's must not put tomorrow's in its place."""
+        return [t for t in tasks if not (t.repeat and t.deadline) or local_day(self.user, t.deadline) <= day]
+
+    def open_items(self, task_ids: Sequence[uuid.UUID] | None, until: date) -> list[Item]:
+        tasks = self._in_order(task_ids) if task_ids is not None else self._due_by(self.tasks.open(), until)
         return self._items([t for t in tasks if t.status in OPEN_STATUSES])
 
     def use_days(self, task_ids: Sequence[uuid.UUID], windows: Sequence[Window], reason: str) -> list[DailyPlan]:
         """Runs after approval: spread the tasks and activate one plan per day. The caller commits."""
         windows = [w for w in windows if w[1] >= 10 and w[0] + timedelta(minutes=w[1]) > utcnow()]
-        if not windows or not (items := self.open_items(task_ids)):
+        if not windows or not (items := self.open_items(task_ids, local_day(self.user, windows[-1][0]))):
             raise AppError("These days or tasks are no longer open. Ask for a new plan.", code="nothing_to_plan")
         schedules, moving = self.preview_days(items, windows), {uuid.UUID(i.key) for i in items}
         plans, before = [], set[str]()
@@ -188,16 +192,16 @@ class PlannerService:
         moving: set[uuid.UUID] | None = None,  # tasks whose present slots are given up, also if not planned here
         before: set[str] | None = None,  # tasks that an earlier day takes care of
     ) -> DailyPlan:
-        tasks = self._in_order(task_ids) if task_ids is not None else list(self.tasks.open())
-        tasks = [t for t in tasks if t.status in OPEN_STATUSES]
-        if not tasks:
-            raise AppError("There are no open tasks to plan.", code="nothing_to_plan")
         if start is None or available is None:
             default_start, default_minutes = self._default_window()
             start = start or default_start
             available = available or default_minutes
         start = self._start(start)
         day = local_day(self.user, start)
+        tasks = self._in_order(task_ids) if task_ids is not None else self._due_by(self.tasks.open(), day)
+        tasks = [t for t in tasks if t.status in OPEN_STATUSES]
+        if not tasks:
+            raise AppError("There are no open tasks to plan.", code="nothing_to_plan")
         current = self.active(day)
         kept = self._kept(current, {t.id for t in tasks} | (moving or set()))
         items = [replace(i, depends_on=i.depends_on - (before or set())) for i in self._items(tasks)]
@@ -407,9 +411,14 @@ class PlannerService:
                 key=str(t.id), title=t.title, priority=t.priority, deadline=t.deadline,
                 minutes=max(5, t.estimated_minutes - spent.get(t.id, 0)),
                 depends_on=frozenset(str(d.id) for d in t.depends_on if d.status in OPEN_STATUSES),
+                earliest=self._its_day(t),
             )
             for t in tasks
         ]
+
+    def _its_day(self, task: Task) -> datetime | None:
+        repeats = task.repeat and task.deadline
+        return day_bounds(self.user, local_day(self.user, task.deadline))[0] if repeats else None
 
     def _build(
         self, items: Sequence[Item], start: datetime, available: int, kept: Sequence[ScheduledTask]

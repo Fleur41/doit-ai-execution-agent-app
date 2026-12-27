@@ -199,7 +199,7 @@ def dump(model: type[BaseModel], row: object) -> dict[str, Any]:
 def brief(task: Any) -> dict[str, Any]:
     data = dump(TaskOut, task)
     keys = ("id", "title", "status", "priority", "estimated_minutes", "deadline")
-    return {k: data[k] for k in keys}
+    return {k: data[k] for k in keys} | ({"repeat": data["repeat"]} if data["repeat"] else {})
 
 
 def merged(schedules: list[Schedule]) -> Schedule:
@@ -302,10 +302,10 @@ def _run_goals(ctx: Context, a: PlanDrafts) -> dict[str, Any]:
 
 def _propose_days(ctx: Context, a: PlanDaysArgs) -> Proposal:
     planner = ctx.planner()
-    items = planner.open_items(a.task_ids)
+    windows = planner.windows(a.days, a.available_minutes, a.first_day)
+    items = planner.open_items(a.task_ids, local_day(ctx.user, windows[-1][0]))
     if not items:
         raise AppError("They have no open tasks. Ask what they want to get done in those days.")
-    windows = planner.windows(a.days, a.available_minutes, a.first_day)
     schedule = merged(planner.preview_days(items, windows))
     if not schedule.blocks:
         raise AppError("Nothing fits in those days. Suggest longer days or shorter tasks.")
@@ -331,6 +331,7 @@ def _project_name(ctx: Context, project_id: uuid.UUID | None) -> str:
 
 
 def _propose_create(ctx: Context, a: TaskCreate) -> Proposal:
+    a.repeat, a.deadline = TaskService(ctx.db, ctx.user).settled(a.repeat, a.deadline)
     data, project = a.model_dump(mode="json"), _project_name(ctx, a.project_id)
     return Proposal(f"Create “{a.title}”", data, {"type": "task", "task": data, "project": project})
 
@@ -340,7 +341,12 @@ def _run_create(ctx: Context, a: TaskCreate) -> dict[str, Any]:
 
 
 def _propose_update(ctx: Context, a: UpdateTaskArgs) -> Proposal:
-    task = TaskService(ctx.db, ctx.user).get(a.task_id)
+    service = TaskService(ctx.db, ctx.user)
+    task = service.get(a.task_id)
+    if a.repeat:  # the card shows when it comes first
+        a.repeat, first = service.settled(a.repeat, a.deadline or task.deadline)
+        if first != task.deadline:
+            a.deadline = first
     changes = a.model_dump(mode="json", exclude_unset=True, exclude={"task_id"})
     before = {k: v for k, v in dump(TaskOut, task).items() if k in changes}
     after = dict(changes)

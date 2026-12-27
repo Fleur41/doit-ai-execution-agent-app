@@ -1,14 +1,21 @@
 import uuid
 from datetime import datetime
-from typing import Annotated
+from typing import Annotated, Any
 
-from pydantic import Field
+from pydantic import BeforeValidator, Field
 
 from app.models.enums import Priority, TaskStatus
 from app.schemas.common import ApiModel, AwareDatetime, MaybeLink, StrictInput, Title
+from app.services.tasks.repeat import clean
 
 Minutes = Annotated[int, Field(ge=5, le=1440)]
 Steps = Annotated[list[Title], Field(max_length=12)]
+
+
+Repeat = Annotated[str | None, BeforeValidator(clean)]
+REPEAT: Any = Field(None, description="""How often it comes back: "daily", "weekdays", "weekly", "weeks:2" (every \
+two weeks), "monthly" or days such as "mon,thu". `deadline` is the first time, on the \
+right day. null: once""")
 
 
 class TaskCreate(StrictInput):
@@ -22,10 +29,11 @@ class TaskCreate(StrictInput):
     depends_on: list[uuid.UUID] = Field([], max_length=20)
     project_id: uuid.UUID | None = Field(None, description="Only an id from `projects`")
     link: MaybeLink = Field(None, description="Only a web address that the user gave")
+    repeat: Repeat = REPEAT
 
 
 class TaskUpdate(StrictInput):
-    """Only the fields that are sent change. `null` clears the deadline, the project or the link."""
+    """Only the fields that are sent change. `null` clears the deadline, the project, the link or the repeating."""
 
     title: Title | None = None
     description: str | None = Field(None, max_length=4000)
@@ -38,6 +46,7 @@ class TaskUpdate(StrictInput):
     depends_on: list[uuid.UUID] | None = Field(None, max_length=20)
     project_id: uuid.UUID | None = Field(None, description="Only an id from `projects`")
     link: MaybeLink = Field(None, description="Only a web address that the user gave")
+    repeat: Repeat = REPEAT
 
 
 class StepUpdate(StrictInput):
@@ -72,6 +81,7 @@ class TaskOut(ApiModel):
     depends_on_ids: list[uuid.UUID]
     project_id: uuid.UUID | None
     link: str | None
+    repeat: str | None
 
 
 class TaskWork(TaskOut):

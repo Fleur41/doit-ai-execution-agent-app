@@ -1,17 +1,19 @@
 import uuid
 from collections.abc import Sequence
+from datetime import datetime
 
-from sqlalchemy import select, update
+from sqlalchemy import Select, delete, select, update
 from sqlalchemy.orm import Session
 
-from app.core.clock import local_day, utcnow
+from app.core.clock import local_day, utcnow, zone
 from app.core.errors import AppError, NotFound
 from app.models import DailyPlan, Project, ScheduledTask, Task, TaskStep, User
-from app.models.enums import BlockStatus, PlanStatus, TaskSource, TaskStatus
+from app.models.enums import OPEN_STATUSES, BlockStatus, PlanStatus, TaskSource, TaskStatus
 from app.repositories.base import get_owned
 from app.repositories.tasks import TaskRepository
 from app.schemas.tasks import TaskCreate, TaskUpdate
 from app.services.productivity.service import ProductivityService
+from app.services.tasks.repeat import following, settle
 
 
 class TaskService:
@@ -27,6 +29,7 @@ class TaskService:
     def create(self, data: TaskCreate, *, source: TaskSource = TaskSource.manual, commit: bool = True) -> Task:
         fields = data.model_dump(exclude={"steps", "depends_on"})
         self._check_project(data.project_id)
+        fields["repeat"], fields["deadline"] = self.settled(data.repeat, data.deadline)
         task = Task(user_id=self.user.id, source=source, status=TaskStatus.pending, **fields)
         task.steps = [TaskStep(position=i, title=t) for i, t in enumerate(data.steps)]
         task.depends_on = self.repo.many(data.depends_on)
@@ -41,8 +44,10 @@ class TaskService:
         status = changes.pop("status", None)
         self._check_project(changes.get("project_id"))
         for key, value in changes.items():
-            if value is not None or key in ("deadline", "project_id", "link"):
+            if value is not None or key in ("deadline", "project_id", "link", "repeat"):
                 setattr(task, key, value)
+        if changes.keys() & {"repeat", "deadline"}:
+            task.repeat, task.deadline = self.settled(task.repeat, task.deadline)
         if steps is not None:
             done = {s.title for s in task.steps if s.is_done}
             task.steps = [TaskStep(position=i, title=t, is_done=t in done) for i, t in enumerate(steps)]
@@ -58,6 +63,30 @@ class TaskService:
         task = self.get(task_id)
         self._set_status(task, TaskStatus.completed)
         self._finish(commit)
+        return task
+
+    def settled(self, repeat: str | None, deadline: datetime | None) -> tuple[str | None, datetime | None]:
+        """A repeating task always has a deadline: without one it would not be clear when it comes back."""
+        return settle(repeat, deadline, utcnow(), zone(self.user), self.user.preferences.work_end)
+
+    def skip(self, task_id: uuid.UUID) -> Task:
+        """Not this time: a repeating task moves on to its next day."""
+        task = self.get(task_id)
+        if not task.repeat or not task.deadline or task.status not in OPEN_STATUSES:
+            raise AppError("Only an open task that repeats can be skipped.", code="not_repeating")
+        task.deadline = following(task.repeat, task.deadline, utcnow(), zone(self.user))
+        task.status = TaskStatus.pending
+        for step in task.steps:
+            step.is_done = False
+        self.db.execute(  # its time is free again, and it does not count as missed
+            delete(ScheduledTask).where(
+                ScheduledTask.task_id == task.id, ScheduledTask.plan_id.in_(self._active_plans()),
+                ScheduledTask.status != BlockStatus.completed,
+            )
+        )
+        self.db.flush()
+        ProductivityService(self.db, self.user).refresh_day(local_day(self.user))
+        self._finish(True)
         return task
 
     def set_step(self, task_id: uuid.UUID, step_id: uuid.UUID, is_done: bool) -> Task:
@@ -80,6 +109,9 @@ class TaskService:
         return title
 
     def _set_status(self, task: Task, status: TaskStatus) -> None:
+        if task.repeat:
+            self.db.flush()
+            self.db.refresh(task, with_for_update=True)  # finished twice at once, it must come back only once
         if status == task.status:
             return
         previously = task.completed_at
@@ -88,19 +120,47 @@ class TaskService:
         self.db.flush()
         if status in (TaskStatus.completed, TaskStatus.cancelled):
             # Release the task's remaining time in every live plan.
-            plans = select(DailyPlan.id).where(
-                DailyPlan.user_id == self.user.id, DailyPlan.status == PlanStatus.active
-            )
-            blocks = ScheduledTask.task_id == task.id, ScheduledTask.plan_id.in_(plans)
+            blocks = ScheduledTask.task_id == task.id, ScheduledTask.plan_id.in_(self._active_plans())
             self.db.execute(
                 update(ScheduledTask)
                 .where(*blocks, ScheduledTask.status == BlockStatus.scheduled)
                 .values(status=BlockStatus.completed)
             )
+        if status == TaskStatus.completed:
+            self._come_back(task)
+        elif previously:
+            self._take_back(task)
         metrics = ProductivityService(self.db, self.user)
         metrics.refresh_day(local_day(self.user))
         if previously:
             metrics.refresh_day(local_day(self.user, previously))
+
+    def _active_plans(self) -> Select[tuple[uuid.UUID]]:
+        return select(DailyPlan.id).where(DailyPlan.user_id == self.user.id, DailyPlan.status == PlanStatus.active)
+
+    def _next(self, task: Task) -> Task | None:
+        return self.db.scalar(select(Task).where(Task.user_id == self.user.id, Task.previous_id == task.id))
+
+    def _come_back(self, task: Task) -> None:
+        """The finished one stays as it is, so that it counts for its day. A fresh copy takes its place."""
+        if not task.repeat or not task.deadline or self._next(task):
+            return
+        same = ("title", "description", "category", "priority", "source", "estimated_minutes", "project_id", "link")
+        copy = Task(
+            user_id=self.user.id, previous_id=task.id, status=TaskStatus.pending, repeat=task.repeat,
+            deadline=following(task.repeat, task.deadline, utcnow(), zone(self.user)),
+            **{name: getattr(task, name) for name in same},
+        )
+        copy.steps = [TaskStep(position=s.position, title=s.title) for s in task.steps]
+        self.db.add(copy)
+
+    def _take_back(self, task: Task) -> None:
+        """Finished by mistake: the copy goes again, unless somebody already worked on it or changed it."""
+        copy = self._next(task) if task.repeat else None
+        untouched = copy and copy.status == TaskStatus.pending and copy.updated_at == copy.created_at
+        if copy and untouched and not copy.output and not any(s.is_done for s in copy.steps):
+            self.db.delete(copy)
+            self.db.flush()
 
     def _check_project(self, project_id: uuid.UUID | None) -> None:
         if project_id:

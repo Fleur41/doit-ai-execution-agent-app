@@ -39,6 +39,9 @@ class Task(Entity):
     estimated_minutes: Mapped[int] = mapped_column(default=30)
     deadline: Mapped[datetime | None]
     completed_at: Mapped[datetime | None]
+    repeat: Mapped[str | None] = mapped_column(String(32))  # see services/tasks/repeat.py
+    # The one before it, when it repeats. Unique: finishing a task twice at once still brings back only one.
+    previous_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("tasks.id", ondelete="SET NULL"), unique=True)
     link: Mapped[str | None] = mapped_column(Text)  # the web page it is about
     output: Mapped[str] = mapped_column(Text, default="", server_default="")  # what DOIT wrote for this task
 

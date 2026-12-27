@@ -16,6 +16,7 @@ class Item:
     priority: str = "medium"
     deadline: datetime | None = None
     depends_on: frozenset[str] = frozenset()
+    earliest: datetime | None = None  # a repeating task belongs to its own day
 
 
 @dataclass(frozen=True)
@@ -104,6 +105,9 @@ def spread(items: Sequence[Item], windows: Sequence[tuple[datetime, int]]) -> li
             need = timedelta(minutes=item.minutes)
             in_time = [i for i, (start, _) in enumerate(windows) if start + need <= item.deadline]
             day[item.key] = min(day[item.key], in_time[-1] if in_time else 0)
+        if item.earliest:
+            its_own = [i for i, (start, _) in enumerate(windows) if start >= item.earliest]
+            day[item.key] = max(day[item.key], its_own[0] if its_own else 0)
         for ref in item.depends_on & day.keys():
             day[ref] = min(day[ref], day[item.key])
     return [[i for i in ordered if day[i.key] == n] for n in range(len(windows))]

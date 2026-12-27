@@ -96,6 +96,8 @@ class NotificationService:
         )
         for task in tasks:
             hours = (task.deadline - now).total_seconds() / 3600  # type: ignore[operator]
+            if task.repeat and hours > 2:
+                continue  # a daily task would announce itself again as soon as it is finished
             stage = "2h" if hours <= 2 else "24h"
             due = task.deadline.astimezone(zone(self.user)).strftime("%a %H:%M")  # type: ignore[union-attr]
             # The deadline is part of the key, so moving it re-arms the reminder.
