@@ -73,7 +73,8 @@ and remembering what you promised other people. DOIT works on that part.
 Record a meeting or choose a recording you already have, read the minutes, then tap **Get it done**. DOIT works out who is speaking from the way people address each
 other, and sorts every promise:
 
-- **Yours** become tasks with deadlines, planned around your other work. Each one quotes the sentence where you agreed to it.
+- **Yours** become tasks with deadlines, planned around your other work. Each one quotes the sentence where you agreed to it, and
+  shows the words behind its date, such as “before Friday”, so you can check it.
 - **Other people's** become a WhatsApp message to each of them, ready to check and send.
 - **Nobody's**, such as "somebody has to test this", are pointed out so that someone takes them on.
 
