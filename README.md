@@ -26,7 +26,7 @@ It runs as a web app and a native Android app, and is built on [Sarvam AI](https
 
 | Tasks | Progress |
 |---|---|
-| ![Tasks grouped by deadline, with filters for priority and category](docs/screenshots/web-tasks.png) | ![Today's score compared with yesterday, and a line with the score of each day](docs/screenshots/web-progress.png) |
+| ![Tasks grouped by deadline, with filters for priority and category, some of them repeating](docs/screenshots/web-tasks.png) | ![Today's score compared with yesterday, and a line with the score of each day](docs/screenshots/web-progress.png) |
 
 **Android app**
 
@@ -34,6 +34,11 @@ It runs as a web app and a native Android app, and is built on [Sarvam AI](https
   <img src="docs/screenshots/android-get-it-done.png" width="250" alt="A meeting turned into tasks on the phone">
   <img src="docs/screenshots/android-today.png" width="250" alt="The Today screen in the light theme, with a suggestion for what to do next and the Capture button">
   <img src="docs/screenshots/android-waiting-for-others.png" width="250" alt="What Daniel promised, now overdue, with a button to remind him">
+</p>
+<p align="center">
+  <img src="docs/screenshots/android-live-words.png" width="250" alt="Words appearing on the screen while someone is still speaking">
+  <img src="docs/screenshots/android-widget.png" width="250" alt="The home screen widget with the next task, a circle to finish it and a microphone">
+  <img src="docs/screenshots/android-repeat.png" width="250" alt="Choosing how often a task repeats, here every Monday and Thursday">
 </p>
 <p align="center">
   <img src="docs/screenshots/android-planner.png" width="250" alt="The day plan, with a line showing the present moment">
