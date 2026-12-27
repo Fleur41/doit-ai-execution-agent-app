@@ -26,8 +26,15 @@ class TaskService:
     def get(self, task_id: uuid.UUID) -> Task:
         return get_owned(self.db, Task, self.user.id, task_id)
 
-    def create(self, data: TaskCreate, *, source: TaskSource = TaskSource.manual, commit: bool = True) -> Task:
-        fields = data.model_dump(exclude={"steps", "depends_on"})
+    def create(
+        self, data: TaskCreate, *, source: TaskSource = TaskSource.manual, commit: bool = True,
+        task_id: uuid.UUID | None = None,
+    ) -> Task:
+        if task_id and (known := self.db.get(Task, task_id)):
+            if known.user_id == self.user.id:
+                return known  # sent again, because the first answer got lost
+            raise AppError("Please add this task again.", code="id_taken")
+        fields = data.model_dump(exclude={"id", "steps", "depends_on"}) | ({"id": task_id} if task_id else {})
         self._check_project(data.project_id)
         fields["repeat"], fields["deadline"] = self.settled(data.repeat, data.deadline)
         task = Task(user_id=self.user.id, source=source, status=TaskStatus.pending, **fields)

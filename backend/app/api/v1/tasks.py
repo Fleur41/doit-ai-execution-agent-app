@@ -7,7 +7,7 @@ from app.api.deps import CurrentUser, Db, Limit, Offset
 from app.core.rate_limit import hit
 from app.models.enums import OPEN_STATUSES, Priority, TaskStatus
 from app.schemas.common import Page
-from app.schemas.tasks import DoTask, StepUpdate, TaskCreate, TaskOut, TaskUpdate, TaskWork
+from app.schemas.tasks import DoTask, StepUpdate, TaskIn, TaskOut, TaskUpdate, TaskWork
 from app.services.ai.doer import TaskDoer
 from app.services.planner.service import PlannerService
 from app.services.sarvam.client import SarvamService, get_sarvam
@@ -46,8 +46,8 @@ def prioritized(db: Db, user: CurrentUser):
 
 
 @router.post("", response_model=TaskOut, status_code=201)
-def create_task(data: TaskCreate, db: Db, user: CurrentUser):
-    return TaskService(db, user).create(data)
+def create_task(data: TaskIn, db: Db, user: CurrentUser):
+    return TaskService(db, user).create(data, task_id=data.id)
 
 
 @router.get("/{task_id}", response_model=TaskOut)

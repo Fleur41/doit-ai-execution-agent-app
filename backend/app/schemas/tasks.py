@@ -32,6 +32,12 @@ class TaskCreate(StrictInput):
     repeat: Repeat = REPEAT
 
 
+class TaskIn(TaskCreate):
+    """From an app, which may choose the id: a task that was added offline can then be sent twice safely."""
+
+    id: uuid.UUID | None = None
+
+
 class TaskUpdate(StrictInput):
     """Only the fields that are sent change. `null` clears the deadline, the project, the link or the repeating."""
 
