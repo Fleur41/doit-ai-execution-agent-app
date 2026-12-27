@@ -98,6 +98,8 @@ data class Task(
     val category: String = "General",
     val questions: List<String> = emptyList(), // DOIT needs these answered before it can write
     @Json(name = "project_id") val projectId: String? = null,
+    val description: String = "",
+    val link: String? = null, // the web page it is about
 ) {
     val done get() = status == "completed"
 }
@@ -244,6 +246,21 @@ data class TaskDraft(
     @Json(name = "depends_on") val dependsOn: List<String> = emptyList(),
 )
 
+/** What a single new task will be. Unlike a draft it can be about a web page, and it is never sent back. */
+@JsonClass(generateAdapter = true)
+data class NewTaskFields(
+    val title: String,
+    val description: String,
+    val category: String,
+    val priority: Priority,
+    @Json(name = "estimated_minutes") val estimatedMinutes: Int,
+    val deadline: Instant?,
+    val steps: List<String>,
+    val link: String? = null,
+) {
+    val draft get() = TaskDraft("", title, description, category, priority, estimatedMinutes, deadline, steps)
+}
+
 /** A meeting on the phone's calendar. */
 @JsonClass(generateAdapter = true)
 data class CalendarEvent(val title: String, @Json(name = "starts_at") val startsAt: Instant, @Json(name = "ends_at") val endsAt: Instant, val place: String, @Json(name = "all_day") val allDay: Boolean)
@@ -267,7 +284,7 @@ sealed interface Preview {
     data class Days(val blocks: List<Block>, val warnings: List<String>) : Preview
 
     @JsonClass(generateAdapter = true)
-    data class NewTask(val task: TaskDraft, val project: String = "") : Preview
+    data class NewTask(val task: NewTaskFields, val project: String = "") : Preview
 
     @JsonClass(generateAdapter = true)
     data class Changes(val title: String, val before: Fields, val after: Fields) : Preview

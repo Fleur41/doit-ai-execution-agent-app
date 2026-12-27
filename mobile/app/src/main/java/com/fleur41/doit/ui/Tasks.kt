@@ -72,10 +72,12 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.fleur41.doit.AppModel
 import com.fleur41.doit.data.Priority
 import com.fleur41.doit.data.Project
+import com.fleur41.doit.data.pageIn
 import com.fleur41.doit.data.Task
 import com.fleur41.doit.data.User
 import com.fleur41.doit.data.at
@@ -241,11 +243,13 @@ private fun TaskCard(app: AppModel, t: Task, project: Project?, zone: ZoneId, bu
                 Box(Modifier.size(8.dp).background(project.color.tint, CircleShape))
                 Txt(project.name, size = 13, color = Palette.Muted)
             }
+            t.link?.let { PageLink(app, it) }
             if (t.steps.isNotEmpty() && !t.done) StepsBar(t.steps.count { it.isDone } / t.steps.size.toFloat())
         }
         if (!t.done) IconBtn(Icons.Rounded.PlayArrow, "Focus on ${t.title}", enabled = !busy) { app.startFocus(t.id) { open("focus") } }
     }
     if (expanded) {
+        if (t.description.isNotBlank()) Txt(t.description, size = 14, color = Palette.Muted)
         for (s in t.steps) Row(verticalAlignment = Alignment.CenterVertically) {
             Checkbox(
                 s.isDone, { app.change({ changeStep(t.id, s.id, body("is_done" to it)) }) },
@@ -305,6 +309,8 @@ private fun TaskForm(app: AppModel, user: User, task: Task?, into: String?, busy
         var project by rememberSaveable { mutableStateOf(into) }
         val work by app.work.collectAsState()
         var steps by rememberSaveable { mutableStateOf(task?.steps.orEmpty().joinToString("\n") { it.title }) }
+        var link by rememberSaveable { mutableStateOf(task?.link.orEmpty()) }
+        val badLink = link.isNotBlank() && pageIn(link)?.url != link.trim()
         var deleting by remember { mutableStateOf(false) }
         val dueDates = rememberDueDates(user, zone, task?.deadline, 0, 1, 3, 7)
 
@@ -319,16 +325,17 @@ private fun TaskForm(app: AppModel, user: User, task: Task?, into: String?, busy
             Choice(dueDates, deadline) { deadline = it }
             deadline?.let { Txt("Due ${dueLabel(it, zone)}", size = 13, color = Palette.Muted) }
         }
+        Field("Web page", link, { link = it.take(2000) }, hint = if (badLink) "Start with https://" else "Optional.", keyboard = KeyboardOptions(keyboardType = KeyboardType.Uri))
         Field("Steps", steps, { steps = it }, hint = "One per line. Optional.", lines = 4, keyboard = KeyboardOptions(KeyboardCapitalization.Sentences))
         Btn(if (task == null) "Add task" else "Save changes", {
             val fields = body(
                 "title" to title.trim(), "estimated_minutes" to minutes, "priority" to priority.name.lowercase(), "deadline" to deadline,
                 "category" to category.trim().ifEmpty { "General" },
-                "project_id" to project,
+                "project_id" to project, "link" to link.trim().ifEmpty { null },
                 "steps" to steps.lines().map { it.trim() }.filter { it.isNotEmpty() }.take(12),
             )
             app.change({ if (task == null) addTask(fields) else changeTask(task.id, fields) }) { onBack() }
-        }, Modifier.fillMaxWidth(), enabled = title.isNotBlank(), working = busy)
+        }, Modifier.fillMaxWidth(), enabled = title.isNotBlank() && !badLink, working = busy)
         if (task != null) Btn("Delete task", { deleting = true }, Modifier.fillMaxWidth(), Kind.Danger, enabled = !busy)
 
         if (deleting && task != null) AlertDialog(

@@ -102,7 +102,7 @@ fun ExecutionCard(e: Execution, app: AppModel, zone: ZoneId, busy: Boolean, open
             DraftEditor(preview, busy, { editing = false }) { tasks, minutes, project -> chat.edit(e, tasks, minutes, project) { editing = false } }
             return@Panel
         }
-        PreviewBody(preview, zone)
+        PreviewBody(app, preview, zone)
         if (e.status == ExecutionStatus.Failed) Txt(e.error.orEmpty(), color = Palette.Red)
         val approve = if (e.status == ExecutionStatus.Failed) "Try again" else if (e.destructive) "Delete" else "Approve"
         Btn(approve, { chat.decide(e, true) }, Modifier.fillMaxWidth(), if (e.destructive) Kind.Danger else Kind.Primary, enabled = !busy)
@@ -114,7 +114,7 @@ fun ExecutionCard(e: Execution, app: AppModel, zone: ZoneId, busy: Boolean, open
 }
 
 @Composable
-private fun PreviewBody(preview: Preview, zone: ZoneId) {
+private fun PreviewBody(app: AppModel, preview: Preview, zone: ZoneId) {
     when (preview) {
         is Preview.Drafts -> {
             IntoProject(preview.project)
@@ -132,7 +132,8 @@ private fun PreviewBody(preview: Preview, zone: ZoneId) {
         }
         is Preview.NewTask -> {
             IntoProject(preview.project)
-            DraftRow(preview.task, zone)
+            DraftRow(preview.task.draft, zone)
+            preview.task.link?.let { PageLink(app, it) }
         }
         is Preview.Changes -> for ((key, value) in preview.after) {
             Txt("${key.replace('_', ' ')}: ${show(key, value, zone)}", color = Palette.Muted)

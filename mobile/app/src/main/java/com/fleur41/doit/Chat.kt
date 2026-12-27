@@ -12,6 +12,7 @@ import com.fleur41.doit.data.NoPhoto
 import com.fleur41.doit.data.Photo
 import com.fleur41.doit.data.Preview
 import com.fleur41.doit.data.TaskDraft
+import com.fleur41.doit.data.WebPage
 import com.fleur41.doit.data.body
 import com.fleur41.doit.data.openPhoto
 import com.fleur41.doit.data.takenPhoto
@@ -26,8 +27,8 @@ import kotlinx.coroutines.launch
 import java.io.File
 import java.util.UUID
 
-/** `spokenIn` is set when the message was spoken: the reply is then read out in the same language. A `photo` is sent instead of the text. */
-data class Outgoing(val text: String, val spokenIn: String?, val photo: Photo? = null, val id: String = UUID.randomUUID().toString())
+/** `spokenIn` is set when the message was spoken: the reply is then read out in the same language. A `photo` or a `page` is sent instead of the text. */
+data class Outgoing(val text: String, val spokenIn: String?, val photo: Photo? = null, val page: WebPage? = null, val id: String = UUID.randomUUID().toString())
 
 data class ChatState(
     val conversation: String? = null,
@@ -79,6 +80,20 @@ class Chat(private val context: Context, private val app: AppModel, private val 
                 app.notify(e.message.orEmpty())
             }
         }
+    }
+
+    /** Shared or copied, and like a photo only sent after a look at it. */
+    val page = MutableStateFlow<WebPage?>(null)
+
+    /** What to do with it arrives in a new conversation. */
+    fun sendPage() {
+        val chosen = page.value ?: return
+        if (_state.value.waiting) return
+        page.value = null
+        app.speaker.stop()
+        work?.cancel()
+        _state.value = ChatState()
+        deliver(Outgoing(chosen.url, null, page = chosen))
     }
 
     /** Its tasks arrive in a new conversation. */
@@ -137,7 +152,9 @@ class Chat(private val context: Context, private val app: AppModel, private val 
         _state.update { it.copy(sending = message, error = null) }
         work = scope.launch {
             try {
-                val reply = if (message.photo != null) app.api.sendPhoto(message.photo, message.id) else {
+                val reply = if (message.photo != null) app.api.sendPhoto(message.photo, message.id)
+                else if (message.page != null) app.api.call { sendLink(body("url" to message.page.url, "title" to message.page.title, "client_id" to message.id)) }
+                else {
                     val fields = body("content" to message.text, "conversation_id" to _state.value.conversation, "client_id" to message.id,
                         "calendar" to app.phone.meetings())
                     app.api.call { sendMessage(fields) }

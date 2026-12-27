@@ -65,6 +65,7 @@ import androidx.navigation.compose.rememberNavController
 import com.fleur41.doit.alerts.SCREEN
 import com.fleur41.doit.alerts.SCREENS
 import com.fleur41.doit.data.User
+import com.fleur41.doit.data.pageIn
 import com.fleur41.doit.ui.Assistant
 import com.fleur41.doit.ui.Backdrop
 import com.fleur41.doit.ui.DoitTheme
@@ -103,12 +104,19 @@ class MainActivity : ComponentActivity() {
         arrived(intent)
     }
 
-    /** From Google, from a notification, or a recording or photo that was shared from another app. */
+    /** From Google, from a notification, or something that was shared from another app. */
     private fun arrived(intent: Intent) {
         googleAnswer(intent.data)?.let(app::finishGoogle)
         intent.getStringExtra(SCREEN)?.takeIf(SCREENS::contains)?.let { app.wanted.value = it }
         // Opening DOIT again from the recent apps repeats the last intent.
         if (intent.action == Intent.ACTION_SEND && intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0) {
+            if (intent.type == "text/plain") {
+                val page = pageIn(intent.getStringExtra(Intent.EXTRA_TEXT).orEmpty(), intent.getStringExtra(Intent.EXTRA_SUBJECT).orEmpty())
+                if (page == null) return app.notify("There is no web address in that text.")
+                app.chat.page.value = page
+                app.wanted.value = "assistant"
+                return
+            }
             val file = IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java) ?: return
             val photo = intent.type.orEmpty().startsWith("image/")
             if (photo) app.chat.show(file) else app.choose(file)

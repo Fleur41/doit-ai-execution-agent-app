@@ -112,6 +112,7 @@ fun Assistant(app: AppModel, user: User, busy: Boolean, onBack: () -> Unit, open
     val opening = remember { chat.takeOpening() }
     var asking by rememberSaveable { mutableStateOf(opening?.photo == true) }
     PhotoSheet(app, asking, voiceReady && !state.waiting) { asking = false }
+    PageSheet(app, !state.waiting)
     LaunchedEffect(Unit) {
         if (state.conversation == null && state.blank && !state.waiting) chat.open(null)
         if (opening?.listen == true && voiceReady) toggleMic()
@@ -216,7 +217,7 @@ private fun Conversation(app: AppModel, user: User, state: ChatState, busy: Bool
                     else Shown(sending.photo)
                     if (state.error == null) Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                         CircularProgressIndicator(Modifier.size(20.dp), Palette.Pink, 2.dp)
-                        Txt(if (sending.photo == null) "Working on it…" else "Reading your photo…", color = Palette.Muted)
+                        Txt(if (sending.photo != null) "Reading your photo…" else if (sending.page != null) "Opening the page…" else "Working on it…", color = Palette.Muted)
                     } else {
                         Txt(state.error, color = Palette.Red)
                         Btn("Try again", app.chat::retry, kind = Kind.Soft, small = true)

@@ -52,6 +52,12 @@
                 <data android:mimeType="audio/*" />
                 <data android:mimeType="application/ogg" />
             </intent-filter>
+            <!-- "Share" in a browser: DOIT saves the page as something to do. -->
+            <intent-filter android:label="Save the page">
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
             <!-- "Share" in the gallery: DOIT finds the tasks on a list or a whiteboard. -->
             <intent-filter android:label="Find the tasks">
                 <action android:name="android.intent.action.SEND" />
