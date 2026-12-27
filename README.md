@@ -80,7 +80,8 @@ other, and sorts every promise:
 DOIT also remembers what others owe you. Once you send the message, the promise appears under **Waiting for others**. When it is due,
 DOIT asks whether it was done, and **Remind** writes a friendly nudge for you to send.
 
-Under the minutes, **Show what was said** opens the full text of the meeting. If a speaker's name was never said, DOIT tells you so instead of guessing. [Try it with the three-minute demo](docs/demo.md).
+Under the minutes, **Show what was said** opens the full text of the meeting. If a speaker's name was never said, DOIT tells you
+so instead of guessing. Choose “Speaker 2” there and type who it was: the name goes into the text, the minutes and the promises. [Try it with the three-minute demo](docs/demo.md).
 
 ## What you can ask
 
