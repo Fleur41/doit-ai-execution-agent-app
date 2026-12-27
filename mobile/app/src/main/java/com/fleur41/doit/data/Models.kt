@@ -411,8 +411,11 @@ data class Recording(
 
 /** `excerpts` has, by id, the place with the words of whatever was not found by its title. `more` says that not everything is here. */
 @JsonClass(generateAdapter = true)
-data class Found(val tasks: List<Task>, val projects: List<Project>, val meetings: List<Recording>, val excerpts: Map<String, String>, val more: Boolean) {
-    val none get() = tasks.isEmpty() && projects.isEmpty() && meetings.isEmpty()
+data class Found(
+    val tasks: List<Task>, val projects: List<Project>, val meetings: List<Recording>, val excerpts: Map<String, String>, val more: Boolean,
+    val conversations: List<Conversation> = emptyList(), // missing on an older server
+) {
+    val none get() = tasks.isEmpty() && projects.isEmpty() && meetings.isEmpty() && conversations.isEmpty()
 }
 
 /** What restoring a backup adds, or would add, such as "12 tasks". `kept` counts what is here already and stays as it is. */

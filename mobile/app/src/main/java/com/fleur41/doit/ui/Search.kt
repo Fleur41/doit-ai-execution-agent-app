@@ -6,7 +6,9 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.Chat
 import androidx.compose.material.icons.rounded.Mic
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -65,7 +67,7 @@ fun Search(app: AppModel, user: User, busy: Boolean, onBack: () -> Unit, open: (
     }
     SearchBox("Search everything", typed, Modifier.focusRequester(box)) { typed = it }
     if (words.isEmpty()) {
-        Txt("Finds tasks, projects, saved links and meetings, also by your notes, your steps and what was said in a meeting.", color = Palette.Muted)
+        Txt("Finds tasks, projects, saved links, meetings and conversations, also by your notes, your steps and what was said.", color = Palette.Muted)
         return@Page
     }
     Unsent(app)
@@ -80,6 +82,13 @@ fun Search(app: AppModel, user: User, busy: Boolean, onBack: () -> Unit, open: (
     for (t in tasks) key(t.id) { TaskCard(app, t, work.projects.find { it.id == t.projectId }, zone, busy, open, f.excerpts[t.id]) }
     if (f.meetings.isNotEmpty()) Title("Meetings", size = 18)
     for (m in f.meetings) key(m.id) { Meeting(app, m, f.excerpts[m.id], zone, busy) { open("assistant") } }
+    if (f.conversations.isNotEmpty()) Title("Conversations", size = 18)
+    for (c in f.conversations) key(c.id) {
+        Panel(Modifier.clip(RoundedCornerShape(24.dp)).clickable(onClickLabel = "Open the conversation", role = Role.Button) {
+            app.chat.open(c.id)
+            open("assistant")
+        }) { Hit(Icons.AutoMirrored.Rounded.Chat, c.title, dueLabel(c.updatedAt, zone), f.excerpts[c.id]) }
+    }
     if (f.more) Txt("There is more. Add a word to narrow it down.", size = 13, color = Palette.Muted)
 }
 
@@ -87,14 +96,18 @@ fun Search(app: AppModel, user: User, busy: Boolean, onBack: () -> Unit, open: (
 private fun Meeting(app: AppModel, m: Recording, excerpt: String?, zone: ZoneId, busy: Boolean, openChat: () -> Unit) {
     var expanded by rememberSaveable { mutableStateOf(false) }
     Panel(Modifier.clip(RoundedCornerShape(24.dp)).clickable(onClickLabel = if (expanded) "Hide the minutes" else "Show the minutes", role = Role.Button) { expanded = !expanded }) {
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Rounded.Mic, null, tint = Palette.Pink)
-            Column(Modifier.weight(1f), Arrangement.spacedBy(4.dp)) {
-                Txt(m.title, weight = FontWeight.SemiBold)
-                Txt(dueLabel(m.startedAt, zone), size = 13, color = Palette.Muted)
-                if (excerpt != null) Txt(excerpt, size = 13, color = Palette.Muted)
-            }
-        }
+        Hit(Icons.Rounded.Mic, m.title, dueLabel(m.startedAt, zone), excerpt)
     }
     if (expanded) MinutesPanel(app, m, zone, busy, openChat)
 }
+
+@Composable
+private fun Hit(icon: ImageVector, title: String, date: String, excerpt: String?) =
+    Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+        Icon(icon, null, tint = Palette.Pink)
+        Column(Modifier.weight(1f), Arrangement.spacedBy(4.dp)) {
+            Txt(title, weight = FontWeight.SemiBold)
+            Txt(date, size = 13, color = Palette.Muted)
+            if (excerpt != null) Txt(excerpt, size = 13, color = Palette.Muted)
+        }
+    }
