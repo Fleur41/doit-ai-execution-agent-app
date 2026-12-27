@@ -186,7 +186,7 @@ private fun Account(app: AppModel) = Panel {
 
 /** Errors show in the sheet, because it covers the usual notices. */
 @Composable
-private fun Problem(text: String?) {
+internal fun Problem(text: String?) {
     if (text != null) Txt(text, Modifier.semantics { liveRegion = LiveRegionMode.Assertive }, color = Palette.Red)
 }
 

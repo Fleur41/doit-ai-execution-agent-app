@@ -407,8 +407,16 @@ data class Commitment(val id: String, val person: String, val what: String, @Jso
 @JsonClass(generateAdapter = true)
 data class Recording(
     val id: String, val title: String, @Json(name = "started_at") val startedAt: Instant, val seconds: Int, val status: RecordingStatus, val minutes: String, val error: String?,
-    val transcript: String? = null, // only when one recording is asked for
+    // Only when one recording is asked for:
+    val transcript: String? = null,
+    val speakers: List<Speaking> = emptyList(),
 )
+
+/** Someone in a recording. `said` is something they said, to recognise them by. */
+@JsonClass(generateAdapter = true)
+data class Speaking(val name: String, val said: String) {
+    val isNumber get() = Regex("Speaker \\d+").matches(name)
+}
 
 /** `excerpts` has, by id, the place with the words of whatever was not found by its title. `more` says that not everything is here. */
 @JsonClass(generateAdapter = true)

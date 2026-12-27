@@ -20,6 +20,7 @@ import type {
   Priority,
   Project,
   Recording,
+  RecordingDetail,
   Reminder,
   Review,
   Summary,
@@ -208,10 +209,23 @@ export const useRecordings = () =>
 export const useTranscript = (id: string, enabled: boolean) =>
   useQuery({
     queryKey: ["transcript", id],
-    queryFn: () => api.get<Recording & { transcript: string }>(`/recordings/${id}`),
+    queryFn: () => api.get<RecordingDetail>(`/recordings/${id}`),
     enabled,
     staleTime: Infinity,
   });
+
+/** The name is also put into the minutes. */
+export function useNameSpeaker(id: string) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (body: { speaker: string; name: string }) => api.post<RecordingDetail>(`/recordings/${id}/speakers`, body),
+    onSuccess: (detail) => {
+      client.setQueryData(["transcript", id], detail);
+      void client.invalidateQueries({ queryKey: ["tasks", "search"] });
+      return client.invalidateQueries({ queryKey: ["recordings"] });
+    },
+  });
+}
 
 export function useDeleteRecording() {
   const client = useQueryClient();

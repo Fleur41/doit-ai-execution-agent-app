@@ -287,6 +287,17 @@ export interface Recording {
   error: string | null;
 }
 
+/** `said` is something they said, to recognise them by. */
+export interface Speaker {
+  name: string;
+  said: string;
+}
+
+export interface RecordingDetail extends Recording {
+  transcript: string;
+  speakers: Speaker[];
+}
+
 export interface Found {
   tasks: Task[];
   projects: Project[];

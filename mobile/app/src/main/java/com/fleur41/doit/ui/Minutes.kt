@@ -1,61 +1,68 @@
 package com.fleur41.doit.ui
 
-import com.fleur41.doit.data.sentenceWith
-import com.fleur41.doit.data.pieces
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.relocation.bringIntoViewRequester
-import androidx.compose.foundation.relocation.BringIntoViewRequester
-import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.background
-import com.fleur41.doit.data.ApiException
-import androidx.compose.runtime.mutableIntStateOf
 import android.Manifest
 import android.content.ActivityNotFoundException
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AudioFile
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.fleur41.doit.AppModel
+import com.fleur41.doit.SessionState
+import com.fleur41.doit.data.ApiException
 import com.fleur41.doit.data.Recording
 import com.fleur41.doit.data.RecordingStatus
+import com.fleur41.doit.data.Speaking
 import com.fleur41.doit.data.User
+import com.fleur41.doit.data.body
 import com.fleur41.doit.data.dueLabel
 import com.fleur41.doit.data.duration
+import com.fleur41.doit.data.pieces
+import com.fleur41.doit.data.sentenceWith
 import com.fleur41.doit.data.timer
 import com.fleur41.doit.voice.Existing
 import com.fleur41.doit.voice.MeetingService
 import com.fleur41.doit.voice.NO_SOUND
-import kotlinx.coroutines.delay
 import java.time.Duration
 import java.time.ZoneId
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 /** Asks for the microphone, starts recording, then runs `then`. */
 @Composable
@@ -177,18 +184,57 @@ fun MinutesPanel(app: AppModel, r: Recording, zone: ZoneId, busy: Boolean, words
 /** Everything that was said. It can be long, so it is only loaded when someone wants to read it. */
 @Composable
 private fun Said(app: AppModel, id: String, words: List<String>?) {
-    var text by remember(id) { mutableStateOf<String?>(null) }
+    var said by remember(id) { mutableStateOf<Recording?>(null) }
+    var chosen by remember(id) { mutableStateOf<Speaking?>(null) }
     var error by remember(id) { mutableStateOf<String?>(null) }
     var tries by remember { mutableIntStateOf(0) }
     LaunchedEffect(id, tries) {
         error = null
         try {
-            text = app.api.call { recording(id) }.transcript.orEmpty()
+            said = app.api.call { recording(id) }
         } catch (e: ApiException) {
             error = e.message
         }
     }
-    text?.let { Transcript(it, words) } ?: LoadingOr(error) { tries++ }
+    val r = said ?: return LoadingOr(error) { tries++ }
+    if (r.speakers.isNotEmpty()) {
+        Txt("Tap a speaker to give them a name.", size = 13, color = Palette.Muted)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            for (s in r.speakers) Btn(s.name, { chosen = s }, kind = Kind.Soft, icon = Icons.Rounded.Edit, small = true)
+        }
+    }
+    Transcript(r.transcript.orEmpty(), words)
+    chosen?.let { s -> NameSheet(app, r, s, { chosen = null }) { said = it } }
+}
+
+@Composable
+private fun NameSheet(app: AppModel, r: Recording, speaker: Speaking, onClose: () -> Unit, onNamed: (Recording) -> Unit) = Sheet("Who is ${speaker.name}?", onClose) {
+    val scope = rememberCoroutineScope()
+    val session by app.session.collectAsState()
+    var name by remember { mutableStateOf(if (speaker.isNumber) "" else speaker.name) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var working by remember { mutableStateOf(false) }
+    val typed = name.trim().replace(Regex("\\s+"), " ")
+    val twin = r.speakers.find { it != speaker && it.name.equals(typed, ignoreCase = true) }
+    if (speaker.said.isNotEmpty()) Txt("They said: “${speaker.said}”", color = Palette.Muted)
+    Field("Name", name, { name = it.take(60) }, hint = twin?.let { "${it.name} is already in this meeting. Both become one person, and you can't undo that." })
+    (session as? SessionState.SignedIn)?.let { me ->
+        Btn("It's me", { name = me.user.fullName.take(60) }, Modifier.fillMaxWidth(), Kind.Soft, enabled = !working, small = true)
+    }
+    Problem(error)
+    Btn("Save name", {
+        working = true
+        scope.launch {
+            try {
+                onNamed(app.api.call { nameSpeaker(r.id, body("speaker" to speaker.name, "name" to typed)) })
+                app.refresh() // the minutes have the name too
+                onClose()
+            } catch (e: ApiException) {
+                error = e.message
+            }
+            working = false
+        }
+    }, Modifier.fillMaxWidth(), enabled = typed.isNotEmpty(), working = working)
 }
 
 /** Hours of talking are too much for one text, so this is a list in a box of its own. */

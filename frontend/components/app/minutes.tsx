@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 
 import { Marked } from "@/components/app/marked";
+import { Speakers } from "@/components/app/speakers";
 import { WorkText } from "@/components/app/work";
 import { Button } from "@/components/ui/button";
 import { useUser } from "@/hooks/use-user";
@@ -58,9 +59,12 @@ export function Minutes({ recording: r, words = [] }: { recording: Recording; wo
           </Button>
           {showSaid &&
             (said.data ? (
-              <p className="max-h-96 overflow-y-auto rounded-2xl bg-secondary p-4 text-sm whitespace-pre-wrap" tabIndex={0}>
-                {missing.length && !inMinutes ? <Marked text={said.data.transcript} words={missing} jump /> : said.data.transcript}
-              </p>
+              <>
+                <Speakers recording={said.data} />
+                <p className="max-h-96 overflow-y-auto rounded-2xl bg-secondary p-4 text-sm whitespace-pre-wrap" tabIndex={0}>
+                  {missing.length && !inMinutes ? <Marked text={said.data.transcript} words={missing} jump /> : said.data.transcript}
+                </p>
+              </>
             ) : said.error ? (
               <p role="alert" className="flex items-center gap-3 text-destructive">
                 {errorMessage(said.error)}
