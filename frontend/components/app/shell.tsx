@@ -210,7 +210,13 @@ function Reminders({ timezone }: { timezone: string }) {
             <li key={r.id} className="flex gap-3 rounded-lg px-2 py-2 text-sm">
               <span className={cn("mt-1.5 size-2 shrink-0 rounded-full", r.read_at ? "bg-border" : "bg-primary")} />
               <span className="min-w-0">
-                <span className="block font-medium">{r.title}</span>
+                {r.kind === "weekly" ? (
+                  <Link href="/review" className="block font-medium underline underline-offset-4">
+                    {r.title}
+                  </Link>
+                ) : (
+                  <span className="block font-medium">{r.title}</span>
+                )}
                 <span className="block text-muted-foreground">{r.body}</span>
                 <span className="block text-xs text-muted-foreground">{dueLabel(r.created_at, timezone)}</span>
               </span>

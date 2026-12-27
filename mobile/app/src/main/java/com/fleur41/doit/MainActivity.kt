@@ -87,6 +87,7 @@ import com.fleur41.doit.ui.TaskEditor
 import com.fleur41.doit.ui.Tasks
 import com.fleur41.doit.ui.Theme
 import com.fleur41.doit.ui.Txt
+import com.fleur41.doit.ui.WeekReview
 import com.fleur41.doit.ui.Welcome
 import com.fleur41.doit.ui.rememberPermissions
 import kotlinx.coroutines.delay
@@ -238,10 +239,11 @@ private fun SignedIn(app: AppModel, user: User, busy: Boolean) {
             composable("projects") { Projects(app, user, work, busy, back, ::open) }
             composable("project/{id}") { Tasks(app, user, busy, it.arguments?.getString("id"), back, ::open) }
             composable("planner") { Planner(app, user, work, busy) { open("focus") } }
-            composable("progress") { Progress(app, work) }
+            composable("progress") { Progress(app, work, ::open) }
             composable("assistant") { Assistant(app, user, busy, back, ::open) }
             composable("focus") { Focus(app, user, work, busy, back) }
             composable("meetings") { MeetingMinutes(app, user, busy, back) { open("assistant") } }
+            composable("review") { WeekReview(app, user, busy, back) }
             composable("settings") { Settings(app, user, busy, back) }
             composable("task?id={id}&project={project}") { TaskEditor(app, user, it.arguments?.getString("id"), it.arguments?.getString("project"), busy, back) }
         }

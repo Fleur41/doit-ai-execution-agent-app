@@ -122,3 +122,13 @@ fun repeatLabel(rule: String, locale: Locale = Locale.getDefault()): String {
     val days = DayOfWeek.entries.filter { it.code in rule.split(',') }
     return "Every " + days.joinToString { it.getDisplayName(if (days.size == 1) TextStyle.FULL else TextStyle.SHORT, locale) }
 }
+
+/** The numbers of a week in words. A weaker week is not pointed out. */
+fun reviewFacts(r: Review, locale: Locale = Locale.getDefault()): List<String> {
+    val more = if (r.rate == null || r.previousRate == null) 0 else ((r.rate - r.previousRate) * 100).roundToInt()
+    return listOfNotNull(
+        r.rate?.let { "${(it * 100).roundToInt()}% of what you planned" + if (more > 0) ", $more points more than the week before" else "" },
+        "${duration(r.focusMinutes)} of focus".takeIf { r.focusMinutes > 0 },
+        r.bestDay?.let { "Most done on ${it.dayOfWeek.getDisplayName(TextStyle.FULL, locale)}" },
+    )
+}

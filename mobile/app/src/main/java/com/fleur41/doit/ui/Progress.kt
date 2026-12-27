@@ -52,8 +52,9 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 
 @Composable
-fun Progress(app: AppModel, work: Work) = Page("Your progress", tabs = true) {
+fun Progress(app: AppModel, work: Work, open: (String) -> Unit) = Page("Your progress", tabs = true) {
     work.week?.let { DayScore(it.today, it.trend.getOrNull(it.trend.lastIndex - 1)) }
+    Btn("Review your week", { open("review") }, Modifier.fillMaxWidth(), Kind.Soft)
     val days by app.progressDays.collectAsState()
     Choice(listOf(7 to "7 days", 30 to "30 days"), days, app::openPeriod)
     val data = work.summary

@@ -20,6 +20,7 @@ import type {
   Project,
   Recording,
   Reminder,
+  Review,
   Summary,
   SystemStatus,
   Task,
@@ -97,6 +98,14 @@ export const useSummary = (days: number) =>
   useQuery({
     queryKey: ["summary", days],
     queryFn: () => api.get<Summary>(`/analytics/summary?days=${days}`),
+    placeholderData: (previous) => previous,
+  });
+
+/** Looks back and suggests a plan. Part of "plan", so it follows every change to tasks. */
+export const useReview = (weekend: boolean, leaveOut: string[]) =>
+  useQuery({
+    queryKey: ["plan", "review", weekend, leaveOut],
+    queryFn: () => api.post<Review>("/planner/review", { weekend, leave_out: leaveOut }),
     placeholderData: (previous) => previous,
   });
 
@@ -233,6 +242,7 @@ export const useSaveTask = () =>
   useWork(({ id, data }: { id?: string; data: TaskInput }) =>
     id ? api.patch<Task>(`/tasks/${id}`, data) : api.post<Task>("/tasks", data),
   );
+export const usePlanWeek = () => useWork((data: Pick<Review, "days" | "task_ids">) => api.post<Plan[]>("/planner/week", data));
 export const useSkipTask = () => useWork((id: string) => api.post<Task>(`/tasks/${id}/skip`));
 export const useDoTask = () =>
   useWork(({ id, ...body }: { id: string; instructions: string; may_ask?: boolean }) =>

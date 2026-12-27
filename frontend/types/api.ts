@@ -129,6 +129,25 @@ export interface DayPoint {
   interruptions: number;
 }
 
+/** The last seven days, and a suggested plan for the coming ones. */
+export interface Review {
+  start: string;
+  end: string;
+  finished: string[];
+  completion_rate: number | null;
+  previous_completion_rate: number | null;
+  focus_minutes: number;
+  best_day: string | null;
+  /** `due`: its deadline passed. `planned`: its time in the plan did. */
+  slipped: { id: string; title: string; why: "due" | "planned"; at: string }[];
+  open: number;
+  already_planned: number;
+  days: string[];
+  task_ids: string[];
+  blocks: Block[];
+  warnings: string[];
+}
+
 export interface Summary {
   days: number;
   today: DayPoint;

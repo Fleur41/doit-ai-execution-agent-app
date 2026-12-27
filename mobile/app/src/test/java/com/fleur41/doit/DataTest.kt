@@ -190,4 +190,16 @@ class DataTest {
         val names = listOf("daily", "weeks:2", "monthly:31", WEEKDAYS, "tue", "mon,thu").map { repeatLabel(it, java.util.Locale.UK) }
         assertEquals(listOf("Every day", "Every 2 weeks", "Every month", "Weekdays", "Every Tuesday", "Every Mon, Thu"), names)
     }
+
+    @Test
+    fun aWeekInWords() {
+        val json = """{"start":"2026-12-31","end":"2027-01-06","finished":["A"],"completion_rate":0.6,"previous_completion_rate":0.45,"focus_minutes":125,
+            "best_day":"2027-01-05","slipped":[{"id":"t","title":"Taxes","why":"due","at":"2027-01-05T06:00:00Z"}],"open":2,"already_planned":1,"days":["2027-01-07"],
+            "task_ids":["t"],"blocks":[],"warnings":[]}"""
+        val review = com.fleur41.doit.data.fromJson<com.fleur41.doit.data.Review>(json)!!
+        fun facts(r: com.fleur41.doit.data.Review) = com.fleur41.doit.data.reviewFacts(r, java.util.Locale.UK)
+        assertEquals(listOf("60% of what you planned, 15 points more than the week before", "2h 5m of focus", "Most done on Tuesday"), facts(review))
+        assertEquals("60% of what you planned", facts(review.copy(previousRate = 0.9))[0])
+        assertEquals(emptyList<String>(), facts(review.copy(rate = null, focusMinutes = 0, bestDay = null)))
+    }
 }

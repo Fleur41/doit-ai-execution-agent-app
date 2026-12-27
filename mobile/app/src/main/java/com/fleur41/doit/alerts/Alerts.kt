@@ -37,7 +37,7 @@ private const val VIOLET = 0xFF8436F5.toInt()
 
 /** The screen a notification opens. MainActivity ignores any other name, because other apps can start it too. */
 const val SCREEN = "screen"
-val SCREENS = setOf("home", "tasks", "planner", "progress", "focus", "meetings")
+val SCREENS = setOf("home", "tasks", "planner", "progress", "focus", "meetings", "review")
 
 /** The running focus timer, its end, and reminders. Does nothing without the notification permission. */
 class Alerts(private val context: Context) {
@@ -160,7 +160,7 @@ private fun screenFor(kind: String) = when (kind) {
     "deadline" -> "tasks"
     "upcoming", "recovery" -> "planner"
     "focus" -> "focus"
-    "weekly" -> "progress"
+    "weekly" -> "review"
     "minutes" -> "meetings"
     else -> "home"
 }

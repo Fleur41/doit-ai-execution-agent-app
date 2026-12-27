@@ -58,6 +58,8 @@ interface DoitService {
     @POST("planner/plans/{id}/{action}") suspend fun decidePlan(@Path("id") id: String, @Path("action") action: String)
     @POST("planner/blocks/{id}/missed") suspend fun skipBlock(@Path("id") id: String)
     @POST("planner/recover") suspend fun recover(@Body body: Fields): Plan
+    @POST("planner/review") suspend fun review(@Body body: Fields): Review
+    @POST("planner/week") suspend fun planWeek(@Body body: Fields): List<Plan>
 
     // Focus. The body of `focus/active` is `null` when no session runs, which only a Response can carry.
     @GET("focus/active") suspend fun activeFocus(): Response<FocusSession?>

@@ -1,12 +1,14 @@
 "use client";
 
 import { cn } from "cn";
+import Link from "next/link";
 import { useState } from "react";
 
 import { DailyBars } from "@/components/app/bar-chart";
 import { PageHeader } from "@/components/app/page-header";
 import { Ring } from "@/components/app/ring";
 import { ScoreLine } from "@/components/app/score-line";
+import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { calendarDay, duration } from "@/lib/format";
@@ -39,6 +41,9 @@ export default function AnalyticsPage() {
   return (
     <>
       <PageHeader title="Progress">
+        <Button variant="outline" nativeButton={false} render={<Link href="/review" />}>
+          Review your week
+        </Button>
         <Tabs value={days} onValueChange={(v) => setDays(Number(v))}>
           <TabsList>
             <TabsTrigger value={7}>7 days</TabsTrigger>

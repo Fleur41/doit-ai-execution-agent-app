@@ -172,6 +172,29 @@ data class Plan(
     val blocks: List<Block>,
 )
 
+/** The last seven days, and a suggested plan for the coming ones. */
+@JsonClass(generateAdapter = true)
+data class Review(
+    val start: LocalDate,
+    val end: LocalDate,
+    val finished: List<String>,
+    @Json(name = "completion_rate") val rate: Double?,
+    @Json(name = "previous_completion_rate") val previousRate: Double?,
+    @Json(name = "focus_minutes") val focusMinutes: Int,
+    @Json(name = "best_day") val bestDay: LocalDate?,
+    val slipped: List<Slipped>,
+    val open: Int,
+    @Json(name = "already_planned") val alreadyPlanned: Int,
+    val days: List<LocalDate>,
+    @Json(name = "task_ids") val taskIds: List<String>,
+    val blocks: List<Block>,
+    val warnings: List<String>,
+)
+
+/** `why` is "due" when its deadline passed, and "planned" when its time in the plan did. */
+@JsonClass(generateAdapter = true)
+data class Slipped(val id: String, val title: String, val why: String, val at: Instant)
+
 /** What the calendar shows about one day: tasks in its plan, and open tasks due on it. */
 @JsonClass(generateAdapter = true)
 data class DayMark(val day: LocalDate, val planned: Int, val due: Int)
