@@ -27,4 +27,17 @@ class ChatTest {
         assertTrue(followUps(listOf(reply(actions = arrayOf(action(ExecutionStatus.Executed, mapOf("questions" to listOf("Who?"))))))).isEmpty())
         assertTrue(followUps(listOf(reply(), Message("u", "c", "user", "Hi", null, emptyList()))).isEmpty())
     }
+
+    @Test
+    fun earlierMessagesGoInFront() {
+        fun page(numbers: IntRange) = numbers.map { Message("$it", "c", "user", "$it", null, emptyList()) }
+        val latest = ChatState("c", page(150..249), more = true, loadingEarlier = true)
+        val both = latest.withEarlier("150", page(50..149))
+        assertEquals((50..249).map { "$it" }, both.messages.map { it.id })
+        assertTrue(both.more && !both.loadingEarlier)
+        assertTrue(!both.withEarlier("50", page(0..49)).more)
+        assertEquals(both, both.withEarlier("150", page(50..149))) // asked before something else was opened
+        val old = latest.withEarlier("150", page(150..249)) // a server that knows no pages
+        assertEquals(latest.messages to false, old.messages to old.more)
+    }
 }

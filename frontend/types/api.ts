@@ -240,6 +240,12 @@ export interface Message {
   executions: Execution[];
 }
 
+/** What is loaded of a conversation. `more` says that there are earlier messages. */
+export interface Thread {
+  messages: Message[];
+  more: boolean;
+}
+
 export interface Conversation {
   id: string;
   title: string;

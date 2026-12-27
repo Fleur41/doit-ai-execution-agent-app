@@ -6,7 +6,7 @@ import { motion } from "framer-motion";
 import { ArrowUp, Camera, Copy, Loader2, Pencil, Plus, Volume2, VolumeX, X } from "lucide-react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { Suspense, useCallback, useEffect, useRef, useState } from "react";
+import { Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 
 import { ExecutionCard } from "@/components/app/execution-card";
@@ -25,12 +25,13 @@ import { smallPhoto } from "@/lib/photo";
 import {
   messagesKey,
   useConversations,
+  useEarlierMessages,
   useMessages,
   usePlanDay,
   useRefreshWork,
   useSystemStatus,
 } from "@/services/queries";
-import type { Message } from "@/types/api";
+import type { Message, Thread } from "@/types/api";
 
 const EXAMPLES = [
   "I have three hours. Prepare me for an interview, update my CV and learn Python.",
@@ -78,7 +79,15 @@ function Assistant() {
   /** By conversation, to compare with the tasks that were found. Only until the page is left. */
   const [photos, setPhotos] = useState<Record<string, string>>({});
   const { data: status } = useSystemStatus();
-  const { data: messages } = useMessages(conversation);
+  const { data: thread } = useMessages(conversation);
+  const messages = thread?.messages;
+  /** How far the bottom of the page was, to stay at the same message when others appear above it. */
+  const below = useRef<number | null>(null);
+  const earlier = useEarlierMessages(conversation, () => {
+    below.current = document.documentElement.scrollHeight - window.scrollY;
+  });
+  /** Old messages are not news, so a screen reader does not read them all out. */
+  const [quiet, setQuiet] = useState(false);
   const { data: conversations } = useConversations();
   const { data: plan } = usePlanDay();
   const { state: speech, speak, stop: stopSpeaking } = useSpeaker();
@@ -89,6 +98,7 @@ function Assistant() {
   const editing = useRef(false);
 
   const send = useMutation({
+    onMutate: () => setQuiet(false),
     mutationFn: async (m: Outgoing): Promise<Message> => {
       if (!m.photo) return api.post("/agent/messages", { content: m.content, conversation_id: conversation, client_id: m.clientId });
       const body = new FormData();
@@ -107,7 +117,10 @@ function Assistant() {
         engine: null,
         executions: [],
       };
-      client.setQueryData<Message[]>(messagesKey(reply.conversation_id), (all = []) => [...all, mine, reply]);
+      client.setQueryData<Thread>(messagesKey(reply.conversation_id), (all) => ({
+        messages: [...(all?.messages ?? []), mine, reply],
+        more: all?.more ?? false,
+      }));
       setConversation(reply.conversation_id);
       void client.invalidateQueries({ queryKey: ["conversations"] });
       void refresh();
@@ -161,10 +174,23 @@ function Assistant() {
     if (text) submit(text);
   }, [submit]);
 
+  const first = messages?.[0]?.id;
+  const last = messages?.at(-1)?.id;
+  useLayoutEffect(() => {
+    if (below.current === null) return;
+    window.scrollTo({ top: document.documentElement.scrollHeight - below.current, behavior: "instant" });
+    below.current = null;
+  }, [first]);
+  const showEarlier = () => {
+    if (!first) return;
+    setQuiet(true);
+    earlier.mutate(first);
+  };
+
   useEffect(() => {
     // Bring the newest exchange to the top, so a long proposal is read from its beginning.
     latest.current?.scrollIntoView({ behavior: "smooth", block: "start" });
-  }, [messages?.length, send.isPending]);
+  }, [last, send.isPending]);
 
   const busy = send.isPending || transcribing;
   const voiceReady = !!status?.ai_enabled;
@@ -254,7 +280,14 @@ function Assistant() {
             )}
           </div>
         ) : (
-          <ol className="grid flex-1 content-start gap-8 pb-6" aria-live="polite">
+          <ol className="grid flex-1 content-start gap-8 pb-6" aria-live={quiet ? "off" : "polite"}>
+            {thread?.more && (
+              <li className="justify-self-center">
+                <Button variant="outline" size="sm" className="rounded-full" disabled={earlier.isPending} onClick={showEarlier}>
+                  {earlier.isPending ? "Loading…" : "Show earlier messages"}
+                </Button>
+              </li>
+            )}
             {messages?.map((m, i) => (
               <motion.li
                 key={m.id}

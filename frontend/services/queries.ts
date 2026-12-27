@@ -26,6 +26,7 @@ import type {
   SystemStatus,
   Task,
   TaskDraft,
+  Thread,
   User,
 } from "@/types/api";
 
@@ -133,13 +134,33 @@ export const useConversations = () =>
   });
 
 export const messagesKey = (id: string | null) => ["messages", id];
+const messagePage = async (id: string | null, before?: string): Promise<Thread> => {
+  const messages = await api.get<Message[]>(`/agent/conversations/${id}/messages${before ? `?before=${before}` : ""}`);
+  return { messages, more: messages.length === 100 };
+};
+
 export const useMessages = (id: string | null) =>
   useQuery({
     queryKey: messagesKey(id),
-    queryFn: () => api.get<Message[]>(`/agent/conversations/${id}/messages`),
+    queryFn: () => messagePage(id),
     enabled: id !== null,
     staleTime: Infinity,
   });
+
+/** Puts the messages from before the first one in front of it. `onArrive` runs just before they are drawn. */
+export function useEarlierMessages(id: string | null, onArrive: () => void) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (before: string) => messagePage(id, before),
+    onSuccess: (page, before) => {
+      const all = client.getQueryData<Thread>(messagesKey(id));
+      if (all?.messages[0]?.id !== before) return;
+      if (page.messages.length) onArrive();
+      client.setQueryData<Thread>(messagesKey(id), { messages: [...page.messages, ...all.messages], more: page.more });
+    },
+    onError: (e) => toast.error(errorMessage(e)),
+  });
+}
 
 export const useSystemStatus = () =>
   useQuery({
@@ -323,8 +344,13 @@ export function useExecution(conversationId: string) {
       });
     },
     onSuccess: (updated) => {
-      client.setQueryData<Message[]>(messagesKey(conversationId), (messages) =>
-        messages?.map((m) => ({ ...m, executions: m.executions.map((e) => (e.id === updated.id ? updated : e)) })),
+      client.setQueryData<Thread>(
+        messagesKey(conversationId),
+        (all) =>
+          all && {
+            ...all,
+            messages: all.messages.map((m) => ({ ...m, executions: m.executions.map((e) => (e.id === updated.id ? updated : e)) })),
+          },
       );
       void refresh();
       void client.invalidateQueries({ queryKey: ["google"] });

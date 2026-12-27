@@ -203,12 +203,23 @@ private fun Conversation(app: AppModel, user: User, state: ChatState, busy: Bool
     val list = rememberLazyListState()
     val context = LocalContext.current
     val speaking by app.speaker.speaking.collectAsState()
-    LaunchedEffect(state.messages.size, state.sending) {
+    val above = if (state.more) 1 else 0 // the button
+    val first = state.messages.firstOrNull()?.id
+    var topmost by remember { mutableStateOf(first) }
+    LaunchedEffect(first) { // older messages appeared above: stay at the same one
+        val at = state.messages.indexOfFirst { it.id == topmost }
+        if (at > 0) list.scrollToItem(at + above)
+        topmost = first
+    }
+    LaunchedEffect(state.messages.lastOrNull()?.id, state.sending) {
         // Bring the newest exchange to the top, so a long proposal is read from its beginning.
         val newest = if (state.sending != null) state.messages.size else state.messages.indexOfLast { it.role == "user" }
-        if (newest >= 0) list.animateScrollToItem(newest)
+        if (newest >= 0) list.animateScrollToItem(newest + above)
     }
     LazyColumn(state = list, contentPadding = PaddingValues(20.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        if (state.more) item("earlier") {
+            Box(Modifier.fillMaxWidth(), Alignment.Center) { Btn("Show earlier messages", app.chat::showEarlier, kind = Kind.Soft, working = state.loadingEarlier, small = true) }
+        }
         items(state.messages, Message::id) { m ->
             if (m.role == "user" && m.id == state.messages.first().id && state.photo != null) Shown(state.photo)
             else if (m.role == "user") Said(m.content) else Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {

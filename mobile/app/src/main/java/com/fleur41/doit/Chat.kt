@@ -39,9 +39,22 @@ data class ChatState(
     val transcribing: Boolean = false,
     val previous: List<Conversation> = emptyList(),
     val photo: Photo? = null, // what this conversation started with, to compare with the tasks that were found
+    val more: Boolean = false, // there are messages before the first one
+    val loadingEarlier: Boolean = false,
 ) {
     val waiting get() = transcribing || (sending != null && error == null)
     val blank get() = messages.isEmpty() && sending == null
+}
+
+/** The server sends the messages in pages of this size. */
+const val MESSAGES = 100
+
+/** With an older page in front, unless something else was opened meanwhile. A server from before there were pages sends the same ones again. */
+fun ChatState.withEarlier(before: String, page: List<Message>): ChatState {
+    if (messages.firstOrNull()?.id != before) return this
+    val known = messages.map { it.id }.toSet()
+    val new = page.filter { it.id !in known }
+    return copy(messages = new + messages, more = new.size == MESSAGES, loadingEarlier = false)
 }
 
 /** How another screen starts a conversation: with the first words written, by listening at once, or with a photo. */
@@ -149,9 +162,25 @@ class Chat(private val context: Context, private val app: AppModel, private val 
                     _state.update { it.copy(previous = previous) }
                 } else {
                     val messages = app.api.call { messages(id) }
-                    _state.update { it.copy(messages = messages) }
+                    _state.update { it.copy(messages = messages, more = messages.size == MESSAGES) }
                 }
             } catch (e: ApiException) {
+                app.notify(e.message.orEmpty())
+            }
+        }
+    }
+
+    fun showEarlier() {
+        val id = _state.value.conversation ?: return
+        val first = _state.value.messages.firstOrNull()?.id ?: return
+        if (_state.value.loadingEarlier) return
+        _state.update { it.copy(loadingEarlier = true) }
+        scope.launch {
+            try {
+                val page = app.api.call { messages(id, first) }
+                _state.update { it.withEarlier(first, page) }
+            } catch (e: ApiException) {
+                _state.update { it.copy(loadingEarlier = false) }
                 app.notify(e.message.orEmpty())
             }
         }

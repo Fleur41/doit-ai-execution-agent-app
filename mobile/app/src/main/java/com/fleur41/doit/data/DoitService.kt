@@ -81,7 +81,7 @@ interface DoitService {
 
     // The agent
     @GET("agent/conversations") suspend fun conversations(): Page<Conversation>
-    @GET("agent/conversations/{id}/messages") suspend fun messages(@Path("id") id: String): List<Message>
+    @GET("agent/conversations/{id}/messages") suspend fun messages(@Path("id") id: String, @Query("before") before: String? = null): List<Message>
     @POST("agent/messages") suspend fun sendMessage(@Body body: Fields): Message
     @PATCH("agent/executions/{id}") suspend fun editExecution(@Path("id") id: String, @Body body: Fields): Execution
     @POST("agent/executions/{id}/approve") suspend fun approve(@Path("id") id: String, @Body body: Fields = emptyMap()): Execution
