@@ -75,6 +75,7 @@ other, and sorts every promise:
 
 - **Yours** become tasks with deadlines, planned around your other work. Each one quotes the sentence where you agreed to it, and
   shows the words behind its date, such as “before Friday”, so you can check it.
+  If a date is wrong, tap Edit and choose another one before you approve.
 - **Other people's** become a WhatsApp message to each of them, ready to check and send.
 - **Nobody's**, such as "somebody has to test this", are pointed out so that someone takes them on.
 
