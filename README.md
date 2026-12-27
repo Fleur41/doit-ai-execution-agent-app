@@ -80,7 +80,7 @@ other, and sorts every promise:
 DOIT also remembers what others owe you. Once you send the message, the promise appears under **Waiting for others**. When it is due,
 DOIT asks whether it was done, and **Remind** writes a friendly nudge for you to send.
 
-If a speaker's name was never said, DOIT tells you so instead of guessing. [Try it with the three-minute demo](docs/demo.md).
+Under the minutes, **Show what was said** opens the full text of the meeting. If a speaker's name was never said, DOIT tells you so instead of guessing. [Try it with the three-minute demo](docs/demo.md).
 
 ## What you can ask
 
@@ -108,8 +108,8 @@ Both apps also have:
 - **Repeating tasks:** every day, on chosen days, every two weeks or every month. Say "take out the bins every Tuesday", or set it on the task. When
   you finish one, the next appears by itself. Missed days do not pile up, and you can skip one.
 - **Search everything:** one box finds tasks, projects, saved links, meetings and conversations by a word you remember. It also looks in
-  your notes and steps, in what DOIT wrote for you, and in everything that was said in a meeting or to the assistant. A conversation opens at the sentence
-  that was found, however far back it is. On the web, Ctrl K or ⌘ K opens it.
+  your notes and steps, in what DOIT wrote for you, and in everything that was said in a meeting or to the assistant. A conversation or meeting opens at
+  the sentence that was found, however far back it is. On the web, Ctrl K or ⌘ K opens it.
 - **A backup of your data:** one button in Settings saves everything as a zip file, with your tasks for Excel and your meetings as text.
   Your password and your access to Google are not in it. Restoring one shows what it would add first, and never changes or removes what
   you have. That is also how you move to another server.
