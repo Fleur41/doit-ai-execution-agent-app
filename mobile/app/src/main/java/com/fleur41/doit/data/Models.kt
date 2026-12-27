@@ -407,6 +407,7 @@ data class Commitment(val id: String, val person: String, val what: String, @Jso
 @JsonClass(generateAdapter = true)
 data class Recording(
     val id: String, val title: String, @Json(name = "started_at") val startedAt: Instant, val seconds: Int, val status: RecordingStatus, val minutes: String, val error: String?,
+    val transcript: String? = null, // only when one recording is asked for
 )
 
 /** `excerpts` has, by id, the place with the words of whatever was not found by its title. `more` says that not everything is here. */

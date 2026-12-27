@@ -10,6 +10,7 @@ import { Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } f
 import { toast } from "sonner";
 
 import { ExecutionCard } from "@/components/app/execution-card";
+import { Marked } from "@/components/app/marked";
 import { LivePlan } from "@/components/app/plan-cards";
 import { SELECT_CLASS } from "@/components/app/task-dialog";
 import { VoiceOrb } from "@/components/app/voice-orb";
@@ -22,7 +23,6 @@ import { api, errorMessage, request } from "@/lib/api";
 import { takeHandOff } from "@/lib/handoff";
 import type { Heard } from "@/lib/live-words";
 import { smallPhoto } from "@/lib/photo";
-import { sentenceWith } from "@/lib/sentence";
 import {
   messagesKey,
   useConversations,
@@ -502,18 +502,6 @@ function Assistant() {
 function Shown({ url }: { url: string }) {
   // eslint-disable-next-line @next/next/no-img-element -- a picture from this computer
   return <img src={url} alt="Your photo" className="ml-auto max-h-72 max-w-[85%] rounded-3xl rounded-br-md" />;
-}
-
-/** The text with the sentence that a search found. */
-function Marked({ text, words }: { text: string; words: string[] }) {
-  const [start, end] = sentenceWith(text, words) ?? [0, 0];
-  return (
-    <>
-      {text.slice(0, start)}
-      {end > 0 && <mark className="rounded-sm bg-amber-200 px-0.5 text-neutral-900">{text.slice(start, end)}</mark>}
-      {text.slice(end)}
-    </>
-  );
 }
 
 function Said({ children }: { children: React.ReactNode }) {

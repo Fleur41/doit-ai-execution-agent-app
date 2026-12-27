@@ -4,6 +4,7 @@ import { Copy, Loader2, Mail, MessageCircle, Sparkles } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 
+import { Marked } from "@/components/app/marked";
 import { Field } from "@/components/field";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -11,13 +12,13 @@ import { Input } from "@/components/ui/input";
 import { useDoTask } from "@/services/queries";
 import type { Task } from "@/types/api";
 
-/** Text that DOIT wrote, ready to copy or to open in the user's own email app. */
-export function WorkText({ text }: { text: string }) {
+/** Text that DOIT wrote, ready to copy or to open in the user's own email app. `words` are what a search found in it. */
+export function WorkText({ text, words }: { text: string; words?: string[] }) {
   const email = /^Subject: *(.+)\n+([\s\S]+)$/.exec(text);
   return (
     <div className="grid gap-3">
       <p className="max-h-96 overflow-y-auto rounded-2xl bg-secondary p-4 text-sm whitespace-pre-wrap" tabIndex={0}>
-        {text}
+        {words ? <Marked text={text} words={words} jump /> : text}
       </p>
       <div className="flex flex-wrap gap-2">
         <Button

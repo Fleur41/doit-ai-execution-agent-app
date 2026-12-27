@@ -116,7 +116,7 @@ function Results({ found, words }: { found: Found; words: string }) {
         <section className="grid gap-2">
           <h2 className="px-1 font-semibold text-primary">Meetings</h2>
           {found.meetings.map((m) => (
-            <Meeting key={m.id} recording={m} excerpt={found.excerpts[m.id]} />
+            <Meeting key={m.id} recording={m} excerpt={found.excerpts[m.id]} words={words} />
           ))}
         </section>
       )}
@@ -154,7 +154,7 @@ function Group({ title, children }: { title: string; children: React.ReactNode }
   );
 }
 
-function Meeting({ recording: r, excerpt }: { recording: Recording; excerpt?: string }) {
+function Meeting({ recording: r, excerpt, words }: { recording: Recording; excerpt?: string; words: string }) {
   const { timezone } = useUser().preferences;
   const [open, setOpen] = useState(false);
   return (
@@ -170,7 +170,7 @@ function Meeting({ recording: r, excerpt }: { recording: Recording; excerpt?: st
         </span>
         <ChevronDown className={cn("size-4 shrink-0 transition-transform", open && "rotate-180")} aria-hidden />
       </button>
-      {open && <Minutes recording={r} />}
+      {open && <Minutes recording={r} words={words.split(/\s+/).filter(Boolean)} />}
     </div>
   );
 }

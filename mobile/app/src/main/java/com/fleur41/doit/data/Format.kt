@@ -137,3 +137,16 @@ fun reviewFacts(r: Review, locale: Locale = Locale.getDefault()): List<String> {
 fun sentenceWith(text: String, words: List<String>): IntRange? =
     Regex("\\S[^\\n]*?(?:[.!?।]+(?=\\s|$)|(?=\\n|$))").findAll(text).map { m -> m.range to words.count { m.value.contains(it, ignoreCase = true) } }
         .filter { it.second > 0 }.maxByOrNull { it.second }?.first
+
+/** A long text in parts that a list can show one by one: its lines, and long ones cut after a sentence or at least a word. */
+fun pieces(text: String, size: Int = 1000): List<String> = text.lines().filter { it.isNotBlank() }.flatMap { line ->
+    val parts = mutableListOf<String>()
+    var rest = line.trim()
+    while (rest.length > size) {
+        val end = rest.take(size)
+        val cut = Regex("[.!?।]\\s").findAll(end).lastOrNull()?.range?.last ?: end.lastIndexOf(' ').takeIf { it > 0 } ?: size
+        parts += rest.take(cut).trim()
+        rest = rest.drop(cut).trim()
+    }
+    parts + rest
+}

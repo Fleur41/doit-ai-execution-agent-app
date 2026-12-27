@@ -204,6 +204,15 @@ export const useRecordings = () =>
     refetchInterval: ({ state }) => (state.data?.some((r) => r.status === "processing") ? 5_000 : false),
   });
 
+/** Everything that was said in a meeting. It can be long, so it is only loaded when someone wants to read it. */
+export const useTranscript = (id: string, enabled: boolean) =>
+  useQuery({
+    queryKey: ["transcript", id],
+    queryFn: () => api.get<Recording & { transcript: string }>(`/recordings/${id}`),
+    enabled,
+    staleTime: Infinity,
+  });
+
 export function useDeleteRecording() {
   const client = useQueryClient();
   return useMutation({

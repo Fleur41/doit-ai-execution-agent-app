@@ -1,5 +1,11 @@
 package com.fleur41.doit.ui
 
+import androidx.compose.runtime.LaunchedEffect
+import com.fleur41.doit.data.sentenceWith
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.foundation.relocation.bringIntoViewRequester
+import androidx.compose.foundation.relocation.BringIntoViewRequester
 import java.io.IOException
 import kotlinx.coroutines.launch
 import com.fleur41.doit.data.write
@@ -51,13 +57,30 @@ fun shareText(context: Context, text: String) {
     context.startActivity(Intent.createChooser(send, null))
 }
 
+/** A text to read. With the `words` of a search, the sentence that has them is marked, and the page scrolls there once. */
+@Composable
+fun Reading(text: String, words: List<String>? = null) = SelectionContainer {
+    val box = Modifier.fillMaxWidth().background(Palette.Raised, RoundedCornerShape(18.dp)).padding(16.dp)
+    val part = remember(text, words) { words?.let { sentenceWith(text, it) } }
+    if (part == null) return@SelectionContainer Txt(text, box, size = 14)
+    val view = remember { BringIntoViewRequester() }
+    var top by remember { mutableStateOf<Int?>(null) }
+    var shown by rememberSaveable { mutableStateOf(false) }
+    val margin = with(LocalDensity.current) { 160.dp.toPx() }
+    LaunchedEffect(top) {
+        val at = top ?: return@LaunchedEffect
+        if (shown) return@LaunchedEffect
+        view.bringIntoView(Rect(0f, at - margin, 1f, at + margin))
+        shown = true
+    }
+    Marked(text, part, Palette.Violet.copy(alpha = 0.4f), box.bringIntoViewRequester(view), size = 14) { top = it }
+}
+
 /** Text that DOIT wrote, ready to copy or to pass to any other app, such as email or WhatsApp. */
 @Composable
-fun WorkText(app: AppModel, title: String, text: String) {
+fun WorkText(app: AppModel, title: String, text: String, words: List<String>? = null) {
     val context = LocalContext.current
-    SelectionContainer {
-        Txt(text, Modifier.fillMaxWidth().background(Palette.Raised, RoundedCornerShape(18.dp)).padding(16.dp), size = 14)
-    }
+    Reading(text, words)
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Btn("Copy", { copyText(app, context, text) }, Modifier.weight(1f), Kind.Soft, Icons.Rounded.ContentCopy, small = true)
         Btn("Send with…", { shareText(context, text) }, Modifier.weight(1f), Kind.Soft, Icons.Rounded.Share, small = true)

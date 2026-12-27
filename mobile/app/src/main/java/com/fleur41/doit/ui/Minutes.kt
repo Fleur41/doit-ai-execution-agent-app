@@ -1,5 +1,20 @@
 package com.fleur41.doit.ui
 
+import com.fleur41.doit.data.sentenceWith
+import com.fleur41.doit.data.pieces
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.relocation.bringIntoViewRequester
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.background
+import com.fleur41.doit.data.ApiException
+import androidx.compose.runtime.mutableIntStateOf
 import android.Manifest
 import android.content.ActivityNotFoundException
 import android.os.Build
@@ -111,7 +126,7 @@ fun MeetingMinutes(app: AppModel, user: User, busy: Boolean, onBack: () -> Unit,
         Btn(if (sending.waiting) "Try now" else "Send it and write the minutes", app::sendMeetings, Modifier.fillMaxWidth())
         Btn("Delete it", { app.forgetMeeting(m.id) }, Modifier.fillMaxWidth(), Kind.Ghost, small = true)
     }
-    for (r in recordings.orEmpty()) MinutesPanel(app, r, zone, busy, openChat)
+    for (r in recordings.orEmpty()) MinutesPanel(app, r, zone, busy, openChat = openChat)
     if (recordings?.isEmpty() == true && current == null) Txt("Your minutes appear here after your first recording.", color = Palette.Muted)
 }
 
@@ -126,8 +141,11 @@ private fun ChosenPanel(app: AppModel, chosen: Existing, zone: ZoneId) = Panel(l
     Btn("Cancel", { app.chosen.value = null }, Modifier.fillMaxWidth(), Kind.Ghost, small = true)
 }
 
+/** With the `words` of a search, it opens at the place where they are: in the minutes, or else in what was said. */
 @Composable
-fun MinutesPanel(app: AppModel, r: Recording, zone: ZoneId, busy: Boolean, openChat: () -> Unit) = Panel {
+fun MinutesPanel(app: AppModel, r: Recording, zone: ZoneId, busy: Boolean, words: List<String> = emptyList(), openChat: () -> Unit) = Panel {
+    val missing = words.filter { !r.title.contains(it, ignoreCase = true) }
+    val inMinutes = missing.isNotEmpty() && missing.all { r.minutes.contains(it, ignoreCase = true) }
     var sure by remember(r.id) { mutableStateOf(false) }
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         Column(Modifier.weight(1f)) {
@@ -141,7 +159,10 @@ fun MinutesPanel(app: AppModel, r: Recording, zone: ZoneId, busy: Boolean, openC
         RecordingStatus.Processing -> Txt("Writing the minutes. You can leave this page.", color = Palette.Muted)
         RecordingStatus.Failed -> Txt(r.error.orEmpty(), color = Palette.Red)
         RecordingStatus.Ready -> {
-            WorkText(app, r.title, r.minutes)
+            WorkText(app, r.title, r.minutes, missing.takeIf { inMinutes })
+            var showSaid by rememberSaveable(r.id) { mutableStateOf(missing.isNotEmpty() && !inMinutes) }
+            Btn(if (showSaid) "Hide what was said" else "Show what was said", { showSaid = !showSaid }, Modifier.fillMaxWidth(), Kind.Ghost, small = true)
+            if (showSaid) Said(app, r.id, missing.takeIf { !inMinutes })
             Btn(if (busy) "Finding every promise…" else "Get it done", {
                 app.change({ followUp(r.id) }) {
                     app.chat.open(it.conversationId)
@@ -149,6 +170,58 @@ fun MinutesPanel(app: AppModel, r: Recording, zone: ZoneId, busy: Boolean, openC
                 }
             }, Modifier.fillMaxWidth(), icon = Icons.Rounded.Bolt, working = busy)
             Txt("Your promises become a plan. Everyone else's become a WhatsApp reminder. You approve each one.", size = 13, color = Palette.Muted)
+        }
+    }
+}
+
+/** Everything that was said. It can be long, so it is only loaded when someone wants to read it. */
+@Composable
+private fun Said(app: AppModel, id: String, words: List<String>?) {
+    var text by remember(id) { mutableStateOf<String?>(null) }
+    var error by remember(id) { mutableStateOf<String?>(null) }
+    var tries by remember { mutableIntStateOf(0) }
+    LaunchedEffect(id, tries) {
+        error = null
+        try {
+            text = app.api.call { recording(id) }.transcript.orEmpty()
+        } catch (e: ApiException) {
+            error = e.message
+        }
+    }
+    text?.let { Transcript(it, words) } ?: LoadingOr(error) { tries++ }
+}
+
+/** Hours of talking are too much for one text, so this is a list in a box of its own. */
+@Composable
+private fun Transcript(text: String, words: List<String>?) {
+    val parts = remember(text) { pieces(text) }
+    val found = remember(parts, words) {
+        if (words == null) null
+        else parts.withIndex().mapNotNull { (i, part) -> sentenceWith(part, words)?.let { Triple(i, it, words.count { w -> part.substring(it).contains(w, ignoreCase = true) }) } }.maxByOrNull { it.third }
+    }
+    val list = rememberLazyListState()
+    val view = remember { BringIntoViewRequester() }
+    var sentence by remember { mutableIntStateOf(0) } // how far down in its part it is
+    var laidOut by remember { mutableStateOf(false) }
+    var shown by rememberSaveable { mutableStateOf(false) }
+    val margin = with(LocalDensity.current) { 120.dp.roundToPx() }
+    LaunchedEffect(found, sentence, laidOut) {
+        if (found == null || shown) return@LaunchedEffect
+        list.scrollToItem(found.first, sentence - margin)
+        view.bringIntoView()
+        shown = laidOut
+    }
+    SelectionContainer {
+        LazyColumn(
+            Modifier.fillMaxWidth().bringIntoViewRequester(view).heightIn(max = 420.dp).background(Palette.Raised, RoundedCornerShape(18.dp)),
+            list, PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            itemsIndexed(parts) { i, part ->
+                if (i == found?.first) Marked(part, found.second, Palette.Violet.copy(alpha = 0.4f), size = 14) {
+                    sentence = it
+                    laidOut = true
+                } else Txt(part, size = 14)
+            }
         }
     }
 }

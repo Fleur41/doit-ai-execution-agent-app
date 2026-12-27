@@ -3,6 +3,7 @@ package com.fleur41.doit
 import com.fleur41.doit.data.Execution
 import com.fleur41.doit.data.ExecutionStatus
 import com.fleur41.doit.data.Message
+import com.fleur41.doit.data.pieces
 import com.fleur41.doit.data.sentenceWith
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -50,5 +51,17 @@ class ChatTest {
         assertEquals("Call the florist", marked(text, "florist", "call"))
         assertEquals("यह दूसरा है।", marked("पहला। यह दूसरा है। तीसरा", "दूसरा"))
         assertEquals(null, marked(text, "zebra"))
+    }
+
+    @Test
+    fun aLongTranscriptIsCutIntoPieces() {
+        assertEquals(listOf("Ann: Hi.", "Bo: Hello."), pieces("Ann: Hi.\n\nBo: Hello.\n"))
+        assertEquals(listOf("One two.", "Three four."), pieces("One two. Three four.", 12))
+        assertEquals(listOf("one two", "three"), pieces("one two three", 10))
+        assertEquals(listOf("abcd", "ef"), pieces("abcdef", 4))
+        val long = "Nobody stops talking here. ".repeat(9000)
+        val parts = pieces(long)
+        assertTrue(parts.all { it.length <= 1000 })
+        assertEquals(long.trim(), parts.joinToString(" "))
     }
 }

@@ -1,5 +1,6 @@
 package com.fleur41.doit.ui
 
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -81,7 +82,7 @@ fun Search(app: AppModel, user: User, busy: Boolean, onBack: () -> Unit, open: (
     if (tasks.isNotEmpty()) Title("Tasks", size = 18)
     for (t in tasks) key(t.id) { TaskCard(app, t, work.projects.find { it.id == t.projectId }, zone, busy, open, f.excerpts[t.id]) }
     if (f.meetings.isNotEmpty()) Title("Meetings", size = 18)
-    for (m in f.meetings) key(m.id) { Meeting(app, m, f.excerpts[m.id], zone, busy) { open("assistant") } }
+    for (m in f.meetings) key(m.id) { Meeting(app, m, f.excerpts[m.id], words.split(Regex("\\s+")), zone, busy) { open("assistant") } }
     if (f.conversations.isNotEmpty()) Title("Conversations", size = 18)
     for (c in f.conversations) key(c.id) {
         Panel(Modifier.clip(RoundedCornerShape(24.dp)).clickable(onClickLabel = "Open the conversation", role = Role.Button) {
@@ -93,12 +94,16 @@ fun Search(app: AppModel, user: User, busy: Boolean, onBack: () -> Unit, open: (
 }
 
 @Composable
-private fun Meeting(app: AppModel, m: Recording, excerpt: String?, zone: ZoneId, busy: Boolean, openChat: () -> Unit) {
+private fun Meeting(app: AppModel, m: Recording, excerpt: String?, words: List<String>, zone: ZoneId, busy: Boolean, openChat: () -> Unit) {
     var expanded by rememberSaveable { mutableStateOf(false) }
-    Panel(Modifier.clip(RoundedCornerShape(24.dp)).clickable(onClickLabel = if (expanded) "Hide the minutes" else "Show the minutes", role = Role.Button) { expanded = !expanded }) {
+    val focus = LocalFocusManager.current
+    Panel(Modifier.clip(RoundedCornerShape(24.dp)).clickable(onClickLabel = if (expanded) "Hide the minutes" else "Show the minutes", role = Role.Button) {
+        focus.clearFocus() // the keyboard would cover half of it
+        expanded = !expanded
+    }) {
         Hit(Icons.Rounded.Mic, m.title, dueLabel(m.startedAt, zone), excerpt)
     }
-    if (expanded) MinutesPanel(app, m, zone, busy, openChat)
+    if (expanded) MinutesPanel(app, m, zone, busy, words, openChat)
 }
 
 @Composable
