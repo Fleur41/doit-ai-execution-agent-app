@@ -101,7 +101,8 @@ Both apps also have:
 - **Search everything:** one box finds tasks, projects, saved links and meetings by a word you remember. It also looks in your notes and
   steps, in what DOIT wrote for you, and in everything that was said in a meeting. On the web, Ctrl K or ⌘ K opens it.
 - **A backup of your data:** one button in Settings saves everything as a zip file, with your tasks for Excel and your meetings as text.
-  Your password and your access to Google are not in it. DOIT cannot read a backup back in yet.
+  Your password and your access to Google are not in it. Restoring one shows what it would add first, and never changes or removes what
+  you have. That is also how you move to another server.
 - **A weekly review:** what you finished, what slipped, and a plan for the days ahead that waits for your approval. It works around
   what is already planned and leaves the weekend free unless you say otherwise. A reminder brings you there on Mondays.
 - **A focus timer** that counts today's sessions and lets you choose the break. On Android you can tick off steps beside it, and it can
