@@ -98,6 +98,8 @@ Both apps also have:
   more than one task, DOIT suggests a project for them.
 - **Repeating tasks:** every day, on chosen days, every two weeks or every month. Say "take out the bins every Tuesday", or set it on the task. When
   you finish one, the next appears by itself. Missed days do not pile up, and you can skip one.
+- **Search everything:** one box finds tasks, projects, saved links and meetings by a word you remember. It also looks in your notes and
+  steps, in what DOIT wrote for you, and in everything that was said in a meeting. On the web, Ctrl K or ⌘ K opens it.
 - **A weekly review:** what you finished, what slipped, and a plan for the days ahead that waits for your approval. It works around
   what is already planned and leaves the weekend free unless you say otherwise. A reminder brings you there on Mondays.
 - **A focus timer** that counts today's sessions and lets you choose the break. On Android you can tick off steps beside it, and it can
