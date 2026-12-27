@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Any
 
 import httpx
-from sarvamai import SarvamAI
+from sarvamai import AsyncSarvamAI, SarvamAI
 from sarvamai.core.api_error import ApiError
 
 from app.core.config import Settings, get_settings
@@ -140,6 +140,15 @@ class SarvamService:
             ),
         )
         return response.transcript.strip(), response.language_code
+
+    def live(self) -> Any:
+        """A connection that turns speech into words while someone talks. Use it with `async with`."""
+        if not self.enabled:
+            raise AIUnavailable("Voice is not set up.")
+        sdk = AsyncSarvamAI(api_subscription_key=self.settings.sarvam_api_key)
+        return sdk.speech_to_text_realtime_streaming.connect(
+            language_code="auto", model=self.settings.sarvam_stt_model, stream_type="balanced", sample_rate="16000",
+        )
 
     def start_transcript(self, path: str) -> str:
         """Hands a long recording to Sarvam and returns the job's id. Speakers are told apart, not named."""
