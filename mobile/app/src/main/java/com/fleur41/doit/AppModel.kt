@@ -242,9 +242,28 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** Returns an error message, or null when it is done. */
+    suspend fun changePassword(current: String, new: String): String? = try {
+        api.call { changePassword(body("current_password" to current, "new_password" to new)) }
+        notify("Your password is changed.")
+        null
+    } catch (e: ApiException) {
+        e.message
+    }
+
+    /** Returns an error message, or null when it is done. Nothing of it stays on this phone either. */
+    suspend fun deleteAccount(password: String): String? = try {
+        api.call { deleteAccount(body("password" to password)) }
+        for (m in MeetingService.waiting(getApplication())) MeetingService.forget(getApplication(), m.id)
+        notify("Your account is deleted.")
+        signOut()
+        null
+    } catch (e: ApiException) {
+        e.message
+    }
+
     private suspend fun forget() {
-        speaker.stop()
-        chat.open(null)
+        chat.forget()
         shared.forgetAccount()
         _work.value = Work()
         plannerDay.value = null

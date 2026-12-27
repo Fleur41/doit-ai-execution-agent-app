@@ -7,6 +7,7 @@ import { useRef, useState } from "react";
 import { toast } from "sonner";
 
 import { PageHeader } from "@/components/app/page-header";
+import { AccountSection } from "@/components/app/account";
 import { GoogleSection } from "@/components/app/google";
 import { PreferencesForm } from "@/components/app/preferences-form";
 import { Field } from "@/components/field";
@@ -74,6 +75,7 @@ export default function SettingsPage() {
           </Tabs>
         </section>
         <BackupSection />
+        <AccountSection />
         <Button variant="outline" className="justify-self-start" onClick={signOut}>
           Sign out
         </Button>

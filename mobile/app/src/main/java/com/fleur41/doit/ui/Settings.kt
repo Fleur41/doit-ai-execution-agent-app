@@ -12,6 +12,12 @@ import androidx.compose.runtime.rememberCoroutineScope
 import com.fleur41.doit.data.Restored
 import com.fleur41.doit.data.dueLabel
 import com.fleur41.doit.data.openBackup
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import kotlinx.coroutines.launch
 import okhttp3.MultipartBody
 import androidx.lifecycle.compose.LifecycleResumeEffect
@@ -99,6 +105,7 @@ fun Settings(app: AppModel, user: User, busy: Boolean, onBack: () -> Unit) = Pag
     }
     YourData(app, user, busy)
     Btn("Save settings", { app.savePreferences(prefs.fields()) { app.notify("Settings saved.") } }, Modifier.fillMaxWidth(), working = busy)
+    Account(app)
     Btn("Sign out", app::signOut, Modifier.fillMaxWidth(), Kind.Soft)
     Txt("Times are in ${prefs.timezone}. Connected to $server", Modifier.fillMaxWidth(), 12, color = Palette.Muted, align = TextAlign.Center)
 }
@@ -160,4 +167,67 @@ private fun YourData(app: AppModel, user: User, busy: Boolean) = Panel {
             Btn(if (found.adds.isEmpty()) "Close" else "Cancel", close, Modifier.fillMaxWidth(), Kind.Ghost, enabled = !busy)
         }
     }
+}
+
+private enum class AccountStep { Password, Delete }
+
+@Composable
+private fun Account(app: AppModel) = Panel {
+    var step by remember { mutableStateOf<AccountStep?>(null) }
+    Txt("Password and account", weight = FontWeight.SemiBold)
+    Btn("Change password", { step = AccountStep.Password }, Modifier.fillMaxWidth(), Kind.Soft)
+    Btn("Delete account", { step = AccountStep.Delete }, Modifier.fillMaxWidth(), Kind.Danger)
+    when (step) {
+        AccountStep.Password -> PasswordSheet(app) { step = null }
+        AccountStep.Delete -> DeleteSheet(app) { step = null }
+        null -> Unit
+    }
+}
+
+/** Errors show in the sheet, because it covers the usual notices. */
+@Composable
+private fun Problem(text: String?) {
+    if (text != null) Txt(text, Modifier.semantics { liveRegion = LiveRegionMode.Assertive }, color = Palette.Red)
+}
+
+private val SECRET = KeyboardOptions(autoCorrectEnabled = false, keyboardType = KeyboardType.Password)
+
+@Composable
+private fun PasswordSheet(app: AppModel, onClose: () -> Unit) = Sheet("Change your password", onClose) {
+    val scope = rememberCoroutineScope()
+    var current by remember { mutableStateOf("") }
+    var new by remember { mutableStateOf("") }
+    var error by remember { mutableStateOf<String?>(null) }
+    var working by remember { mutableStateOf(false) }
+    Txt("You stay signed in here. Your other devices have to sign in again.", color = Palette.Muted)
+    Field("Current password", current, { current = it.take(128) }, mask = PasswordVisualTransformation(), keyboard = SECRET)
+    Field("New password", new, { new = it.take(128) }, hint = "At least 10 characters.", mask = PasswordVisualTransformation(), keyboard = SECRET)
+    Problem(error)
+    Btn("Change password", {
+        working = true
+        scope.launch {
+            error = app.changePassword(current, new)
+            working = false
+            if (error == null) onClose()
+        }
+    }, Modifier.fillMaxWidth(), enabled = current.isNotEmpty() && new.trim().length >= 10, working = working)
+}
+
+@Composable
+private fun DeleteSheet(app: AppModel, onClose: () -> Unit) = Sheet("Delete your account?", onClose) {
+    val scope = rememberCoroutineScope()
+    var password by remember { mutableStateOf("") }
+    var error by remember { mutableStateOf<String?>(null) }
+    var working by remember { mutableStateOf(false) }
+    Txt("All your tasks, projects, plans, meetings and conversations are deleted for good, on every device. This can't be undone. To keep a copy, save a backup first.", color = Palette.Muted)
+    Field("Your password", password, { password = it.take(128) }, mask = PasswordVisualTransformation(), keyboard = SECRET)
+    Problem(error)
+    Btn("Delete for good", {
+        working = true
+        scope.launch {
+            error = app.deleteAccount(password)
+            working = false
+        }
+    }, Modifier.fillMaxWidth(), Kind.Danger, enabled = password.isNotEmpty(), working = working)
+    Btn("Keep my account", onClose, Modifier.fillMaxWidth(), Kind.Ghost, enabled = !working)
 }

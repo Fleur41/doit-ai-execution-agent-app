@@ -129,11 +129,17 @@ class Chat(private val context: Context, private val app: AppModel, private val 
     /** Only once, so that turning the phone does not start listening again. */
     fun takeOpening(): Opening? = opening.also { opening = null }
 
-    /** Opens a conversation, or a blank one when `id` is null. */
-    fun open(id: String?) {
+    /** Leaves nothing on the screen, and asks the server for nothing: after signing out it would only refuse. */
+    fun forget() {
         work?.cancel()
         recorder.stop(discard = true)
         app.speaker.stop()
+        _state.value = ChatState()
+    }
+
+    /** Opens a conversation, or a blank one when `id` is null. */
+    fun open(id: String?) {
+        forget()
         _state.value = ChatState(conversation = id)
         if (user == null) return
         work = scope.launch {

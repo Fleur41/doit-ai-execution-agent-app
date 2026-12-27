@@ -27,6 +27,8 @@ interface DoitService {
     @POST("auth/logout") suspend fun logout()
     @PATCH("users/me") suspend fun saveProfile(@Body body: Fields): User
     @PATCH("users/me/preferences") suspend fun savePreferences(@Body body: Fields): User
+    @POST("users/me/password") suspend fun changePassword(@Body body: Fields)
+    @POST("users/me/delete") suspend fun deleteAccount(@Body body: Fields)
     @GET("system/status") suspend fun status(): SystemStatus
 
     // Tasks
