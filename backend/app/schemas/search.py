@@ -1,3 +1,5 @@
+import uuid
+
 from app.schemas.agent import ConversationOut
 from app.schemas.common import ApiModel
 from app.schemas.projects import ProjectOut
@@ -11,4 +13,5 @@ class SearchOut(ApiModel):
     meetings: list[RecordingOut]
     conversations: list[ConversationOut]
     excerpts: dict[str, str]  # by id, for what was not found by its title
+    places: dict[str, uuid.UUID]  # by conversation, the message that the excerpt is from
     more: bool  # there is more than is shown

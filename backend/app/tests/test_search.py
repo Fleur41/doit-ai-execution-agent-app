@@ -133,7 +133,9 @@ def test_conversations(client, db):
     assert [c["id"] for c in data["conversations"]] == [new, later, old]  # its title has both words
     assert data["excerpts"] == {later: "DOIT: Not from Mombasa.", old: "You: And the hotel?"}
     assert find(client, "trip mercy")["excerpts"] == {old: "DOIT: Ask Mercy."}
-    assert find(client, "bread")["excerpts"] == {}
+    assert find(client, "bread")["excerpts"] == find(client, "bread")["places"] == {}
+    said = {str(m.id): m.content for m in db.query(Message)}
+    assert {c: said[m] for c, m in data["places"].items()} == {later: "Not from Mombasa.", old: "And the hotel?"}
     assert find(client, "mombasa bread")["conversations"] == []
 
 

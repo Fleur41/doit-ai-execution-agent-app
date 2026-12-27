@@ -4,6 +4,7 @@ Every word has to be in there somewhere.
 """
 
 import re
+import uuid
 from collections.abc import Sequence
 from typing import Any
 
@@ -25,7 +26,8 @@ class SearchService:
     def find(self, text: str) -> dict[str, Any]:
         words = list(dict.fromkeys(text.replace("\0", " ").split()))
         if not words:
-            return {"tasks": [], "projects": [], "meetings": [], "conversations": [], "excerpts": {}, "more": False}
+            nothing: dict[str, Any] = {k: [] for k in ("tasks", "projects", "meetings", "conversations")}
+            return nothing | {"excerpts": {}, "places": {}, "more": False}
         tasks, more_tasks = self._tasks(words)
         meetings, more_meetings = self._meetings(words)
         conversations, more_conversations = self._conversations(words)
@@ -33,9 +35,11 @@ class SearchService:
             (t.id, t.title, [t.description, *(s.title for s in t.steps), t.link or "", t.output]) for t in tasks
         ] + [(m.id, m.title, [m.minutes, m.transcript]) for m in meetings]
         excerpts = {str(id_): text for id_, title, fields in found if (text := excerpt(words, title, fields))}
-        excerpts |= self._said(words, conversations)
+        said, places = self._said(words, conversations)
+        excerpts |= said
         return {
             "tasks": tasks, "meetings": meetings, "conversations": conversations, "excerpts": excerpts,
+            "places": places,
             "more": more_tasks or more_meetings or more_conversations,
             "projects": [
                 p for p in ProjectService(self.db, self.user).list()
@@ -82,21 +86,27 @@ class SearchService:
         rows = self.db.scalars(stmt.order_by(*order).limit(CONVERSATIONS + 1)).all()
         return rows[:CONVERSATIONS], len(rows) > CONVERSATIONS
 
-    def _said(self, words: Sequence[str], conversations: Sequence[Conversation]) -> dict[str, str]:
-        """What was said with the words in it, and by whom. The message with the most of them, or else the latest."""
-        excerpts = {}
+    def _said(
+        self, words: Sequence[str], conversations: Sequence[Conversation]
+    ) -> tuple[dict[str, str], dict[str, uuid.UUID]]:
+        """What was said with the words in it, by whom, and in which message.
+
+        That is the message with the most of them, or else the latest.
+        """
+        excerpts, places = {}, {}
         for c in conversations:
             missing = [w for w in words if w.lower() not in c.title.lower()]
             if not missing:
                 continue
-            stmt = select(Message.role, Message.content).where(
+            stmt = select(Message.id, Message.role, Message.content).where(
                 Message.conversation_id == c.id, or_(*(Message.content.icontains(w, autoescape=True) for w in missing))
             )
             rows = self.db.execute(stmt.order_by(Message.created_at.desc()).limit(100)).all()
             if best := max(rows, key=lambda m: sum(w.lower() in m.content.lower() for w in missing), default=None):
                 who = "You" if best.role == MessageRole.user else "DOIT"
                 excerpts[str(c.id)] = f"{who}: {excerpt(missing, '', [best.content])}"
-        return excerpts
+                places[str(c.id)] = best.id
+        return excerpts, places
 
 
 def _title_first(title: Any, words: Sequence[str]) -> Any:
