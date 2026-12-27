@@ -1,7 +1,7 @@
 import uuid
 from datetime import UTC, datetime, timedelta
 
-from app.models import Recording, Task
+from app.models import Conversation, Message, Recording, Task
 from app.services.search.service import excerpt
 
 NOW = datetime(2027, 1, 6, 6, tzinfo=UTC)
@@ -26,6 +26,21 @@ def meeting(db, client, title="Launch", **fields):
     db.add(r)
     db.commit()
     return str(r.id)
+
+
+def talk(db, client, title, *said, days=0):
+    """`said` begins with the user and takes turns."""
+    mine = uuid.UUID(client.user_id)
+    c = Conversation(user_id=mine, title=title, updated_at=NOW + timedelta(days=days))
+    db.add(c)
+    db.flush()
+    db.add_all(
+        Message(user_id=mine, conversation_id=c.id, role=("user", "assistant")[i % 2], content=text,
+                created_at=NOW + timedelta(minutes=i))
+        for i, text in enumerate(said)
+    )
+    db.commit()
+    return str(c.id)
 
 
 def test_every_part_of_a_task_is_searched(client, db, add_task):
@@ -89,8 +104,9 @@ def test_only_your_own(client, db, make_client, add_task):
     add_task("Secret plan")
     client.post("/api/v1/projects", json={"name": "Secret project"})
     meeting(db, client, "Secret meeting")
+    talk(db, client, "Secret talk", "A secret word")
     other = find(make_client("else@example.com"), "secret")
-    assert other["tasks"] == other["projects"] == other["meetings"] == []
+    assert other["tasks"] == other["projects"] == other["meetings"] == other["conversations"] == []
 
 
 def test_more_than_is_shown(client, add_task):
@@ -105,3 +121,24 @@ def test_an_excerpt_keeps_whole_words():
     found = excerpt(["needle"], "Title", ["nothing", text])
     assert found.startswith("…one") and found.endswith("two…") and "needle" in found and len(found) < 140
     assert excerpt(["title"], "Title", [text]) == ""
+
+
+def test_conversations(client, db):
+    said = "Plan my trip", "Fly to **Mombasa** on Friday.", "And the hotel?", "Ask Mercy."
+    old = talk(db, client, "Plan my trip", *said)
+    new = talk(db, client, "Mombasa hotel", "Mombasa hotel", "Which one?", days=1)
+    later = talk(db, client, "Hello", "Is the hotel far?", "Not from Mombasa.", days=2)
+    talk(db, client, "Bread", "Bread", "Done.")
+    data = find(client, "mombasa hotel")
+    assert [c["id"] for c in data["conversations"]] == [new, later, old]  # its title has both words
+    assert data["excerpts"] == {later: "DOIT: Not from Mombasa.", old: "You: And the hotel?"}
+    assert find(client, "trip mercy")["excerpts"] == {old: "DOIT: Ask Mercy."}
+    assert find(client, "bread")["excerpts"] == {}
+    assert find(client, "mombasa bread")["conversations"] == []
+
+
+def test_more_conversations_than_are_shown(client, db):
+    for n in range(11):
+        talk(db, client, f"Talk {n}", "Bananas", days=n)
+    data = find(client, "bananas")
+    assert [c["title"] for c in data["conversations"]] == [f"Talk {n}" for n in range(10, 0, -1)] and data["more"]

@@ -11,5 +11,5 @@ router = APIRouter(prefix="/search", tags=["search"])
 
 @router.get("", response_model=SearchOut)
 def search(q: Annotated[str, Query(max_length=100)], db: Db, user: CurrentUser):
-    """Looks in titles, notes, steps, links, DOIT's own work, minutes and everything that was said in a meeting."""
+    """Looks in titles, notes, steps, links, DOIT's own work, minutes, meetings and conversations."""
     return SearchService(db, user).find(q)
