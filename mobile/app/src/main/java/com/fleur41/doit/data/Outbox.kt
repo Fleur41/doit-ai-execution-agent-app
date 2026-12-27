@@ -14,18 +14,23 @@ import java.time.Instant
 import java.time.ZoneId
 import java.util.UUID
 
-/** Something the user did to a task: added it, finished or reopened it, or ticked one of its `step`s. */
+/** Something the user did to a task: added, edited or deleted it, finished or reopened it, or ticked one of its `step`s. */
 @JsonClass(generateAdapter = true)
 data class Change(val kind: String, val task: String, val fields: Fields, val step: String? = null, val user: String = "") {
     companion object {
         /** The phone chooses the id, so that the server recognises a task that is sent twice. */
         fun add(fields: Fields) = UUID.randomUUID().toString().let { Change(ADD, it, fields + ("id" to it)) }
+        /** Only the fields that are different now, so that it leaves alone what changed elsewhere in the meantime. */
+        fun edit(task: String, fields: Fields) = Change(EDIT, task, fields)
+        fun delete(task: String) = Change(DELETE, task, body())
         fun finish(task: String, done: Boolean = true) = Change(STATUS, task, body("status" to if (done) "completed" else "pending"))
         fun tick(task: String, step: String, done: Boolean) = Change(STEP, task, body("is_done" to done), step)
     }
 }
 
 private const val ADD = "add"
+private const val EDIT = "edit"
+private const val DELETE = "delete"
 private const val STATUS = "status"
 private const val STEP = "step"
 
@@ -68,12 +73,14 @@ class Outbox(private val api: Api, private val settings: LocalSettings, private 
                     when (change.kind) {
                         ADD -> addTask(change.fields.wholeNumbers())
                         STEP -> changeStep(change.task, change.step.orEmpty(), change.fields)
-                        else -> changeTask(change.task, change.fields)
+                        DELETE -> deleteTask(change.task)
+                        else -> changeTask(change.task, change.fields.wholeNumbers())
                     }
                 }
             } catch (e: ApiException) {
                 if (e.mayWork) throw e
                 settings.changeUnsent { it - change } // trying again would not help
+                if (change.kind == DELETE && e.status == 404) continue // it is gone already
                 if (own != null && i == all.lastIndex) throw e // the user is looking at this one
                 val title = change.fields["title"] as? String ?: tasks.find(change.task)?.task?.title
                 refused(if (title != null) "“$title” could not be saved: ${e.message}" else e.message.orEmpty())
@@ -90,7 +97,14 @@ class Outbox(private val api: Api, private val settings: LocalSettings, private 
         tasks.replaceAll(open, done)
         if (change.kind == STEP) return
         val now = Instant.now()
-        if (change.kind == STATUS) saved.load<PlanDay>(SAVED_TODAY)?.let { saved.save(SAVED_TODAY, it.with(change.task, change.isDone, now)) }
+        saved.load<PlanDay>(SAVED_TODAY)?.let { day ->
+            when (change.kind) {
+                STATUS -> day.with(change.task, change.isDone, now)
+                DELETE -> day.without(change.task)
+                EDIT -> (change.fields["title"] as? String)?.let { day.renamed(change.task, it) }
+                else -> null
+            }
+        }?.let { saved.save(SAVED_TODAY, it) }
         val zone = ZoneId.of(saved.load<User>(SAVED_USER)?.preferences?.timezone ?: return)
         saved.save(SAVED_NEXT, open.firstOrNull { it.repeat == null || dueGroup(it.deadline, now, zone) in setOf("Overdue", "Today") })
     }
@@ -113,12 +127,15 @@ internal fun apply(change: Change, open: List<Task>, done: List<Task>): Pair<Lis
     val known = (open + done).find { it.id == change.task }
     return when {
         change.kind == ADD -> {
-            // The steps get their ids from the server, so they appear once it has them.
-            val shown = mapOf("status" to "pending", "output" to "") + change.fields.wholeNumbers() + ("steps" to emptyList<Any>())
-            val task = fromJson<Task>((shown as Fields).toJson())
+            val task = changed(mapOf("status" to "pending", "output" to "", "steps" to emptyList<Any>()), change.fields, emptyList())
             (if (task == null || known != null) open else open.placed(task)) to done
         }
         known == null -> open to done
+        change.kind == DELETE -> open.filter { it.id != known.id } to done.filter { it.id != known.id }
+        change.kind == EDIT -> {
+            val task = fromJson<Fields>(known.toJson())?.let { changed(it, change.fields, known.steps) } ?: known
+            if (known.done) open to done.map { if (it.id == known.id) task else it } else open.filter { it.id != known.id }.placed(task) to done
+        }
         change.kind == STEP -> {
             fun List<Task>.ticked() = map { t -> if (t.id != known.id) t else t.copy(steps = t.steps.map { if (it.id == change.step) it.copy(isDone = change.fields["is_done"] == true) else it }) }
             open.ticked() to done.ticked()
@@ -131,10 +148,35 @@ internal fun apply(change: Change, open: List<Task>, done: List<Task>): Pair<Lis
     }
 }
 
-/** A task as it is after the changes that still wait for a connection. */
-fun Task.after(changes: List<Change>): Task = changes.filter { it.task == id }.fold(this) { task, change ->
-    val (open, done) = if (task.done) apply(change, emptyList(), listOf(task)) else apply(change, listOf(task), emptyList())
-    (open + done).single()
+private const val NEW = "new:"
+
+/** The server has not seen this step yet, so it cannot be ticked. */
+val Step.isNew get() = id.startsWith(NEW)
+
+/** A task with some fields changed. Steps arrive as titles: one that was there stays as it is, a new one gets an id of its own for now. */
+private fun changed(task: Fields, fields: Fields, steps: List<Step>): Task? {
+    val known = steps.toMutableList()
+    val titles = (fields["steps"] as? List<*>)?.filterIsInstance<String>()
+    val after = titles?.map { title -> known.find { it.title == title }?.also(known::remove) ?: Step(NEW + UUID.randomUUID(), title, false) }
+    val all = (task + fields).wholeNumbers()
+    return fromJson((if (after == null) all else all + ("steps" to after)).toJson())
+}
+
+/** A task as it is after the changes that still wait for a connection. Null when one of them deletes it. */
+fun Task.after(changes: List<Change>): Task? = changes.filter { it.task == id }.fold(this as Task?) { task, change ->
+    val (open, done) = apply(change, listOfNotNull(task?.takeIf { !it.done }), listOfNotNull(task?.takeIf { it.done }))
+    if (task == null) null else (open + done).singleOrNull()
+}
+
+/** The plan without a task that was deleted. */
+internal fun PlanDay.without(task: String): PlanDay {
+    fun Plan.less() = copy(blocks = blocks.filter { it.taskId != task })
+    return copy(active = active?.less(), proposal = proposal?.less(), missed = missed.filter { it.taskId != task })
+}
+
+internal fun PlanDay.renamed(task: String, title: String): PlanDay {
+    fun List<Block>.named() = map { if (it.taskId == task) it.copy(title = title) else it }
+    return copy(active = active?.let { it.copy(blocks = it.blocks.named()) }, proposal = proposal?.let { it.copy(blocks = it.blocks.named()) }, missed = missed.named())
 }
 
 /** Today's plan with every part of one task finished, or to do again. */

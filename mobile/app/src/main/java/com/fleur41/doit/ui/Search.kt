@@ -72,11 +72,12 @@ fun Search(app: AppModel, user: User, busy: Boolean, onBack: () -> Unit, open: (
     val f = found
     if (f == null || error != null) LoadingOr(error) { tries++ }
     if (f == null) return@Page
+    val tasks = f.tasks.mapNotNull { it.after(unsent) }
     if (f.none && error == null) Panel { Txt("Nothing found. Try fewer words, or another one.", color = Palette.Muted) }
     if (f.projects.isNotEmpty()) Title("Projects", size = 18)
     for (p in f.projects) key(p.id) { ProjectPanel(p, zone, now, open) }
-    if (f.tasks.isNotEmpty()) Title("Tasks", size = 18)
-    for (t in f.tasks) key(t.id) { TaskCard(app, t.after(unsent), work.projects.find { it.id == t.projectId }, zone, busy, open, f.excerpts[t.id]) }
+    if (tasks.isNotEmpty()) Title("Tasks", size = 18)
+    for (t in tasks) key(t.id) { TaskCard(app, t, work.projects.find { it.id == t.projectId }, zone, busy, open, f.excerpts[t.id]) }
     if (f.meetings.isNotEmpty()) Title("Meetings", size = 18)
     for (m in f.meetings) key(m.id) { Meeting(app, m, f.excerpts[m.id], zone, busy) { open("assistant") } }
     if (f.more) Txt("There is more. Add a word to narrow it down.", size = 13, color = Palette.Muted)

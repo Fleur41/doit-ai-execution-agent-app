@@ -22,6 +22,7 @@ import com.fleur41.doit.data.after
 import com.fleur41.doit.data.apply
 import com.fleur41.doit.data.body
 import com.fleur41.doit.data.fromJson
+import com.fleur41.doit.data.isNew
 import com.fleur41.doit.data.load
 import com.fleur41.doit.data.save
 import com.fleur41.doit.work.SAVED_NEXT
@@ -90,10 +91,12 @@ class OutboxTest {
     fun whatWasFoundShowsChangesThatStillWait() {
         val found = task("a", noon, listOf(Step("s", "Pack", false)))
         val changes = listOf(Change.add(body("title" to "Other")), Change.tick("a", "s", true), Change.finish("b"), Change.finish("a"))
-        assertTrue(found.after(changes).done)
-        assertTrue(found.after(changes).steps.single().isDone)
-        assertFalse(found.after(changes + Change.finish("a", false)).done)
+        assertTrue(found.after(changes)!!.done)
+        assertTrue(found.after(changes)!!.steps.single().isDone)
+        assertFalse(found.after(changes + Change.finish("a", false))!!.done)
         assertEquals(task("c", null), task("c", null).after(changes))
+        assertEquals("New", found.after(listOf(Change.edit("a", body("title" to "New"))))!!.title)
+        assertNull(found.after(changes + Change.delete("a") + Change.finish("a")))
     }
 
     @Test
@@ -171,5 +174,67 @@ class OutboxTest {
         assertEquals(listOf(false, true), after.single().steps.map { it.isDone })
         assertTrue(done.isEmpty())
         assertNull(apply(Change.finish("gone"), open, emptyList()).second.firstOrNull())
+    }
+
+    @Test
+    fun anEditShowsAtOnceAndSendsOnlyWhatChanged() = runBlocking {
+        answers = { 503 }
+        database.tasks().replaceAll(listOf(task("a", noon, listOf(Step("1", "One", true), Step("2", "Two", false))), task("b", null)), emptyList())
+        assertFalse(outbox.send(Change.edit("a", body("title" to "Better", "estimated_minutes" to 45, "deadline" to null, "steps" to listOf("Zero", "Two", "One")))))
+        val open = database.tasks().all(done = false).map { it.toTask() }
+        assertEquals(listOf("Task b", "Better"), open.map { it.title })
+        val edited = open.last()
+        assertEquals(45, edited.estimatedMinutes)
+        assertNull(edited.deadline)
+        assertEquals(listOf("Zero" to false, "Two" to false, "One" to true), edited.steps.map { it.title to it.isDone })
+        assertEquals(listOf(true, false, false), edited.steps.map { it.isNew })
+        assertEquals("2", edited.steps[1].id)
+        asked.clear()
+        answers = { 200 }
+        assertTrue(outbox.flush())
+        assertEquals("""PATCH tasks/a {"title":"Better","estimated_minutes":45,"deadline":null,"steps":["Zero","Two","One"]}""", asked.single())
+    }
+
+    @Test
+    fun aTaskAddedOfflineCanBeEditedAndDeletedThere() = runBlocking {
+        answers = { 503 }
+        val add = Change.add(body("title" to "Buy stamps", "estimated_minutes" to 10, "priority" to "high", "deadline" to noon, "steps" to listOf("Shop")))
+        outbox.send(add)
+        assertEquals(listOf("Shop"), database.tasks().find(add.task)!!.toTask().steps.map { it.title })
+        outbox.send(Change.edit(add.task, body("title" to "Buy ten stamps")))
+        assertEquals("Buy ten stamps" to 1, database.tasks().find(add.task)!!.toTask().let { it.title to it.steps.size })
+        outbox.send(Change.delete(add.task))
+        assertNull(database.tasks().find(add.task))
+        asked.clear()
+        answers = { 200 }
+        outbox.flush()
+        assertEquals(listOf("POST tasks", "PATCH tasks/${add.task}", "DELETE tasks/${add.task}"), asked.map { it.split(" ").take(2).joinToString(" ") })
+    }
+
+    @Test
+    fun deletingWhatIsAlreadyGoneIsFine() = runBlocking {
+        answers = { 503 }
+        outbox.send(Change.delete("a"))
+        assertEquals(listOf("b"), database.tasks().all(done = false).map { it.task.id })
+        answers = { 404 }
+        assertTrue(outbox.flush())
+        assertTrue(outbox.send(Change.delete("b")))
+        assertTrue(refused.isEmpty() && settings.unsentNow().isEmpty())
+    }
+
+    @Test
+    fun todaysPlanFollowsEditsAndDeletions() = runBlocking {
+        val day = LocalDate.parse("2030-01-01")
+        val block = Block("x", "a", "task", BlockStatus.Scheduled, "Task a", noon, noon.plusSeconds(1800))
+        val plan = Plan("p", day, 60, "", emptyList(), listOf(block, block.copy(id = "y", taskId = "b", title = "Task b")))
+        database.snapshots().save(SAVED_TODAY, PlanDay(day, plan, plan, listOf(block)))
+        answers = { 503 }
+        outbox.send(Change.edit("b", body("title" to "Better")))
+        outbox.send(Change.delete("a"))
+        val saved = database.snapshots().load<PlanDay>(SAVED_TODAY)!!
+        assertEquals(listOf("Better"), saved.active!!.blocks.map { it.title })
+        assertEquals(listOf("Better"), saved.proposal!!.blocks.map { it.title })
+        assertTrue(saved.missed.isEmpty())
+        assertEquals("Better", database.snapshots().load<Task>(SAVED_NEXT)!!.title)
     }
 }

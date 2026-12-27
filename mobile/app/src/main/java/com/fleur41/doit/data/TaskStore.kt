@@ -107,6 +107,11 @@ class TaskStore(private val api: Api, private val dao: TaskDao) {
     /** The search on screen. It is asked again when the tasks change. */
     private var results: InvalidatingPagingSourceFactory<Int, Task>? = null
 
+    /** After a change that only this phone knows. */
+    fun searchAgain() {
+        results?.invalidate()
+    }
+
     /** Searches all tasks on the server, not only those on the phone. */
     fun matching(filter: TaskFilter): Flow<PagingData<Task>> {
         val factory = InvalidatingPagingSourceFactory { Matching(filter) }

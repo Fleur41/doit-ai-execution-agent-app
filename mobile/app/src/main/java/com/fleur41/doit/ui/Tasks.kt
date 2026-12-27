@@ -87,7 +87,9 @@ import com.fleur41.doit.data.pageIn
 import com.fleur41.doit.data.Task
 import com.fleur41.doit.data.User
 import com.fleur41.doit.data.at
+import com.fleur41.doit.data.after
 import com.fleur41.doit.data.body
+import com.fleur41.doit.data.isNew
 import com.fleur41.doit.data.dueGroup
 import com.fleur41.doit.data.dueLabel
 import com.fleur41.doit.data.duration
@@ -265,7 +267,7 @@ fun TaskCard(app: AppModel, t: Task, project: Project?, zone: ZoneId, busy: Bool
         for (s in t.steps) Row(verticalAlignment = Alignment.CenterVertically) {
             Checkbox(
                 s.isDone, { app.save(Change.tick(t.id, s.id, it)) },
-                Modifier.semantics { contentDescription = s.title }, !busy, ticks,
+                Modifier.semantics { contentDescription = s.title }, !busy && !s.isNew, ticks,
             )
             Txt(s.title, size = 14, color = if (s.isDone) Palette.Muted else Palette.Text)
         }
@@ -333,7 +335,7 @@ fun TaskEditor(app: AppModel, user: User, id: String?, project: String?, busy: B
         var looked by remember { mutableStateOf(id == null) }
         var task by remember { mutableStateOf<Task?>(null) }
         LaunchedEffect(id) {
-            if (id != null) task = app.tasks.find(id)
+            if (id != null) task = app.tasks.find(id)?.after(app.waitingChanges.value)
             looked = true
         }
         if (!looked) Loading()
@@ -351,6 +353,12 @@ fun rememberDueDates(user: User, zone: ZoneId, set: Instant?, vararg days: Int):
     if (set != null && choices.none { it.first == set }) choices.add(1, set to dueLabel(set, zone))
     choices
 }
+
+/** What the form starts with, to tell what was changed in it. */
+private fun Task.fields() = body(
+    "title" to title, "estimated_minutes" to estimatedMinutes, "priority" to priority.name.lowercase(), "deadline" to deadline, "category" to category,
+    "project_id" to projectId, "link" to link, "repeat" to repeat, "steps" to steps.map { it.title },
+)
 
 @Composable
 private fun TaskForm(app: AppModel, user: User, task: Task?, into: String?, busy: Boolean, onBack: () -> Unit) =
@@ -391,7 +399,8 @@ private fun TaskForm(app: AppModel, user: User, task: Task?, into: String?, busy
                 "project_id" to project, "link" to link.trim().ifEmpty { null }, "repeat" to repeat,
                 "steps" to steps.lines().map { it.trim() }.filter { it.isNotEmpty() }.take(12),
             )
-            if (task == null) app.save(Change.add(fields)) { onBack() } else app.change({ changeTask(task.id, fields) }) { onBack() }
+            val changed = if (task == null) fields else fields - task.fields().let { old -> fields.keys.filter { fields[it] == old[it] }.toSet() }
+            if (task == null) app.save(Change.add(fields)) { onBack() } else if (changed.isEmpty()) onBack() else app.save(Change.edit(task.id, changed)) { onBack() }
         }, Modifier.fillMaxWidth(), enabled = title.isNotBlank() && !badLink, working = busy)
         if (task != null) Btn("Delete task", { deleting = true }, Modifier.fillMaxWidth(), Kind.Danger, enabled = !busy)
 
@@ -402,7 +411,7 @@ private fun TaskForm(app: AppModel, user: User, task: Task?, into: String?, busy
             confirmButton = {
                 Btn("Delete", {
                     deleting = false
-                    app.change({ deleteTask(task.id) }) { onBack() }
+                    app.save(Change.delete(task.id)) { onBack() }
                 }, kind = Kind.Danger, small = true)
             },
             dismissButton = { Btn("Keep it", { deleting = false }, kind = Kind.Ghost, small = true) },

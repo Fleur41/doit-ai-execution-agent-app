@@ -471,6 +471,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         Jobs.checkNow(getApplication()) // waits for a connection by itself
         val today = saved.load<PlanDay>(SAVED_TODAY)
         val open = tasks.savedOpen()
+        tasks.searchAgain()
         _work.update {
             it.copy(
                 today = if (it.today?.day == today?.day) today else it.today, day = if (it.day?.day == today?.day) today else it.day,
