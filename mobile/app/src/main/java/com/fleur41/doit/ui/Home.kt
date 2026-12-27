@@ -109,6 +109,7 @@ fun Home(app: AppModel, user: User, work: Work, busy: Boolean, open: (String) ->
         Txt("DOIT can't be reached. Saved ${dueLabel(work.savedAt, zone, now)}.", Modifier.weight(1f), size = 13)
         Btn("Try again", app::reload, kind = Kind.Ghost, small = true)
     }
+    Unsent(app)
 
     androidx.compose.material3.Text(
         buildAnnotatedString {

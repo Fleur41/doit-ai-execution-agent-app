@@ -75,7 +75,15 @@ class LocalSettings(private val store: DataStore<Preferences>) {
     suspend fun hasFinished(action: String) = store.data.first()[booleanPreferencesKey(action)] == true
     suspend fun setFinished(action: String) = set(booleanPreferencesKey(action), true)
 
+    /** Changes that the server has not seen. Not in the database, which starts empty after some updates of the app. */
+    val unsent = read { saved -> saved[UNSENT]?.let { fromJson<List<Change>>(it) }.orEmpty() }
+    suspend fun unsentNow(): List<Change> = unsent.first()
+    suspend fun changeUnsent(change: (List<Change>) -> List<Change>) {
+        store.edit { it[UNSENT] = change(it[UNSENT]?.let { text -> fromJson<List<Change>>(text) }.orEmpty()).toJson() }
+    }
+
     private companion object {
+        val UNSENT = stringPreferencesKey("unsent")
         val THEME = stringPreferencesKey("theme")
         val SERVER = stringPreferencesKey("server")
         val COOKIE = stringPreferencesKey("cookie")

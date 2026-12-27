@@ -9,6 +9,7 @@ import com.fleur41.doit.data.FocusSession
 import com.fleur41.doit.data.Api
 import com.fleur41.doit.data.DoitDatabase
 import com.fleur41.doit.data.LocalSettings
+import com.fleur41.doit.data.Outbox
 import com.fleur41.doit.data.TaskStore
 import com.fleur41.doit.data.localSettings
 import com.fleur41.doit.widget.NextWidget
@@ -28,6 +29,7 @@ class DoitApp : Application() {
         Room.databaseBuilder(this, DoitDatabase::class.java, "doit.db").fallbackToDestructiveMigration(dropAllTables = true).build()
     }
     val tasks by lazy { TaskStore(api, database.tasks()) }
+    val outbox by lazy { Outbox(api, settings, database.tasks(), database.snapshots(), alerts::failed) }
     val alerts by lazy { Alerts(this) }
     val quiet by lazy { Quiet(this, settings) }
 

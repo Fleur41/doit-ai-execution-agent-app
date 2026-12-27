@@ -52,6 +52,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -77,6 +78,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.fleur41.doit.AppModel
 import com.fleur41.doit.data.Priority
+import com.fleur41.doit.data.Change
 import com.fleur41.doit.data.Project
 import com.fleur41.doit.data.WEEKDAYS
 import com.fleur41.doit.data.code
@@ -124,6 +126,7 @@ fun Tasks(app: AppModel, user: User, busy: Boolean, projectId: String? = null, o
             else if (project != null) IconBtn(Icons.Rounded.Edit, "Edit project") { editing = true }
             IconBtn(Icons.Rounded.Add, "New task") { open(if (projectId == null) "task" else "task?project=$projectId") }
         }
+        Unsent(app)
         if (project != null) ProjectProgress(project, app.zone(user), rememberNow(60_000))
         SearchBox(typed) { typed = it }
         Choice(listOf(Show.Open to "To do", Show.Started to "In progress", Show.Done to "Done"), show) { show = it }
@@ -229,7 +232,7 @@ private fun TaskCard(app: AppModel, t: Task, project: Project?, zone: ZoneId, bu
     val ticks = CheckboxDefaults.colors(checkedColor = Palette.Violet, uncheckedColor = Palette.Muted, checkmarkColor = Palette.OnAccent)
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         Checkbox(
-            t.done, { app.change({ changeTask(t.id, body("status" to if (it) "completed" else "pending")) }) },
+            t.done, { app.save(Change.finish(t.id, it)) },
             Modifier.semantics { contentDescription = "${if (t.done) "Reopen" else "Complete"} ${t.title}" }, !busy, ticks,
         )
         Column(
@@ -259,7 +262,7 @@ private fun TaskCard(app: AppModel, t: Task, project: Project?, zone: ZoneId, bu
         if (t.description.isNotBlank()) Txt(t.description, size = 14, color = Palette.Muted)
         for (s in t.steps) Row(verticalAlignment = Alignment.CenterVertically) {
             Checkbox(
-                s.isDone, { app.change({ changeStep(t.id, s.id, body("is_done" to it)) }) },
+                s.isDone, { app.save(Change.tick(t.id, s.id, it)) },
                 Modifier.semantics { contentDescription = s.title }, !busy, ticks,
             )
             Txt(s.title, size = 14, color = if (s.isDone) Palette.Muted else Palette.Text)
@@ -267,6 +270,16 @@ private fun TaskCard(app: AppModel, t: Task, project: Project?, zone: ZoneId, bu
         TaskWork(app, t, busy)
         Btn("Edit task", { open("task?id=${t.id}") }, Modifier.fillMaxWidth(), Kind.Soft, Icons.Rounded.Edit, small = true)
         if (t.repeat != null && !t.done) Btn("Skip this time", { app.change({ skipTask(t.id) }) }, Modifier.fillMaxWidth(), Kind.Ghost, enabled = !busy, small = true)
+    }
+}
+
+/** Says how much still has to reach the server. */
+@Composable
+fun Unsent(app: AppModel) {
+    val waiting by app.waiting.collectAsState()
+    if (waiting > 0) Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Icon(Icons.Rounded.CloudOff, null, Modifier.size(16.dp), Palette.Orange)
+        Txt(if (waiting == 1) "1 change waits for a connection." else "$waiting changes wait for a connection.", size = 13, color = Palette.Muted)
     }
 }
 
@@ -376,7 +389,7 @@ private fun TaskForm(app: AppModel, user: User, task: Task?, into: String?, busy
                 "project_id" to project, "link" to link.trim().ifEmpty { null }, "repeat" to repeat,
                 "steps" to steps.lines().map { it.trim() }.filter { it.isNotEmpty() }.take(12),
             )
-            app.change({ if (task == null) addTask(fields) else changeTask(task.id, fields) }) { onBack() }
+            if (task == null) app.save(Change.add(fields)) { onBack() } else app.change({ changeTask(task.id, fields) }) { onBack() }
         }, Modifier.fillMaxWidth(), enabled = title.isNotBlank() && !badLink, working = busy)
         if (task != null) Btn("Delete task", { deleting = true }, Modifier.fillMaxWidth(), Kind.Danger, enabled = !busy)
 

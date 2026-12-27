@@ -118,6 +118,7 @@ class CheckWorker(context: Context, parameters: WorkerParameters) : CoroutineWor
         val saved = app.database.snapshots()
         if (saved.load<User>(SAVED_USER) == null) return Result.success() // signed out
         return try {
+            if (app.outbox.flush()) app.changed.tryEmit(Unit)
             val known = saved.load<PlanDay>(SAVED_TODAY)
             val reminders = app.api.call { reminders() }.items
             val now = Instant.now()

@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import com.fleur41.doit.DoitApp
 import com.fleur41.doit.data.ApiException
+import com.fleur41.doit.data.Change
 import com.fleur41.doit.data.body
 import com.fleur41.doit.doit
 import com.fleur41.doit.widget.Glance
@@ -37,10 +38,8 @@ class AlertReceiver : BroadcastReceiver() {
             try {
                 val finished = withTimeoutOrNull(LIMIT_MS) { if (intent.action == FOCUS_ENDED) focusEnded(app, intent) else press(app, intent) }
                 if (finished == null) if (intent.action == FOCUS_ENDED) app.timeUp(intent.getStringExtra(SESSION).orEmpty(), intent.getStringExtra(TITLE))
-                else {
-                    app.alerts.failed("DOIT took too long to answer. Open it to try again.")
-                    NextWidget.draw(app)
-                }
+                else if (intent.action == COMPLETE_TASK) later(app, intent) // written down before it was sent
+                else app.alerts.failed("DOIT took too long to answer. Open it to try again.")
             } catch (e: ApiException) {
                 app.alerts.failed(e.message.orEmpty())
                 NextWidget.draw(app) // the task is still there
@@ -62,11 +61,18 @@ class AlertReceiver : BroadcastReceiver() {
             START_TASK -> app.focusChanged(app.api.call { startFocus(body("task_id" to id)) })
             COMPLETE_TASK -> {
                 NextWidget.show(app, Glance("Saving…", "One moment."))
-                app.api.call { changeTask(id, body("status" to "completed")) }
+                if (!app.outbox.send(Change.finish(id))) return later(app, intent)
                 NextWidget.show(app, Glance("Done", "Looking for what comes next…"))
                 Jobs.checkNow(app)
             }
         }
+        intent.getStringExtra(TAG)?.let(app.alerts::dismiss)
+    }
+
+    /** Without a connection, the task is finished on this phone first. */
+    private suspend fun later(app: DoitApp, intent: Intent) {
+        Jobs.checkNow(app)
+        NextWidget.draw(app)
         intent.getStringExtra(TAG)?.let(app.alerts::dismiss)
     }
 

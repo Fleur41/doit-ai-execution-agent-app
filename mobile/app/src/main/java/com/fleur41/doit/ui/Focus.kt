@@ -44,6 +44,7 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.fleur41.doit.AppModel
 import com.fleur41.doit.Work
 import com.fleur41.doit.alerts.Quiet
+import com.fleur41.doit.data.Change
 import com.fleur41.doit.data.FocusSession
 import com.fleur41.doit.data.ROUND
 import com.fleur41.doit.data.Task
@@ -129,7 +130,7 @@ private fun CurrentTask(app: AppModel, t: Task, busy: Boolean) = Panel {
     StepsBar(ready / t.steps.size.toFloat())
     Column {
         for (step in t.steps) Row(
-            Modifier.fillMaxWidth().heightIn(min = 48.dp).toggleable(step.isDone, !busy, Role.Checkbox) { app.change({ changeStep(t.id, step.id, body("is_done" to it)) }) },
+            Modifier.fillMaxWidth().heightIn(min = 48.dp).toggleable(step.isDone, !busy, Role.Checkbox) { app.save(Change.tick(t.id, step.id, it)) },
             Arrangement.spacedBy(12.dp), Alignment.CenterVertically,
         ) {
             Checkbox(step.isDone, null, enabled = !busy, colors = CheckboxDefaults.colors(checkedColor = Palette.Violet, uncheckedColor = Palette.Muted, checkmarkColor = Palette.OnAccent))

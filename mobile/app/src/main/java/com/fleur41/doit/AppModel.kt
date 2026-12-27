@@ -8,6 +8,7 @@ import androidx.paging.cachedIn
 import com.fleur41.doit.data.ApiException
 import com.fleur41.doit.data.Briefing
 import com.fleur41.doit.data.CalendarEvent
+import com.fleur41.doit.data.Change
 import com.fleur41.doit.data.Commitment
 import com.fleur41.doit.data.DayMark
 import com.fleur41.doit.data.DoitService
@@ -50,6 +51,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -120,6 +122,9 @@ class AppModel(app: Application) : AndroidViewModel(app) {
 
     val phone = Phone(app)
     val quiet get() = shared.quiet
+
+    /** How many changes the server has not seen yet. */
+    val waiting: StateFlow<Int> = shared.outbox.waiting.map { it.size }.stateIn(viewModelScope, SharingStarted.Eagerly, 0)
     val talk = shared.talk
 
     /** Null for the first moment, while it is read. Nothing is drawn until then, so that the wrong colours never flash. */
@@ -196,6 +201,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
 
     private suspend fun enter(user: User) {
         saved.save(SAVED_USER, user)
+        shared.outbox.keepOnly(user.id)
         _session.value = SessionState.SignedIn(user)
         Jobs.start(getApplication())
         if (MeetingService.waiting(getApplication()).isNotEmpty()) Jobs.sendRecordings(getApplication())
@@ -259,6 +265,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch { loadMarks() }
         viewModelScope.launch { loadGoogle(onPhone) } // on its own, so that a slow Google does not hold up the screens
         try {
+            shared.outbox.flush() // first, or the answers would undo what is on the screen
             coroutineScope {
                 val day = plannerDay.value
                 val days = progressDays.value
@@ -422,6 +429,36 @@ class AppModel(app: Application) : AndroidViewModel(app) {
             refresh()
             _busy.value = false
         }
+    }
+
+    /** A change that also works without a connection. */
+    fun save(change: Change, then: () -> Unit = {}) {
+        if (!_busy.compareAndSet(expect = false, update = true)) return
+        viewModelScope.launch {
+            try {
+                val sent = shared.outbox.send(change)
+                then()
+                if (sent) refresh() else showUnsent()
+            } catch (e: ApiException) {
+                notify(e.message.orEmpty())
+                refresh()
+            }
+            _busy.value = false
+        }
+    }
+
+    private suspend fun showUnsent() {
+        Jobs.checkNow(getApplication()) // waits for a connection by itself
+        val today = saved.load<PlanDay>(SAVED_TODAY)
+        val open = tasks.savedOpen()
+        _work.update {
+            it.copy(
+                today = if (it.today?.day == today?.day) today else it.today, day = if (it.day?.day == today?.day) today else it.day,
+                open = open, next = saved.load<Task>(SAVED_NEXT), error = "Can't reach DOIT.",
+            )
+        }
+        NextWidget.draw(shared)
+        notify("Saved on this phone. DOIT sends it when there is a connection.")
     }
 
     fun savePreferences(fields: Fields, then: () -> Unit = {}) = change({ savePreferences(fields).also { saved.save(SAVED_USER, it) } }) {
