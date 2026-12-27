@@ -1,9 +1,10 @@
 "use client";
 
-import { Captions, Loader2, Trash2, Zap } from "lucide-react";
+import { Captions, Loader2, Pencil, Trash2, Zap } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 
+import { EditMinutes } from "@/components/app/edit-minutes";
 import { Marked } from "@/components/app/marked";
 import { Speakers } from "@/components/app/speakers";
 import { WorkText } from "@/components/app/work";
@@ -19,6 +20,7 @@ export function Minutes({ recording: r, words = [] }: { recording: Recording; wo
   const { timezone } = useUser().preferences;
   const remove = useDeleteRecording();
   const [sure, setSure] = useState(false);
+  const [editing, setEditing] = useState(false);
   const has = (text: string) => (w: string) => text.toLowerCase().includes(w.toLowerCase());
   const missing = words.filter((w) => !has(r.title)(w));
   const inMinutes = missing.length > 0 && missing.every(has(r.minutes));
@@ -35,6 +37,11 @@ export function Minutes({ recording: r, words = [] }: { recording: Recording; wo
             {dueLabel(r.started_at, timezone)}, {duration(Math.max(1, Math.round(r.seconds / 60)))}
           </p>
         </div>
+        {r.status === "ready" && !editing && (
+          <Button variant="ghost" size="icon" aria-label={`Edit ${r.title}`} onClick={() => setEditing(true)}>
+            <Pencil />
+          </Button>
+        )}
         {sure ? (
           <Button variant="destructive" size="sm" disabled={remove.isPending} onClick={() => remove.mutate(r.id)}>
             Delete for good
@@ -53,7 +60,11 @@ export function Minutes({ recording: r, words = [] }: { recording: Recording; wo
       {r.status === "failed" && <p className="text-destructive">{r.error}</p>}
       {r.status === "ready" && (
         <>
-          <WorkText text={r.minutes} words={inMinutes ? missing : undefined} />
+          {editing ? (
+            <EditMinutes recording={r} onDone={() => setEditing(false)} />
+          ) : (
+            <WorkText text={r.minutes} words={inMinutes ? missing : undefined} />
+          )}
           <Button variant="ghost" className="justify-self-start" aria-expanded={showSaid} onClick={() => setShowSaid(!showSaid)}>
             <Captions /> {showSaid ? "Hide what was said" : "Show what was said"}
           </Button>

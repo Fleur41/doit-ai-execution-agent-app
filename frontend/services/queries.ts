@@ -214,6 +214,18 @@ export const useTranscript = (id: string, enabled: boolean) =>
     staleTime: Infinity,
   });
 
+export function useEditRecording(id: string) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (body: { title?: string; minutes?: string }) => api.patch<Recording>(`/recordings/${id}`, body),
+    onSuccess: () =>
+      Promise.all([
+        client.invalidateQueries({ queryKey: ["tasks", "search"] }),
+        client.invalidateQueries({ queryKey: ["recordings"] }),
+      ]),
+  });
+}
+
 /** The name is also put into the minutes. */
 export function useNameSpeaker(id: string) {
   const client = useQueryClient();

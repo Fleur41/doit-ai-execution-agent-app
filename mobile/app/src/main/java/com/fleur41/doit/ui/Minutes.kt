@@ -154,11 +154,13 @@ fun MinutesPanel(app: AppModel, r: Recording, zone: ZoneId, busy: Boolean, words
     val missing = words.filter { !r.title.contains(it, ignoreCase = true) }
     val inMinutes = missing.isNotEmpty() && missing.all { r.minutes.contains(it, ignoreCase = true) }
     var sure by remember(r.id) { mutableStateOf(false) }
+    var editing by rememberSaveable(r.id) { mutableStateOf(false) }
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         Column(Modifier.weight(1f)) {
             Txt(r.title, size = 17, weight = FontWeight.Bold)
             Txt("${dueLabel(r.startedAt, zone)}, ${duration((r.seconds / 60).coerceAtLeast(1))}", size = 13, color = Palette.Muted)
         }
+        if (r.status == RecordingStatus.Ready && !editing) IconBtn(Icons.Rounded.Edit, "Edit ${r.title}") { editing = true }
         IconBtn(Icons.Rounded.Delete, "Delete ${r.title}", tint = Palette.Red) { sure = true }
     }
     if (sure) Btn("Delete for good", { app.change({ deleteRecording(r.id) }) }, Modifier.fillMaxWidth(), Kind.Danger, enabled = !busy, small = true)
@@ -166,7 +168,8 @@ fun MinutesPanel(app: AppModel, r: Recording, zone: ZoneId, busy: Boolean, words
         RecordingStatus.Processing -> Txt("Writing the minutes. You can leave this page.", color = Palette.Muted)
         RecordingStatus.Failed -> Txt(r.error.orEmpty(), color = Palette.Red)
         RecordingStatus.Ready -> {
-            WorkText(app, r.title, r.minutes, missing.takeIf { inMinutes })
+            if (editing) EditMinutes(app, r) { editing = false }
+            else WorkText(app, r.title, r.minutes, missing.takeIf { inMinutes })
             var showSaid by rememberSaveable(r.id) { mutableStateOf(missing.isNotEmpty() && !inMinutes) }
             Btn(if (showSaid) "Hide what was said" else "Show what was said", { showSaid = !showSaid }, Modifier.fillMaxWidth(), Kind.Ghost, small = true)
             if (showSaid) Said(app, r.id, missing.takeIf { !inMinutes })
@@ -179,6 +182,39 @@ fun MinutesPanel(app: AppModel, r: Recording, zone: ZoneId, busy: Boolean, words
             Txt("Your promises become a plan. Everyone else's become a WhatsApp reminder. You approve each one.", size = 13, color = Palette.Muted)
         }
     }
+}
+
+/** Only what was changed here is sent, so a name given on another device in the meantime is kept. */
+@Composable
+private fun EditMinutes(app: AppModel, r: Recording, onDone: () -> Unit) {
+    val scope = rememberCoroutineScope()
+    val before = rememberSaveable { listOf(r.title, r.minutes) }
+    var title by rememberSaveable { mutableStateOf(r.title) }
+    var minutes by rememberSaveable { mutableStateOf(r.minutes) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var working by remember { mutableStateOf(false) }
+    Field("Title", title, { title = it.take(200) })
+    Field("Minutes", minutes, { minutes = it.take(50_000) }, lines = 6, hint = "What was said stays as it is. “Get it done” reads that, not the minutes.")
+    Problem(error)
+    Btn("Save", {
+        val changed = buildMap {
+            if (title.trim() != before[0]) put("title", title.trim())
+            if (minutes.trim() != before[1].trim()) put("minutes", minutes.trim())
+        }
+        if (changed.isEmpty()) return@Btn onDone()
+        working = true
+        scope.launch {
+            try {
+                app.api.call { editRecording(r.id, changed) }
+                app.refresh()
+                onDone()
+            } catch (e: ApiException) {
+                error = e.message
+            }
+            working = false
+        }
+    }, Modifier.fillMaxWidth(), enabled = title.isNotBlank() && minutes.isNotBlank(), working = working)
+    Btn("Cancel", onDone, Modifier.fillMaxWidth(), Kind.Ghost, enabled = !working, small = true)
 }
 
 /** Everything that was said. It can be long, so it is only loaded when someone wants to read it. */
