@@ -12,7 +12,7 @@ from app.core.rate_limit import hit
 from app.models.enums import RecordingStatus
 from app.schemas.agent import MessageOut
 from app.schemas.common import AwareDatetime
-from app.schemas.recordings import RecordingDetail, RecordingOut
+from app.schemas.recordings import RecordingDetail, RecordingOut, SpeakerName
 from app.services.recordings.service import RecordingService
 from app.services.sarvam.client import SarvamService, get_sarvam
 
@@ -50,6 +50,11 @@ def index(service: Service):
 @router.get("/{recording_id}", response_model=RecordingDetail)
 def show(recording_id: uuid.UUID, service: Service):
     return service.get(recording_id)
+
+
+@router.post("/{recording_id}/speakers", response_model=RecordingDetail)
+def name_speaker(recording_id: uuid.UUID, body: SpeakerName, service: Service):
+    return service.name_speaker(recording_id, body.speaker, body.name)
 
 
 @router.post("/{recording_id}/follow-up", response_model=MessageOut)

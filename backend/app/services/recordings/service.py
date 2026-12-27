@@ -23,6 +23,7 @@ from app.models.enums import RecordingStatus, ReminderKind
 from app.repositories.base import get_owned
 from app.services.ai.promises import with_names
 from app.services.notifications.service import NotificationService
+from app.services.recordings.speakers import rename
 from app.services.sarvam.client import AIUnavailable, SarvamService
 
 log = logging.getLogger("doit.recordings")
@@ -71,6 +72,23 @@ class RecordingService:
     def delete(self, recording_id: uuid.UUID) -> None:
         self.db.delete(self.get(recording_id))
         self.db.commit()
+
+    def name_speaker(self, recording_id: uuid.UUID, speaker: str, name: str) -> Recording:
+        """Gives a speaker their real name. With the name of another speaker, the two become one person."""
+        recording = self.get(recording_id)
+        self.db.refresh(recording, with_for_update=True)  # two names given at once must both be kept
+        if recording.status != RecordingStatus.ready:
+            raise AppError("The minutes are not ready yet.", code="not_ready")
+        name = " ".join(name.split())
+        if not name or ":" in name or name.casefold().startswith("speaker"):
+            raise AppError("Please type the person's name, without a colon.", code="bad_name")
+        names = [s.name for s in recording.speakers]
+        if speaker not in names:
+            raise AppError("That speaker has another name by now. Please open the meeting again.", code="no_speaker")
+        name = next((n for n in names if n != speaker and n.casefold() == name.casefold()), name)
+        recording.transcript, recording.minutes = rename(recording.transcript, recording.minutes, speaker, name)
+        self.db.commit()
+        return recording
 
     def add(
         self, audio: BinaryIO, mime: str, size: int, client_id: uuid.UUID, title: str, started_at: datetime,

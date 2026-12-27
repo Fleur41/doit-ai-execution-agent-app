@@ -14,6 +14,7 @@ from app.db.session import new_session
 from app.main import app
 from app.models import Recording, User
 from app.services.recordings.service import GIVE_UP, RecordingService
+from app.services.recordings.speakers import speakers
 from app.services.sarvam.client import AIUnavailable, get_sarvam
 from app.tests.fakes import text, tool
 from app.tests.test_agent import decide, send
@@ -295,3 +296,53 @@ def test_minutes_and_follow_up_use_the_same_names(client, sarvam, speech):
 
     sarvam.replies = promises()[2:]  # the names are not asked for again
     assert "Nobody promised" in client.post(f"{URL}/{rec['id']}/follow-up").json()["content"]
+
+
+def name(client, rec, speaker, new):
+    return client.post(f"{URL}/{rec['id']}/speakers", json={"speaker": speaker, "name": new})
+
+
+def test_speakers_get_their_names(client, sarvam, speech, db):
+    lines = [
+        "Speaker 1: Speaker 2: is you.", "Speaker 2: Yes.", "Speaker 21: Hello: all.", "Speaker 2: I will bake it.",
+    ]
+    speech.said = "\n".join(lines)
+    rec = ready(client, sarvam, speech)
+    db.query(Recording).update({"minutes": "To do\n- Speaker 2: bake\n- Speaker 21 waits for Speaker 2's cake"})
+    db.commit()
+    seen = client.get(f"{URL}/{rec['id']}").json()["speakers"]
+    assert [s["name"] for s in seen] == ["Speaker 1", "Speaker 2", "Speaker 21"]
+    assert seen[1]["said"] == "I will bake it."
+
+    named = name(client, rec, "Speaker 2", r"  Zoë   \1 ").json()
+    assert named["transcript"].split("\n") == [lines[0], r"Zoë \1: Yes.", lines[2], r"Zoë \1: I will bake it."]
+    assert named["minutes"] == "To do\n- Zoë \\1: bake\n- Speaker 21 waits for Zoë \\1's cake"
+    assert name(client, rec, r"Zoë \1", "Zoë").json()["speakers"][1]["name"] == "Zoë"  # a mistake can be put right
+    both = name(client, rec, "Speaker 21", "zoë").json()  # one person who was heard as two
+    assert [s["name"] for s in both["speakers"]] == ["Speaker 1", "Zoë"]
+
+    sarvam.replies = promises()[2:]  # the names are used, and not guessed again
+    client.post(f"{URL}/{rec['id']}/follow-up")
+    assert "Zoë: I will bake it." in sarvam.requests[-1].content.decode()
+
+
+def test_names_that_are_refused(client, make_client, sarvam, speech):
+    rec = ready(client, sarvam, speech)
+    for new in ("", "  ", "Ann: Bo", "speaker 9"):
+        assert name(client, rec, "Speaker 1", new).json()["error"]["code"] == "bad_name"
+    assert name(client, rec, "Speaker 1", "x" * 61).status_code == 422
+    assert name(client, rec, "Speaker 7", "Ann").json()["error"]["code"] == "no_speaker"
+    assert name(make_client("other@example.com"), rec, "Speaker 1", "Ann").status_code == 404
+    assert name(client, upload(client).json(), "Speaker 1", "Ann").json()["error"]["code"] == "not_ready"
+    assert client.get(f"{URL}/{rec['id']}").json()["transcript"] == SAID
+
+
+@pytest.mark.parametrize(
+    "said, names",
+    [
+        ("Remember: buy milk.", []), ("One.\nTwo: three.", []), ("", []), ("Speaker 1: Hi.", ["Speaker 1"]),
+        ("Ann: Hi.\nBo: Hello.\nAn", ["Ann", "Bo"]), ("Speaker 1: Hi.\nand more\nNote: x", ["Speaker 1"]),
+    ],
+)
+def test_who_speaks(said, names):
+    assert [s.name for s in speakers(said)] == names

@@ -1,7 +1,9 @@
 import uuid
 from datetime import datetime
 
-from app.schemas.common import ApiModel
+from pydantic import Field
+
+from app.schemas.common import ApiModel, StrictInput
 
 
 class RecordingOut(ApiModel):
@@ -14,5 +16,16 @@ class RecordingOut(ApiModel):
     error: str | None
 
 
+class SpeakerOut(ApiModel):
+    name: str
+    said: str
+
+
 class RecordingDetail(RecordingOut):
     transcript: str
+    speakers: list[SpeakerOut]
+
+
+class SpeakerName(StrictInput):
+    speaker: str = Field(max_length=100)
+    name: str = Field(max_length=60)

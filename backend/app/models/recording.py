@@ -5,6 +5,7 @@ from sqlalchemy import ForeignKey, Index, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Entity
+from app.services.recordings.speakers import Speaker, speakers
 
 
 class Recording(Entity):
@@ -27,3 +28,7 @@ class Recording(Entity):
     minutes: Mapped[str] = mapped_column(Text, default="")
     error: Mapped[str | None] = mapped_column(String(300))
     claimed_at: Mapped[datetime | None]  # a worker is busy with it since then
+
+    @property
+    def speakers(self) -> list[Speaker]:
+        return speakers(self.transcript)

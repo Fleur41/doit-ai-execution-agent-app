@@ -253,6 +253,7 @@ class ExecutionAgent:
         nameless = ""
         if found.nameless:
             nameless = f" Someone whose name was never said also promised this: {'; '.join(found.nameless)}."
+            nameless += " Name them under “Show what was said” in the meeting, then tap Get it done again."
         if not found.mine and not found.others:
             return nameless.strip() or "Nobody promised anything in this meeting, so there is nothing to follow up."
         parts = []
