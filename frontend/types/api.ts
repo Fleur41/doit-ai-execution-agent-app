@@ -37,6 +37,8 @@ export interface Task {
   source: string;
   estimated_minutes: number;
   deadline: string | null;
+  /** The moment the user asked to be reminded. */
+  remind_at: string | null;
   completed_at: string | null;
   created_at: string;
   /** What DOIT wrote for this task, or an empty string. */
@@ -207,7 +209,7 @@ export type Preview =
     }
   | { type: "plan"; plan: Plan }
   | { type: "days"; blocks: Block[]; warnings: string[] }
-  | { type: "task"; task: TaskDraft & { link?: string | null; repeat?: string | null }; project?: string }
+  | { type: "task"; task: TaskDraft & { link?: string | null; repeat?: string | null; remind_at?: string | null }; project?: string }
   | { type: "changes"; title: string; before: Record<string, unknown>; after: Record<string, unknown> }
   | { type: "text"; to: string; message: string }
   | {
@@ -236,6 +238,17 @@ export type Preview =
       google?: boolean; // DOIT can add it itself
       guests?: string[]; // invited by Google
     }
+  | {
+      type: "meeting_move";
+      title: string;
+      starts_at: string;
+      ends_at: string;
+      before: { starts_at: string; ends_at: string };
+      guests: number;
+      conflicts: string[];
+    }
+  /** `mine` is false when someone else planned it. Then it only leaves the user's own calendar. */
+  | { type: "meeting_cancel"; title: string; starts_at: string; ends_at: string; all_day: boolean; mine: boolean; guests: number }
   | { type: "delete"; task: { title: string } };
 
 export interface Execution {
@@ -247,6 +260,8 @@ export interface Execution {
   preview: Preview | null;
   result: Record<string, unknown> | null;
   error: string | null;
+  /** Which list it is on when several suggestions are confirmed together. None when it needs its own button. */
+  group?: "add" | "change" | "remove" | null;
 }
 
 export interface Message {
@@ -283,6 +298,8 @@ export interface CalendarEvent {
   all_day: boolean;
   starts_at: string;
   ends_at: string;
+  /** Joins the video call. Empty when there is none. */
+  link?: string;
 }
 
 /** Something another person promised the user in a meeting. */

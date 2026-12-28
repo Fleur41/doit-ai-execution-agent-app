@@ -18,8 +18,10 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
+import { toast } from "sonner";
 
+import { ReminderActions } from "@/components/app/reminder-actions";
 import { Logo } from "@/components/logo";
 import { Button } from "@/components/ui/button";
 import {
@@ -205,6 +207,15 @@ function Reminders({ timezone }: { timezone: string }) {
   const { data } = useReminders();
   const markRead = useMarkRemindersRead();
   const unread = data?.unread ?? 0;
+  const announced = useRef(new Set<string>());
+  useEffect(() => {
+    for (const r of data?.items ?? []) {
+      const key = r.id + r.created_at; // a snoozed one arrives again with a new time
+      if (r.kind !== "asked" || r.read_at || announced.current.has(key) || Date.parse(r.created_at) < Date.now() - 3 * 60_000) continue;
+      announced.current.add(key);
+      toast(r.title, { description: r.body, duration: 30_000 });
+    }
+  }, [data]);
   return (
     <DropdownMenu onOpenChange={(open) => !open && unread > 0 && markRead.mutate(undefined)}>
       <DropdownMenuTrigger
@@ -234,6 +245,7 @@ function Reminders({ timezone }: { timezone: string }) {
                 )}
                 <span className="block text-muted-foreground">{r.body}</span>
                 <span className="block text-xs text-muted-foreground">{dueLabel(r.created_at, timezone)}</span>
+                <ReminderActions reminder={r} timezone={timezone} />
               </span>
             </li>
           ))}

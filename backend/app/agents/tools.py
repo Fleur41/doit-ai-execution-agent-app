@@ -635,7 +635,9 @@ def _read_document(ctx: Context, a: DocumentArgs) -> dict[str, Any]:
     if not ctx.document:
         raise AppError("There is no document in this conversation. They can add one with the paper clip.")
     found = passages(ctx.document, a.words)
-    return {"passages": found} if found else {"passages": "", "note": "Those words are not in it. Try others, or say so."}
+    if not found:
+        return {"passages": "", "note": "Those words are not in it. Try others, or say so."}
+    return {"passages": found}
 
 
 def _free_time(ctx: Context, a: FreeTimeArgs) -> dict[str, Any]:

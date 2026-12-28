@@ -9,7 +9,7 @@ import { useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 
-import { ExecutionCard } from "@/components/app/execution-card";
+import { Executions } from "@/components/app/together-card";
 import { Marked } from "@/components/app/marked";
 import { LivePlan } from "@/components/app/plan-cards";
 import { SELECT_CLASS } from "@/components/app/task-dialog";
@@ -354,9 +354,7 @@ function Assistant() {
                         </Button>
                       )}
                     </div>
-                    {m.executions.map((e) => (
-                      <ExecutionCard key={e.id} execution={e} conversationId={m.conversation_id} />
-                    ))}
+                    <Executions executions={m.executions} conversationId={m.conversation_id} />
                   </>
                 )}
               </motion.li>

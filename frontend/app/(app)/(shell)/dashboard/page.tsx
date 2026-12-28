@@ -23,6 +23,7 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { toast } from "sonner";
 
+import { JoinLink } from "@/components/app/join-link";
 import { LivePlan, ProposalCard, RecoveryBanner } from "@/components/app/plan-cards";
 import { Ring } from "@/components/app/ring";
 import { SuggestionCard } from "@/components/app/suggestion-card";
@@ -274,7 +275,8 @@ function MeetingsToday({ now, timezone }: { now: number; timezone: string }) {
           {today.map((e) => (
             <li key={e.title + e.starts_at} className="flex gap-3 text-sm">
               <span className="w-20 shrink-0 text-muted-foreground">{e.all_day ? "All day" : time(e.starts_at, timezone)}</span>
-              <span className={cn("min-w-0 font-medium", Date.parse(e.ends_at) < now && "text-muted-foreground")}>{e.title}</span>
+              <span className={cn("min-w-0 flex-1 font-medium", Date.parse(e.ends_at) < now && "text-muted-foreground")}>{e.title}</span>
+              {Date.parse(e.ends_at) > now && <JoinLink link={e.link} title={e.title} />}
             </li>
           ))}
         </ul>

@@ -304,7 +304,7 @@ function useWork<V, R>(mutationFn: (variables: V) => Promise<R>) {
 }
 
 export type TaskInput = Partial<
-  Pick<Task, "title" | "description" | "category" | "priority" | "estimated_minutes" | "deadline" | "status" | "project_id" | "link" | "repeat">
+  Pick<Task, "title" | "description" | "category" | "priority" | "estimated_minutes" | "deadline" | "remind_at" | "status" | "project_id" | "link" | "repeat">
 > & { steps?: string[] };
 
 export const useSaveTask = () =>
@@ -347,6 +347,9 @@ export const useFocusAction = () =>
     api.post<FocusSession>(`/focus/sessions/${id}/${action}`, body),
   );
 
+export const useSnooze = () =>
+  useWork(({ id, until }: { id: string; until: string }) => api.post<void>(`/reminders/${id}/snooze`, { until }));
+export const useRemoveReminder = () => useWork((id: string) => api.delete<void>(`/reminders/${id}`));
 export const useMarkRemindersRead = () => useWork(() => api.post<void>("/reminders/read"));
 
 export function useSavePreferences() {
@@ -357,10 +360,35 @@ export function useSavePreferences() {
   });
 }
 
-/** Approve, reject or edit a suggestion, then patch it into the cached conversation. */
-export function useExecution(conversationId: string) {
+/** Puts suggestions that changed into the cached conversation, and refreshes what they changed. */
+function usePutBack(conversationId: string) {
   const client = useQueryClient();
   const refresh = useRefreshWork();
+  return (updated: Execution[]) => {
+    const now = new Map(updated.map((e) => [e.id, e]));
+    client.setQueryData<Thread>(
+      messagesKey(conversationId),
+      (all) =>
+        all && { ...all, messages: all.messages.map((m) => ({ ...m, executions: m.executions.map((e) => now.get(e.id) ?? e) })) },
+    );
+    void refresh();
+    void client.invalidateQueries({ queryKey: ["google"] });
+  };
+}
+
+/** One confirmation for several suggestions. Those without a tick are declined. */
+export function useDecideTogether(conversationId: string) {
+  const putBack = usePutBack(conversationId);
+  return useMutation({
+    mutationFn: (body: { approve: string[]; reject: string[] }) => api.post<Execution[]>("/agent/executions/decide", body),
+    onSuccess: putBack,
+    onError: (e) => toast.error(errorMessage(e)),
+  });
+}
+
+/** Approve, reject or edit a suggestion. */
+export function useExecution(conversationId: string) {
+  const putBack = usePutBack(conversationId);
   return useMutation({
     mutationFn: ({ id, ...change }: { id: string } & (
       | { action: "approve"; google?: boolean; to?: string }
@@ -382,18 +410,7 @@ export function useExecution(conversationId: string) {
         project: change.project,
       });
     },
-    onSuccess: (updated) => {
-      client.setQueryData<Thread>(
-        messagesKey(conversationId),
-        (all) =>
-          all && {
-            ...all,
-            messages: all.messages.map((m) => ({ ...m, executions: m.executions.map((e) => (e.id === updated.id ? updated : e)) })),
-          },
-      );
-      void refresh();
-      void client.invalidateQueries({ queryKey: ["google"] });
-    },
+    onSuccess: (updated) => putBack([updated]),
     onError: (e) => toast.error(errorMessage(e)),
   });
 }

@@ -32,6 +32,11 @@ const TOOL_LABELS: Record<string, string> = {
   record_meeting: "Offered to record the meeting",
   read_minutes: "Read the minutes",
   plan_meeting: "Planned a meeting",
+  move_meeting: "Moved a meeting",
+  cancel_meeting: "Cancelled a meeting",
+  update_task: "Changed a task",
+  research: "Looked it up",
+  read_document: "Looked in your document",
   get_productivity_summary: "Checked your progress",
 };
 
@@ -79,7 +84,9 @@ export function ExecutionCard({ execution, conversationId }: { execution: Execut
     return (
       <p className="flex items-center gap-2">
         <Check className="size-5 shrink-0 text-success" />
-        <span>{to ? `Sent to ${to}: ${execution.summary}` : `Added to Google Calendar: ${execution.summary}`}</span>
+        <span>
+          {to ? `Sent to ${to}` : preview.type === "meeting" ? "Added to Google Calendar" : "Done"}: {execution.summary}
+        </span>
         {typeof event === "string" && event.startsWith("https://") && (
           <a href={event} target="_blank" rel="noreferrer" className="shrink-0 text-sm font-medium text-primary hover:underline">
             Open
@@ -192,7 +199,7 @@ export function ExecutionCard({ execution, conversationId }: { execution: Execut
                 disabled={act.isPending}
                 onClick={() => act.mutate({ id: execution.id, action: "approve" })}
               >
-                {act.isPending ? "Working…" : status === "failed" ? "Try again" : execution.destructive ? "Delete" : "Approve"}
+                {act.isPending ? "Working…" : status === "failed" ? "Try again" : confirmLabel(execution)}
               </Button>}
               {(preview.type === "drafts" || (preview.type === "app_message" && preview.editable && status === "proposed")) && (
                 <Button variant="outline" disabled={act.isPending} onClick={() => setEditing(true)}>
@@ -213,6 +220,19 @@ export function ExecutionCard({ execution, conversationId }: { execution: Execut
     </section>
   );
 }
+
+function confirmLabel({ preview, destructive }: Execution): string {
+  if (preview?.type === "meeting_cancel") return preview.mine ? "Cancel the meeting" : "Remove it";
+  if (preview?.type === "meeting_move") return preview.guests ? "Move and tell the guests" : "Move it";
+  return destructive ? "Delete" : "Approve";
+}
+
+const guestsHear = (guests: number, what: string) =>
+  guests > 0 && (
+    <p className="text-sm text-muted-foreground">
+      Google will tell the {guests === 1 ? "guest" : `${guests} guests`} {what}.
+    </p>
+  );
 
 function PreviewBody({ preview }: { preview: Preview }) {
   const { timezone } = useUser().preferences;
@@ -266,6 +286,7 @@ function PreviewBody({ preview }: { preview: Preview }) {
           <p className="text-sm text-muted-foreground">
             {duration(preview.task.estimated_minutes)}, {preview.task.priority} priority
             {preview.task.deadline && `, due ${dueLabel(preview.task.deadline, timezone)}`}
+            {preview.task.remind_at && `, reminder ${dueLabel(preview.task.remind_at, timezone)}`}
             {preview.task.repeat && `, ${repeatLabel(preview.task.repeat).replace(/^[EW]/, (first) => first.toLowerCase())}`}
           </p>
           {preview.task.link && <PageLink url={preview.task.link} />}
@@ -276,7 +297,7 @@ function PreviewBody({ preview }: { preview: Preview }) {
         <dl className="grid gap-1 text-sm">
           {Object.entries(preview.after).map(([key, value]) => (
             <div key={key} className="flex flex-wrap gap-x-2">
-              <dt className="text-muted-foreground">{key.replaceAll("_", " ")}</dt>
+              <dt className="text-muted-foreground">{key === "remind_at" ? "reminder" : key.replaceAll("_", " ")}</dt>
               <dd>
                 {preview.before[key] != null && typeof preview.before[key] !== "object" && (
                   <s className="mr-2 text-muted-foreground">{show(key, preview.before[key], timezone)}</s>
@@ -340,6 +361,26 @@ function PreviewBody({ preview }: { preview: Preview }) {
           {preview.place && <p className="text-sm text-muted-foreground">{preview.place}</p>}
           {preview.agenda && <Quote>{preview.agenda}</Quote>}
           {preview.conflicts.length > 0 && <p className="text-sm text-warning">Overlaps with {preview.conflicts.join(", ")}</p>}
+        </>
+      );
+    case "meeting_move":
+      return (
+        <>
+          <p className="font-medium">
+            <s className="mr-2 font-normal text-muted-foreground">
+              {dueLabel(preview.before.starts_at, timezone)} to {time(preview.before.ends_at, timezone)}
+            </s>
+            {dueLabel(preview.starts_at, timezone)} to {time(preview.ends_at, timezone)}
+          </p>
+          {guestsHear(preview.guests, "about the new time")}
+          {preview.conflicts.length > 0 && <p className="text-sm text-warning">Overlaps with {preview.conflicts.join(", ")}</p>}
+        </>
+      );
+    case "meeting_cancel":
+      return (
+        <>
+          <p className="font-medium">{preview.all_day ? "All day" : `${dueLabel(preview.starts_at, timezone)} to ${time(preview.ends_at, timezone)}`}</p>
+          {preview.mine ? guestsHear(preview.guests, "that it is cancelled") : <p className="text-sm text-muted-foreground">Someone else planned it, so it only leaves your calendar.</p>}
         </>
       );
     case "delete":
@@ -422,7 +463,7 @@ function handOff(preview: Preview): { app: string; href: string } | null {
 function show(key: string, value: unknown, timezone: string): string {
   if (value == null) return "none";
   if (key === "repeat") return repeatLabel(String(value));
-  if (key === "deadline") return dueLabel(String(value), timezone);
+  if (key === "deadline" || key === "remind_at") return dueLabel(String(value), timezone);
   return Array.isArray(value) ? value.join(", ") : String(value).replaceAll("_", " ");
 }
 

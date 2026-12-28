@@ -22,6 +22,7 @@ const schema = z.object({
   priority: z.enum(["low", "medium", "high", "urgent"]),
   category: z.string().trim().max(40, "Use at most 40 characters."),
   deadline: z.string(),
+  remind_at: z.string(),
   steps: z.string(),
   project_id: z.string(),
   repeat: z.string(),
@@ -58,6 +59,7 @@ function TaskForm({ task, project, onClose }: { task?: Task; project?: string; o
       priority: task?.priority ?? "medium",
       category: task?.category ?? "General",
       deadline: task?.deadline ? toLocalInput(task.deadline, timezone) : "",
+      remind_at: task?.remind_at ? toLocalInput(task.remind_at, timezone) : "",
       steps: task?.steps.map((s) => s.title).join("\n") ?? "",
       link: task?.link ?? "",
       repeat: task?.repeat ?? "",
@@ -76,6 +78,7 @@ function TaskForm({ task, project, onClose }: { task?: Task; project?: string; o
           link: v.link || null,
           repeat: v.repeat || null,
           deadline: v.deadline ? fromLocalInput(v.deadline, timezone) : null,
+          remind_at: v.remind_at ? fromLocalInput(v.remind_at, timezone) : null,
           steps: v.steps.split("\n").map((s) => s.trim()).filter(Boolean).slice(0, 12),
         },
       },
@@ -121,9 +124,14 @@ function TaskForm({ task, project, onClose }: { task?: Task; project?: string; o
       <Field id="category" label="Category" hint="Such as Work, Home or Study." error={errors.category?.message}>
         <Input id="category" {...register("category")} />
       </Field>
-      <Field id="deadline" label="Deadline (optional)">
-        <Input id="deadline" type="datetime-local" {...register("deadline")} />
-      </Field>
+      <div className="grid gap-4 sm:grid-cols-2">
+        <Field id="deadline" label="Deadline (optional)">
+          <Input id="deadline" type="datetime-local" {...register("deadline")} />
+        </Field>
+        <Field id="remind_at" label="Remind me at (optional)">
+          <Input id="remind_at" type="datetime-local" {...register("remind_at")} />
+        </Field>
+      </div>
       <Field id="repeat" label="Repeat" hint="When you finish it, the next one appears by itself.">
         <Controller
           name="repeat"

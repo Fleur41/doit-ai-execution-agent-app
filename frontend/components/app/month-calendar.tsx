@@ -3,6 +3,7 @@
 import { cn } from "cn";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 
+import { JoinLink } from "@/components/app/join-link";
 import { Button } from "@/components/ui/button";
 import { calendarDay, dayKey, eventsOn, monthGrid, shiftMonth, time } from "@/lib/format";
 import { useDayMarks, useMeetings, useTasks } from "@/services/queries";
@@ -97,11 +98,11 @@ export function AlsoOn({ day, timezone }: { day: string; timezone: string }) {
   const { data: tasks } = useTasks("open");
   const rows = [
     ...eventsOn(events, day, timezone).map((e) => ({
-      key: e.title + e.starts_at, color: "bg-chart-2", when: e.all_day ? "All day" : time(e.starts_at, timezone), title: e.title,
+      key: e.title + e.starts_at, color: "bg-chart-2", when: e.all_day ? "All day" : time(e.starts_at, timezone), title: e.title, link: e.link,
     })),
     ...(tasks?.items ?? []).flatMap((t) =>
       t.deadline && dayKey(new Date(t.deadline), timezone) === day
-        ? [{ key: t.id, color: "bg-warning", when: `Due ${time(t.deadline, timezone)}`, title: t.title }]
+        ? [{ key: t.id, color: "bg-warning", when: `Due ${time(t.deadline, timezone)}`, title: t.title, link: "" }]
         : [],
     ),
   ];
@@ -112,7 +113,8 @@ export function AlsoOn({ day, timezone }: { day: string; timezone: string }) {
         <li key={r.key} className="flex items-center gap-3">
           <span className={cn("size-1.5 shrink-0 rounded-full", r.color)} />
           <span className="w-24 shrink-0 text-muted-foreground">{r.when}</span>
-          <span className="min-w-0 font-medium">{r.title}</span>
+          <span className="min-w-0 flex-1 font-medium">{r.title}</span>
+          <JoinLink link={r.link} title={r.title} />
         </li>
       ))}
     </ul>

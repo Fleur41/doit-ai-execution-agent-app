@@ -1,7 +1,7 @@
 "use client";
 
 import { cn } from "cn";
-import { ChevronDown, MoreHorizontal, Play, Repeat, Sparkles } from "lucide-react";
+import { Bell, ChevronDown, MoreHorizontal, Play, Repeat, Sparkles } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
@@ -63,6 +63,11 @@ export function TaskRow({ task, project, found, onEdit, onDelete }: { task: Task
             {task.repeat && (
               <span className="flex items-center gap-1">
                 <Repeat className="size-3.5" aria-hidden /> {repeatLabel(task.repeat)}
+              </span>
+            )}
+            {task.remind_at && !done && Date.parse(task.remind_at) > now && (
+              <span className="flex items-center gap-1">
+                <Bell className="size-3.5" aria-hidden /> <span className="sr-only">Reminder</span> {dueLabel(task.remind_at, timezone, now)}
               </span>
             )}
             {task.link && <PageLink url={task.link} />}
