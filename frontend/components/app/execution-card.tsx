@@ -16,7 +16,7 @@ import { useUser } from "@/hooks/use-user";
 import { draftDue, dueLabel, duration, fromLocalInput, time, toLocalInput } from "@/lib/format";
 import { repeatLabel } from "@/lib/repeat";
 import { useExecution, useProjects } from "@/services/queries";
-import type { Execution, Plan, Preview, TaskDraft } from "@/types/api";
+import type { Execution, Plan, Preview, Source, TaskDraft } from "@/types/api";
 
 const TOOL_LABELS: Record<string, string> = {
   list_tasks: "Looked through your tasks",
@@ -40,8 +40,8 @@ const TOOL_LABELS: Record<string, string> = {
   get_productivity_summary: "Checked your progress",
 };
 
-/** How the server begins the description of a task that was promised in a meeting or written on a photo. */
-const QUOTE = /^From the (meeting|photo): /;
+/** How the server begins the description of a task that was promised in a meeting or written on a photo or in a document. */
+const QUOTE = /^From the (meeting|photo|document): /;
 
 export function ExecutionCard({ execution, conversationId }: { execution: Execution; conversationId: string }) {
   const act = useExecution(conversationId);
@@ -49,8 +49,9 @@ export function ExecutionCard({ execution, conversationId }: { execution: Execut
   const [to, setTo] = useState(execution.preview?.type === "email" && isEmail(execution.preview.to) ? execution.preview.to : "");
   const { preview, status } = execution;
 
-  if (execution.tool === "do_work" && status === "executed" && typeof execution.result?.text === "string") {
-    return <WorkText text={execution.result.text} />;
+  if (["do_work", "research"].includes(execution.tool) && status === "executed" && typeof execution.result?.text === "string") {
+    const sources = (execution.result.sources ?? []) as Source[];
+    return <WorkText text={execution.result.text} sources={sources.filter((s) => /^https?:\/\//.test(s.url))} />;
   }
   if (execution.result?.questions) return null; // the reply asks them
   if (!preview) {

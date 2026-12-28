@@ -36,15 +36,21 @@ export function Timeline(props: TimelineProps) {
 function Day({ blocks, onFocus, onSkip }: TimelineProps) {
   const now = useNow(30_000);
   const { timezone } = useUser().preferences;
+  // The line stands before the first block that is still to come. Inside a block, the block itself shows the time.
+  const inside = blocks.some((b) => Date.parse(b.starts_at) <= now && now < Date.parse(b.ends_at));
+  const next = inside || !blocks.length || now < Date.parse(blocks[0].starts_at) ? undefined : blocks.find((b) => Date.parse(b.starts_at) > now);
   return (
     <ol className="grid gap-1.5">
       {blocks.map((b) => {
+        const passed = (now - Date.parse(b.starts_at)) / (Date.parse(b.ends_at) - Date.parse(b.starts_at));
         const minutes = minutesBetween(b.starts_at, b.ends_at);
         const current = b.status === "scheduled" && Date.parse(b.starts_at) <= now && now < Date.parse(b.ends_at);
         const key = `${b.kind}-${b.starts_at}-${b.title}`;
         if (b.kind === "break") {
           return (
-            <li key={key} className="flex items-center gap-4 py-0.5 text-sm text-muted-foreground">
+            <li key={key} className="relative flex items-center gap-4 py-0.5 text-sm text-muted-foreground">
+              {b === next && <NowLine now={now} timezone={timezone} />}
+              {passed >= 0 && passed < 1 && <NowLine now={now} timezone={timezone} at={passed} />}
               <Time iso={b.starts_at} timezone={timezone} />
               <span className="flex items-center gap-2 pl-4">
                 <Coffee className="size-4" /> {duration(minutes)} break
@@ -53,7 +59,9 @@ function Day({ blocks, onFocus, onSkip }: TimelineProps) {
           );
         }
         return (
-          <li key={key} className="flex gap-4" aria-current={current ? "step" : undefined}>
+          <li key={key} className="relative flex gap-4" aria-current={current ? "step" : undefined}>
+            {b === next && <NowLine now={now} timezone={timezone} />}
+            {passed >= 0 && passed < 1 && <NowLine now={now} timezone={timezone} at={passed} />}
             <Time iso={b.starts_at} timezone={timezone} className="pt-3.5" />
             <div
               style={{ minHeight: Math.min(120, 36 + minutes * 0.8) }}
@@ -103,6 +111,23 @@ function Day({ blocks, onFocus, onSkip }: TimelineProps) {
         );
       })}
     </ol>
+  );
+}
+
+/** Where the day is now. `at` is how far into the block, from 0 to 1. Without it, the line is above the block. */
+function NowLine({ now, timezone, at }: { now: number; timezone: string; at?: number }) {
+  return (
+    <span
+      className="pointer-events-none absolute inset-x-0 z-10 flex items-center gap-1"
+      style={{ top: at === undefined ? -3 : `${at * 100}%`, transform: "translateY(-50%)" }}
+      aria-hidden
+    >
+      <span className="w-17 shrink-0 text-right">
+        <span className="rounded-full bg-destructive px-1.5 py-0.5 font-mono text-[0.625rem] text-white">{time(new Date(now).toISOString(), timezone)}</span>
+      </span>
+      <span className="size-2 shrink-0 rounded-full bg-destructive" />
+      <span className="h-0.5 flex-1 rounded-full bg-destructive" />
+    </span>
   );
 }
 

@@ -21,6 +21,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useRef } from "react";
 import { toast } from "sonner";
 
+import { Capture } from "@/components/app/capture";
 import { ReminderActions } from "@/components/app/reminder-actions";
 import { Logo } from "@/components/logo";
 import { Button } from "@/components/ui/button";
@@ -111,6 +112,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
           <div className="ml-auto flex items-center gap-1">
             <RecordingPill />
             {focus && path !== "/focus" && <FocusPill session={focus} />}
+            <Capture />
             <Button variant="ghost" size="icon" nativeButton={false} render={<Link href="/search" aria-label="Search" title="Search (Ctrl K or ⌘ K)" />}>
               <Search />
             </Button>

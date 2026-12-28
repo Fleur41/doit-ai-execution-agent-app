@@ -10,16 +10,28 @@ import { Button, buttonVariants } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { useDoTask } from "@/services/queries";
-import type { Task } from "@/types/api";
+import type { Source, Task } from "@/types/api";
 
 /** Text that DOIT wrote, ready to copy or to open in the user's own email app. `words` are what a search found in it. */
-export function WorkText({ text, words }: { text: string; words?: string[] }) {
+export function WorkText({ text, words, sources = [] }: { text: string; words?: string[]; sources?: Source[] }) {
   const email = /^Subject: *(.+)\n+([\s\S]+)$/.exec(text);
   return (
     <div className="grid gap-3">
       <p className="max-h-96 overflow-y-auto rounded-2xl bg-secondary p-4 text-sm whitespace-pre-wrap" tabIndex={0}>
         {words ? <Marked text={text} words={words} jump /> : text}
       </p>
+      {sources.length > 0 && (
+        <ol className="grid gap-1 text-sm" aria-label="Sources">
+          {sources.map((s) => (
+            <li key={s.number} className="flex gap-2">
+              <span className="text-muted-foreground">[{s.number}]</span>
+              <a href={s.url} target="_blank" rel="noreferrer" className="min-w-0 truncate text-primary hover:underline">
+                {s.title}
+              </a>
+            </li>
+          ))}
+        </ol>
+      )}
       <div className="flex flex-wrap gap-2">
         <Button
           variant="outline"

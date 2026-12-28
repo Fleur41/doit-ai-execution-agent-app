@@ -3,7 +3,7 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { cn } from "cn";
 import { motion } from "framer-motion";
-import { ArrowUp, Camera, Copy, Loader2, Pencil, Plus, Volume2, VolumeX, X } from "lucide-react";
+import { ArrowUp, Camera, Copy, Loader2, Paperclip, Pencil, Plus, Volume2, VolumeX, X } from "lucide-react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
@@ -20,7 +20,7 @@ import { useRecorder } from "@/hooks/use-recorder";
 import { useSpeaker } from "@/hooks/use-speaker";
 import { useUser } from "@/hooks/use-user";
 import { api, errorMessage, request } from "@/lib/api";
-import { takeHandOff } from "@/lib/handoff";
+import { DOCUMENTS, type HandOff, onHandOff, takeHandOff } from "@/lib/handoff";
 import type { Heard } from "@/lib/live-words";
 import { smallPhoto } from "@/lib/photo";
 import {
@@ -60,6 +60,8 @@ interface Outgoing {
   spokenIn?: string;
   /** Sent instead of the words. Its tasks arrive in a new conversation. */
   photo?: { file: Blob; url: string };
+  /** The same, for a PDF, Word or text file. */
+  document?: File;
 }
 
 export default function AssistantPage() {
@@ -99,6 +101,7 @@ function Assistant() {
   const latest = useRef<HTMLLIElement>(null);
   const found = useRef<HTMLLIElement>(null);
   const picker = useRef<HTMLInputElement>(null);
+  const papers = useRef<HTMLInputElement>(null);
   const box = useRef<HTMLTextAreaElement>(null);
   /** The words go into the box, to change them before they are sent. */
   const editing = useRef(false);
@@ -109,11 +112,12 @@ function Assistant() {
       setWanted(null);
     },
     mutationFn: async (m: Outgoing): Promise<Message> => {
-      if (!m.photo) return api.post("/agent/messages", { content: m.content, conversation_id: conversation, client_id: m.clientId });
+      if (!m.photo && !m.document) return api.post("/agent/messages", { content: m.content, conversation_id: conversation, client_id: m.clientId });
       const body = new FormData();
       body.append("client_id", m.clientId);
-      body.append("photo", m.photo.file, "photo.jpg");
-      return (await request("/agent/photo", { method: "POST", body })).json();
+      if (m.photo) body.append("photo", m.photo.file, "photo.jpg");
+      if (m.document) body.append("document", m.document);
+      return (await request(m.photo ? "/agent/photo" : "/agent/document", { method: "POST", body })).json();
     },
     onSuccess: (reply, m) => {
       const { photo } = m;
@@ -178,11 +182,6 @@ function Assistant() {
     box.current?.scrollTo({ top: box.current.scrollHeight }); // the newest words are at the end
   }, [recorder.words]);
 
-  useEffect(() => {
-    const text = takeHandOff();
-    if (text) submit(text);
-  }, [submit]);
-
   const first = messages?.[0]?.id;
   const last = messages?.at(-1)?.id;
   useLayoutEffect(() => {
@@ -232,12 +231,35 @@ function Assistant() {
       toast.error(errorMessage(e));
     }
   };
+  const sendDocument = (file: File) => {
+    if (file.size > 20 * 1024 * 1024) return toast.error("That document is too large. The limit is 20 MB.");
+    reset(null);
+    mutate({ content: file.name, clientId: crypto.randomUUID(), document: file });
+  };
   const toggleMic = () => {
     stopSpeaking();
     editing.current = false;
     if (recorder.recording) recorder.stop();
     else void recorder.start();
   };
+
+  const taken = useRef<(given: HandOff) => void>(() => {});
+  useEffect(() => {
+    taken.current = ({ text, photo, document, talk }) => {
+      if (text) submit(text);
+      if (photo) void sendPhoto(photo);
+      if (document) sendDocument(document);
+      if (talk && voiceReady && !recorder.recording) toggleMic();
+    };
+  });
+  useEffect(() => {
+    const take = () => {
+      const given = takeHandOff();
+      if (given) taken.current(given);
+    };
+    take();
+    return onHandOff(take); // for what is captured while this page is open
+  }, []);
 
   return (
     <div className="grid gap-8 lg:grid-cols-[minmax(0,1fr)_20rem]">
@@ -280,7 +302,7 @@ function Assistant() {
                   ? recorder.words
                   : recorder.recording
                   ? "Tap again to send, or choose the pencil to change the words first."
-                  : `${voiceReady ? "Tap to talk, type below, or add a photo of a list." : "Type it below."} Mention how much time you have.`}
+                  : `${voiceReady ? "Tap to talk, type below, or add a photo or a document." : "Type it below."} Mention how much time you have.`}
               </p>
             </div>
             <ul className={cn("grid w-full gap-2", recorder.recording && "invisible")}>
@@ -364,7 +386,7 @@ function Assistant() {
                 {send.variables.photo ? <Shown url={send.variables.photo.url} /> : <Said>{send.variables.content}</Said>}
                 {send.isPending ? (
                   <p className="flex items-center gap-3 text-muted-foreground">
-                    <span className="fill-accent-gradient size-6 animate-pulse rounded-full" aria-hidden /> {send.variables.photo ? "Reading your photo…" : /^(https?:\/\/|www\.)\S+$/i.test(send.variables.content) ? "Opening the page…" : "Working on it…"}
+                    <span className="fill-accent-gradient size-6 animate-pulse rounded-full" aria-hidden /> {send.variables.photo ? "Reading your photo…" : send.variables.document ? "Reading your document…" : /^(https?:\/\/|www\.)\S+$/i.test(send.variables.content) ? "Opening the page…" : "Working on it…"}
                   </p>
                 ) : (
                   <p role="alert" className="flex items-center gap-3 text-destructive">
@@ -418,6 +440,31 @@ function Assistant() {
               <Camera />
             </Button>
           )}
+          {voiceReady && !recorder.recording && (
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              aria-label="Add a document"
+              title="Add a PDF, Word or text file"
+              disabled={busy}
+              onClick={() => papers.current?.click()}
+            >
+              <Paperclip />
+            </Button>
+          )}
+          <input
+            ref={papers}
+            type="file"
+            accept={DOCUMENTS}
+            className="hidden"
+            aria-label="Document"
+            onChange={(e) => {
+              const file = e.target.files?.[0];
+              e.target.value = "";
+              if (file) sendDocument(file);
+            }}
+          />
           <input
             ref={picker}
             type="file"

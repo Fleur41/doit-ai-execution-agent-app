@@ -1,13 +1,32 @@
-// Carries what the user typed on the dashboard into the assistant. Deliberately not a URL parameter:
+// Carries what the user typed or chose elsewhere into the assistant. Deliberately not a URL parameter:
 // opening a link must never make the agent do something.
-let pending: string | null = null;
+export interface HandOff {
+  text?: string;
+  photo?: File;
+  document?: File;
+  /** Start listening at once. */
+  talk?: boolean;
+}
 
-export const handOff = (text: string) => {
-  pending = text;
+export const DOCUMENTS = ".pdf,.docx,.txt,.md";
+
+let pending: HandOff | null = null;
+const listeners = new Set<() => void>();
+
+export const handOff = (given: HandOff) => {
+  pending = given;
+  listeners.forEach((take) => take());
 };
 
 export const takeHandOff = () => {
-  const text = pending;
+  const given = pending;
   pending = null;
-  return text;
+  return given;
+};
+
+export const onHandOff = (take: () => void) => {
+  listeners.add(take);
+  return () => {
+    listeners.delete(take);
+  };
 };

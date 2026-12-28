@@ -26,6 +26,7 @@ import type {
   Summary,
   SystemStatus,
   Task,
+  TaskCounts,
   TaskDraft,
   Thread,
   User,
@@ -37,16 +38,17 @@ export interface TaskFilter {
   priority?: Priority;
   category?: string;
   project?: string;
+  starred?: boolean;
 }
 
 export type TaskList = "open" | "in_progress" | "completed";
 
-export const useTasks = (status: TaskList | "all", { q, priority, category, project }: TaskFilter = {}) =>
+export const useTasks = (status: TaskList | "all", { q, priority, category, project, starred }: TaskFilter = {}) =>
   useQuery({
-    queryKey: ["tasks", status, q, priority, category, project],
+    queryKey: ["tasks", status, q, priority, category, project, starred],
     queryFn: () =>
       api.get<Page<Task>>(
-        `/tasks?${new URLSearchParams({ status, limit: "100", ...(q && { q }), ...(priority && { priority }), ...(category && { category }), ...(project && { project_id: project }) })}`,
+        `/tasks?${new URLSearchParams({ status, limit: "100", ...(q && { q }), ...(priority && { priority }), ...(category && { category }), ...(project && { project_id: project }), ...(starred && { starred: "true" }) })}`,
       ),
     placeholderData: (previous) => previous,
   });
@@ -69,6 +71,13 @@ export const useCategories = (status: TaskList) =>
     queryKey: ["tasks", "categories", status],
     queryFn: () => api.get<string[]>(`/tasks/categories?status=${status}`),
     placeholderData: (previous) => previous,
+  });
+
+/** For the tabs above the tasks. What is in progress is also open. */
+export const useTaskCounts = (project?: string) =>
+  useQuery({
+    queryKey: ["tasks", "counts", project],
+    queryFn: () => api.get<TaskCounts>(`/tasks/counts${project ? `?project_id=${project}` : ""}`),
   });
 
 /** The most important open task, by the same order that DOIT plans with. */
@@ -317,7 +326,7 @@ function useWork<V, R>(mutationFn: (variables: V) => Promise<R>) {
 }
 
 export type TaskInput = Partial<
-  Pick<Task, "title" | "description" | "category" | "priority" | "estimated_minutes" | "deadline" | "remind_at" | "status" | "project_id" | "link" | "repeat">
+  Pick<Task, "title" | "description" | "category" | "priority" | "estimated_minutes" | "deadline" | "remind_at" | "status" | "project_id" | "link" | "repeat" | "starred">
 > & { steps?: string[] };
 
 export const useSaveTask = () =>

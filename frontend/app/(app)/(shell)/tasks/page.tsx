@@ -1,7 +1,7 @@
 "use client";
 
 import { cn } from "cn";
-import { ArrowLeft, Folder, Plus, Search } from "lucide-react";
+import { ArrowLeft, Folder, Plus, Search, Star } from "lucide-react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useDeferredValue, useState } from "react";
@@ -17,7 +17,7 @@ import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useNow } from "@/hooks/use-now";
 import { useUser } from "@/hooks/use-user";
 import { dueGroup } from "@/lib/format";
-import { type TaskList, useCategories, useProjects, useTasks } from "@/services/queries";
+import { type TaskList, useCategories, useProjects, useTaskCounts, useTasks } from "@/services/queries";
 import type { Priority, Project, Task } from "@/types/api";
 
 const PRIORITIES: [Priority, string][] = [
@@ -59,7 +59,9 @@ function TasksOf({ project: projectId }: { project?: string }) {
   const [deleting, setDeleting] = useState<Task | null>(null);
   const [priority, setPriority] = useState<Priority>();
   const [category, setCategory] = useState<string>();
-  const { data, isPending, isError, refetch } = useTasks(status, { q: useDeferredValue(search.trim()), priority, category, project: projectId });
+  const [starred, setStarred] = useState(false);
+  const { data: counts } = useTaskCounts(projectId);
+  const { data, isPending, isError, refetch } = useTasks(status, { q: useDeferredValue(search.trim()), priority, category, starred, project: projectId });
   const { data: projects = [], isSuccess: projectsKnown } = useProjects();
   const project = projects.find((p) => p.id === projectId);
   const { data: used = [] } = useCategories(status);
@@ -96,9 +98,12 @@ function TasksOf({ project: projectId }: { project?: string }) {
       <div className="mb-4 flex flex-wrap items-center gap-3">
         <Tabs value={status} onValueChange={(v) => setStatus(v as typeof status)}>
           <TabsList>
-            <TabsTrigger value="open">To do</TabsTrigger>
-            <TabsTrigger value="in_progress">In progress</TabsTrigger>
-            <TabsTrigger value="completed">Done</TabsTrigger>
+            {([["open", "To do"], ["in_progress", "In progress"], ["completed", "Done"]] as const).map(([value, label]) => (
+              <TabsTrigger key={value} value={value}>
+                {label}
+                {!!counts?.[value] && <span className="ml-1 text-xs text-muted-foreground tabular-nums">{counts[value]}</span>}
+              </TabsTrigger>
+            ))}
           </TabsList>
         </Tabs>
         <div className="relative ml-auto w-full sm:w-64">
@@ -113,6 +118,9 @@ function TasksOf({ project: projectId }: { project?: string }) {
         </div>
       </div>
       <div className="mb-6 flex flex-wrap items-center gap-2">
+        <FilterChip on={starred} onClick={() => setStarred(!starred)}>
+          <Star className={cn("size-3.5", starred && "fill-warning text-warning")} aria-hidden /> Starred
+        </FilterChip>
         <div role="group" aria-label="Priority" className="flex flex-wrap gap-2">
           {PRIORITIES.map(([p, color]) => (
             <FilterChip key={p} on={p === priority} onClick={() => setPriority(p === priority ? undefined : p)}>
@@ -143,7 +151,7 @@ function TasksOf({ project: projectId }: { project?: string }) {
       )}
       {data && !data.items.length && (
         <p className="panel p-10 text-center text-muted-foreground">
-          {search.trim() || priority || category
+          {search.trim() || priority || category || starred
             ? "No tasks match."
             : projectId && status === "open"
               ? "No open tasks in this project."

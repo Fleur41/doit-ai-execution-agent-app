@@ -54,6 +54,15 @@ export interface Task {
   link: string | null;
   /** How often it comes back. See lib/repeat.ts. */
   repeat: string | null;
+  starred: boolean;
+  /** The days on which a repeating task was finished before, oldest first. */
+  done_days: string[];
+}
+
+export interface TaskCounts {
+  open: number;
+  in_progress: number;
+  completed: number;
 }
 
 export type ProjectColor = "violet" | "blue" | "green" | "orange" | "pink" | "red";
@@ -202,6 +211,13 @@ export interface TaskDraft {
   due_words?: string;
   steps: string[];
   depends_on: string[];
+}
+
+/** A page that a report is based on. The text refers to it as [1]. */
+export interface Source {
+  number: number;
+  title: string;
+  url: string;
 }
 
 export interface PromisedDate {

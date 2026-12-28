@@ -1,13 +1,14 @@
 "use client";
 
 import { cn } from "cn";
-import { Bell, ChevronDown, MoreHorizontal, Play, Repeat, Sparkles } from "lucide-react";
+import { Bell, ChevronDown, MoreHorizontal, Play, Repeat, Sparkles, Star } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 
 import { PageLink } from "@/components/app/page-link";
 import { COLORS } from "@/components/app/project";
+import { TaskIcon } from "@/components/app/task-icon";
 import { WorkDialog } from "@/components/app/work";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -27,7 +28,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { useNow } from "@/hooks/use-now";
 import { useUser } from "@/hooks/use-user";
-import { dueLabel, duration } from "@/lib/format";
+import { calendarDay, dayKey, dueLabel, duration, shiftDay } from "@/lib/format";
 import { repeatLabel } from "@/lib/repeat";
 import { useDeleteTask, useSaveTask, useSkipTask, useStartFocus, useToggleStep } from "@/services/queries";
 import type { Project, Task } from "@/types/api";
@@ -56,8 +57,14 @@ export function TaskRow({ task, project, found, onEdit, onDelete }: { task: Task
           onCheckedChange={(checked) => save.mutate({ id: task.id, data: { status: checked ? "completed" : "pending" } })}
           aria-label={done ? `Reopen ${task.title}` : `Complete ${task.title}`}
         />
+        <span className="hidden size-9 shrink-0 place-items-center rounded-xl bg-accent text-accent-foreground sm:grid" aria-hidden>
+          <TaskIcon task={task} />
+        </span>
         <div className="min-w-0 flex-1">
-          <p className={cn("font-medium", done && "text-muted-foreground line-through")}>{task.title}</p>
+          <p className={cn("font-medium", done && "text-muted-foreground line-through")}>
+            {task.title}
+            {task.starred && <Star className="mb-1 ml-1.5 inline size-4 fill-warning text-warning" aria-label="Starred" />}
+          </p>
           <p className="flex flex-wrap gap-x-3 text-sm text-muted-foreground">
             <span>{duration(task.estimated_minutes)}</span>
             {task.repeat && (
@@ -86,6 +93,7 @@ export function TaskRow({ task, project, found, onEdit, onDelete }: { task: Task
               </span>
             )}
           </p>
+          {!done && <LastDays task={task} today={dayKey(new Date(now), timezone)} />}
           {found && <p className="mt-1 text-sm break-words text-muted-foreground">{found}</p>}
           {!found && task.link && task.description && !done && <p className="mt-1 line-clamp-2 text-sm text-muted-foreground">{task.description}</p>}
           {task.steps.length > 0 && !done && (
@@ -124,6 +132,9 @@ export function TaskRow({ task, project, found, onEdit, onDelete }: { task: Task
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end">
             <DropdownMenuItem onClick={onEdit}>Edit</DropdownMenuItem>
+            <DropdownMenuItem onClick={() => save.mutate({ id: task.id, data: { starred: !task.starred } })}>
+              {task.starred ? "Remove the star" : "Star"}
+            </DropdownMenuItem>
             {task.repeat && !done && <DropdownMenuItem onClick={() => skip.mutate(task.id)}>Skip this time</DropdownMenuItem>}
             <DropdownMenuItem variant="destructive" onClick={onDelete}>
               Delete
@@ -148,6 +159,24 @@ export function TaskRow({ task, project, found, onEdit, onDelete }: { task: Task
         </ul>
       )}
     </li>
+  );
+}
+
+/** A circle for each of the last seven days, filled when the task was done. Only if it comes back at least weekly. */
+function LastDays({ task, today }: { task: Task; today: string }) {
+  if (!task.repeat || !task.done_days.length || /^(weeks|monthly)/.test(task.repeat)) return null;
+  const days = Array.from({ length: 7 }, (_, i) => shiftDay(today, i - 6));
+  const count = days.filter((d) => task.done_days.includes(d)).length;
+  return (
+    <span className="mt-1.5 flex gap-1" role="img" aria-label={`Done on ${count} of the last 7 days`}>
+      {days.map((d) => (
+        <span
+          key={d}
+          title={calendarDay(d, { weekday: "long" })}
+          className={cn("size-3 rounded-full border border-primary/50", task.done_days.includes(d) && "border-primary bg-primary")}
+        />
+      ))}
+    </span>
   );
 }
 

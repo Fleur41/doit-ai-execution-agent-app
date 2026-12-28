@@ -6,6 +6,7 @@ import {
   Bell,
   CalendarClock,
   CalendarDays,
+  Folder,
   Handshake,
   ListTodo,
   Loader2,
@@ -25,9 +26,11 @@ import { toast } from "sonner";
 
 import { JoinLink } from "@/components/app/join-link";
 import { LivePlan, ProposalCard, RecoveryBanner } from "@/components/app/plan-cards";
+import { ProjectBar, ProjectDue, progressText } from "@/components/app/project";
 import { Ring } from "@/components/app/ring";
 import { SuggestionCard } from "@/components/app/suggestion-card";
 import { TaskDialog } from "@/components/app/task-dialog";
+import { TaskIcon } from "@/components/app/task-icon";
 import { WaitingFor } from "@/components/app/waiting-for";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { WorkDialog } from "@/components/app/work";
@@ -48,6 +51,7 @@ import {
   useMeetings,
   useNextTask,
   usePlanDay,
+  useProjects,
   useReminders,
   useSaveTask,
   useStartFocus,
@@ -68,6 +72,7 @@ export default function DashboardPage() {
   const { data: first } = useNextTask();
   const { data: reminders } = useReminders();
   const { data: owed } = useCommitments();
+  const { data: projects } = useProjects();
   const start = useStartFocus();
   const [ask, setAsk] = useState("");
   const [adding, setAdding] = useState(false);
@@ -119,7 +124,7 @@ export default function DashboardPage() {
         className="panel flex items-center gap-3 rounded-full p-2 pl-3"
         onSubmit={(e) => {
           e.preventDefault();
-          handOff(ask);
+          handOff({ text: ask });
           router.push("/assistant");
         }}
       >
@@ -166,6 +171,24 @@ export default function DashboardPage() {
           {!!owed?.length && (
             <Card icon={Handshake} title="Waiting for others">
               <WaitingFor items={owed} now={now} timezone={timezone} />
+            </Card>
+          )}
+          {!!projects?.length && (
+            <Card icon={Folder} title="Projects" href="/projects" link="See all">
+              <ul className="grid gap-4 sm:grid-cols-2">
+                {projects.slice(0, 4).map((p) => (
+                  <li key={p.id}>
+                    <Link href={`/tasks?project=${p.id}`} className="grid gap-2 rounded-2xl bg-secondary p-4 hover:bg-accent">
+                      <span className="flex items-baseline justify-between gap-2">
+                        <span className="truncate font-medium">{p.name}</span>
+                        <ProjectDue project={p} now={now} />
+                      </span>
+                      <ProjectBar project={p} />
+                      <span className="text-sm text-muted-foreground">{progressText(p)}</span>
+                    </Link>
+                  </li>
+                ))}
+              </ul>
             </Card>
           )}
           {goals.length > 0 && (
@@ -350,6 +373,9 @@ function TaskGroups({ tasks, now, timezone }: { tasks: Task[]; now: number; time
                   onCheckedChange={() => save.mutate({ id: t.id, data: { status: "completed" } })}
                   aria-label={`Complete ${t.title}`}
                 />
+                <span className="hidden size-9 shrink-0 place-items-center rounded-xl bg-accent text-accent-foreground sm:grid" aria-hidden>
+                  <TaskIcon task={t} />
+                </span>
                 <span className="min-w-0 flex-1">
                   <span className="block truncate font-medium">{t.title}</span>
                   {t.deadline && (
