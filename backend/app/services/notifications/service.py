@@ -2,21 +2,26 @@
 
 import uuid
 from collections.abc import Sequence
-from datetime import timedelta
+from datetime import datetime, timedelta
 
-from sqlalchemy import func, select, update
+from sqlalchemy import BigInteger, cast, exists, func, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
 from app.core.clock import day_bounds, local_day, utcnow, zone
+from app.core.errors import NotFound
 from app.models import DailyPlan, Reminder, ScheduledTask, Task, User
 from app.models.enums import OPEN_STATUSES, BlockKind, BlockStatus, PlanStatus, ReminderKind
+from app.repositories.base import get_owned
 from app.services.commitments.service import CommitmentService
 from app.services.planner.service import PlannerService
 from app.services.productivity.service import ProductivityService
 
 # These are about something the user is about to lose, or is waiting for, so they ignore the daily cap.
-UNCAPPED = {ReminderKind.deadline, ReminderKind.focus, ReminderKind.minutes, ReminderKind.promise}
+UNCAPPED = {
+    ReminderKind.deadline, ReminderKind.focus, ReminderKind.minutes, ReminderKind.promise, ReminderKind.asked,
+}
+LATE = timedelta(days=1)  # how long after its moment a reminder is still worth sending, if the server was off
 
 
 class NotificationService:
@@ -24,7 +29,9 @@ class NotificationService:
         self.db, self.user = db, user
 
     def list(self, limit: int, offset: int) -> tuple[Sequence[Reminder], int, int]:
-        mine = Reminder.user_id == self.user.id
+        mine = (
+            (Reminder.user_id == self.user.id) & Reminder.dismissed_at.is_(None) & Reminder.snoozed_until.is_(None)
+        )
         total, unread = self.db.execute(
             select(func.count(), func.count().filter(Reminder.read_at.is_(None))).where(mine)
         ).one()
@@ -39,11 +46,30 @@ class NotificationService:
         )
         self.db.commit()
 
+    def snooze(self, reminder_id: uuid.UUID, until: datetime) -> Reminder:
+        """Hides it until then. The worker brings it back."""
+        reminder = self._get(reminder_id)
+        reminder.snoozed_until, reminder.read_at = until, utcnow()
+        self.db.commit()
+        return reminder
+
+    def dismiss(self, reminder_id: uuid.UUID) -> None:
+        reminder = self._get(reminder_id)
+        reminder.dismissed_at, reminder.snoozed_until = utcnow(), None
+        self.db.commit()
+
+    def _get(self, reminder_id: uuid.UUID) -> Reminder:
+        reminder = get_owned(self.db, Reminder, self.user.id, reminder_id)
+        if reminder.dismissed_at:
+            raise NotFound("Reminder not found.")
+        return reminder
+
     def send(
         self, kind: ReminderKind, key: str, title: str, body: str = "", task_id: uuid.UUID | None = None
     ) -> bool:
         prefs = self.user.preferences
-        if not prefs.reminders_enabled:
+        # A moment that the user chose is kept, also when they switched off what DOIT thinks of by itself.
+        if not prefs.reminders_enabled and kind != ReminderKind.asked:
             return False
         if kind not in UNCAPPED:
             start, end = day_bounds(self.user, local_day(self.user))
@@ -64,6 +90,23 @@ class NotificationService:
         return created
 
     # --- checks run by the worker ---------------------------------------------------------------------------
+
+    def check_asked(self) -> None:
+        """Every minute: reminders for exactly now, and snoozed ones that are due again."""
+        now = utcnow()
+        tasks = self.db.scalars(select(Task).where(Task.user_id == self.user.id, *_to_remind(now))).all()
+        for task in tasks:
+            at = task.remind_at.astimezone(zone(self.user))  # type: ignore[union-attr]
+            self.send(
+                ReminderKind.asked, f"asked:{task.id}:{int(at.timestamp())}", task.title,
+                f"You asked to be reminded at {at:%H:%M}.", task.id,
+            )
+        self.db.execute(
+            update(Reminder)
+            .where(Reminder.user_id == self.user.id, Reminder.snoozed_until <= now)
+            .values(snoozed_until=None, read_at=None, created_at=now)
+        )
+        self.db.commit()
 
     def check_schedule(self) -> None:
         """Every minute: what starts soon, and what has slipped."""
@@ -143,6 +186,21 @@ class NotificationService:
             ReminderKind.focus, f"focus:{session_id}", "We closed a focus session for you",
             f"{title or 'Your session'} ran an hour past its end.",
         )
+
+
+def _to_remind(now: datetime) -> tuple:
+    seconds = cast(func.floor(func.extract("epoch", Task.remind_at)), BigInteger)
+    sent = exists().where(
+        Reminder.task_id == Task.id, Reminder.kind == ReminderKind.asked,
+        Reminder.dedupe_key == func.concat("asked:", Task.id, ":", seconds),
+    )
+    return Task.status.in_(OPEN_STATUSES), Task.remind_at <= now, Task.remind_at > now - LATE, ~sent
+
+
+def users_to_remind(db: Session) -> set[uuid.UUID]:
+    now = utcnow()
+    asked = db.scalars(select(Task.user_id).where(*_to_remind(now)).distinct())
+    return {*asked, *db.scalars(select(Reminder.user_id).where(Reminder.snoozed_until <= now).distinct())}
 
 
 def users_with_due_blocks(db: Session) -> Sequence[uuid.UUID]:

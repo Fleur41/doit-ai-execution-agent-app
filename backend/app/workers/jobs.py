@@ -11,7 +11,7 @@ from app.db.session import new_session
 from app.models import FocusSession, Recording, User, UserPreference
 from app.models.enums import FocusStatus
 from app.services.focus.service import FocusService
-from app.services.notifications.service import NotificationService, users_with_due_blocks
+from app.services.notifications.service import NotificationService, users_to_remind, users_with_due_blocks
 from app.services.recordings.service import RecordingService, unfinished
 from app.services.sarvam.client import get_sarvam
 from app.workers.celery_app import celery_app
@@ -32,7 +32,7 @@ def _for_each(user_ids: Iterable[uuid.UUID], action: Callable[[Session, User], N
 @celery_app.task
 def watch_schedules() -> None:
     with new_session() as db:
-        due = users_with_due_blocks(db)
+        asked, due = users_to_remind(db), users_with_due_blocks(db)
         focusing = db.scalars(select(FocusSession.user_id).where(FocusSession.status == FocusStatus.active)).all()
 
     def close(db: Session, user: User) -> None:
@@ -41,6 +41,7 @@ def watch_schedules() -> None:
         if session and service.close_forgotten():
             NotificationService(db, user).focus_overrun(session.id, session.task_title)
 
+    _for_each(asked, lambda db, user: NotificationService(db, user).check_asked())
     _for_each(due, lambda db, user: NotificationService(db, user).check_schedule())
     _for_each(focusing, close)
 

@@ -66,6 +66,7 @@ class SavedTask(Row):
     source: TaskSource = TaskSource.manual
     estimated_minutes: Minutes
     deadline: Moment | None = None
+    remind_at: Moment | None = None
     completed_at: Moment | None = None
     repeat: Repeat = None
     link: MaybeLink = None

@@ -1,6 +1,6 @@
 import uuid
 from collections.abc import Sequence
-from datetime import datetime
+from datetime import UTC, datetime
 
 from sqlalchemy import Select, delete, select, update
 from sqlalchemy.orm import Session
@@ -36,7 +36,9 @@ class TaskService:
             raise AppError("Please add this task again.", code="id_taken")
         fields = data.model_dump(exclude={"id", "steps", "depends_on"}) | ({"id": task_id} if task_id else {})
         self._check_project(data.project_id)
-        fields["repeat"], fields["deadline"] = self.settled(data.repeat, data.deadline)
+        fields["repeat"], fields["deadline"] = self.settled(data.repeat, data.deadline or data.remind_at)
+        if not data.repeat:
+            fields["deadline"] = data.deadline
         task = Task(user_id=self.user.id, source=source, status=TaskStatus.pending, **fields)
         task.steps = [TaskStep(position=i, title=t) for i, t in enumerate(data.steps)]
         task.depends_on = self.repo.many(data.depends_on)
@@ -51,7 +53,7 @@ class TaskService:
         status = changes.pop("status", None)
         self._check_project(changes.get("project_id"))
         for key, value in changes.items():
-            if value is not None or key in ("deadline", "project_id", "link", "repeat"):
+            if value is not None or key in ("deadline", "remind_at", "project_id", "link", "repeat"):
                 setattr(task, key, value)
         if changes.keys() & {"repeat", "deadline"}:
             task.repeat, task.deadline = self.settled(task.repeat, task.deadline)
@@ -92,7 +94,8 @@ class TaskService:
         task = self.get(task_id)
         if not task.repeat or not task.deadline or task.status not in OPEN_STATUSES:
             raise AppError("Only an open task that repeats can be skipped.", code="not_repeating")
-        task.deadline = following(task.repeat, task.deadline, utcnow(), zone(self.user))
+        due = following(task.repeat, task.deadline, utcnow(), zone(self.user))
+        task.remind_at, task.deadline = self._remind_again(task, due), due
         task.status = TaskStatus.pending
         for step in task.steps:
             step.is_done = False
@@ -153,6 +156,14 @@ class TaskService:
         if previously:
             metrics.refresh_day(local_day(self.user, previously))
 
+    def _remind_again(self, task: Task, due: datetime) -> datetime | None:
+        """As long before the next deadline as before this one, by the clock on the wall."""
+        if not task.remind_at or not task.deadline:
+            return None
+        tz = zone(self.user)
+        before = task.deadline.astimezone(tz).replace(tzinfo=None) - task.remind_at.astimezone(tz).replace(tzinfo=None)
+        return (due.astimezone(tz).replace(tzinfo=None) - before).replace(tzinfo=tz).astimezone(UTC)
+
     def _active_plans(self) -> Select[tuple[uuid.UUID]]:
         return select(DailyPlan.id).where(DailyPlan.user_id == self.user.id, DailyPlan.status == PlanStatus.active)
 
@@ -164,9 +175,10 @@ class TaskService:
         if not task.repeat or not task.deadline or self._next(task):
             return
         same = ("title", "description", "category", "priority", "source", "estimated_minutes", "project_id", "link")
+        due = following(task.repeat, task.deadline, utcnow(), zone(self.user))
         copy = Task(
             user_id=self.user.id, previous_id=task.id, status=TaskStatus.pending, repeat=task.repeat,
-            deadline=following(task.repeat, task.deadline, utcnow(), zone(self.user)),
+            deadline=due, remind_at=self._remind_again(task, due),
             **{name: getattr(task, name) for name in same},
         )
         copy.steps = [TaskStep(position=s.position, title=s.title) for s in task.steps]

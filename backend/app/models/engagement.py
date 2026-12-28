@@ -1,7 +1,7 @@
 import uuid
 from datetime import date, datetime
 
-from sqlalchemy import ForeignKey, Index, String, Text, UniqueConstraint
+from sqlalchemy import ForeignKey, Index, String, Text, UniqueConstraint, text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Entity
@@ -13,6 +13,7 @@ class Reminder(Entity):
         # Makes every scheduled job safe to re-run: the same reminder can only exist once.
         UniqueConstraint("user_id", "dedupe_key", name="uq_reminders_dedupe"),
         Index("ix_reminders_user_created", "user_id", "created_at"),
+        Index("ix_reminders_snoozed_until", "snoozed_until", postgresql_where=text("snoozed_until IS NOT NULL")),
     )
 
     user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
@@ -22,6 +23,8 @@ class Reminder(Entity):
     body: Mapped[str] = mapped_column(Text, default="")
     dedupe_key: Mapped[str] = mapped_column(String(120))
     read_at: Mapped[datetime | None]
+    snoozed_until: Mapped[datetime | None]  # hidden until then, when it arrives again
+    dismissed_at: Mapped[datetime | None]  # removed by the user. The row stays, or a job would write it again.
 
 
 class ProductivityMetric(Entity):

@@ -18,6 +18,10 @@ two weeks), "monthly" or days such as "mon,thu". `deadline` is the first time, o
 right day. null: once""")
 
 
+REMIND: Any = Field(None, description="""The exact moment to remind them, only if they asked for a reminder: "remind \
+me at 5" is today at 17:00. ISO 8601 with offset. It is not a deadline""")
+
+
 class TaskCreate(StrictInput):
     title: Title
     description: str = Field("", max_length=4000)
@@ -25,6 +29,7 @@ class TaskCreate(StrictInput):
     priority: Priority = Priority.medium
     estimated_minutes: Minutes = 30
     deadline: AwareDatetime | None = None
+    remind_at: AwareDatetime | None = REMIND
     steps: Steps = []
     depends_on: list[uuid.UUID] = Field([], max_length=20)
     project_id: uuid.UUID | None = Field(None, description="Only an id from `projects`")
@@ -39,7 +44,7 @@ class TaskIn(TaskCreate):
 
 
 class TaskUpdate(StrictInput):
-    """Only the fields that are sent change. `null` clears the deadline, the project, the link or the repeating."""
+    """Only the fields that are sent change. `null` clears the deadline, reminder, project, link or repeating."""
 
     title: Title | None = None
     description: str | None = Field(None, max_length=4000)
@@ -48,6 +53,7 @@ class TaskUpdate(StrictInput):
     status: TaskStatus | None = None
     estimated_minutes: Minutes | None = None
     deadline: AwareDatetime | None = None
+    remind_at: AwareDatetime | None = REMIND
     steps: Steps | None = None
     depends_on: list[uuid.UUID] | None = Field(None, max_length=20)
     project_id: uuid.UUID | None = Field(None, description="Only an id from `projects`")
@@ -80,6 +86,7 @@ class TaskOut(ApiModel):
     source: str
     estimated_minutes: int
     deadline: datetime | None
+    remind_at: datetime | None
     completed_at: datetime | None
     created_at: datetime
     output: str

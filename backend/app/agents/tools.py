@@ -7,7 +7,7 @@
 import uuid
 from collections.abc import Callable
 from dataclasses import dataclass, field
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from functools import cached_property
 from typing import Any, Literal
 
@@ -199,7 +199,7 @@ def dump(model: type[BaseModel], row: object) -> dict[str, Any]:
 def brief(task: Any) -> dict[str, Any]:
     data = dump(TaskOut, task)
     keys = ("id", "title", "status", "priority", "estimated_minutes", "deadline")
-    return {k: data[k] for k in keys} | ({"repeat": data["repeat"]} if data["repeat"] else {})
+    return {k: data[k] for k in keys} | {k: data[k] for k in ("repeat", "remind_at") if data[k]}
 
 
 def merged(schedules: list[Schedule]) -> Schedule:
@@ -330,8 +330,15 @@ def _project_name(ctx: Context, project_id: uuid.UUID | None) -> str:
     return ProjectService(ctx.db, ctx.user).get(project_id).name if project_id else ""
 
 
+def _check_reminder(at: datetime | None) -> None:
+    if at and at <= utcnow():
+        raise AppError("The time of that reminder has passed. Ask when to remind them.")
+
+
 def _propose_create(ctx: Context, a: TaskCreate) -> Proposal:
-    a.repeat, a.deadline = TaskService(ctx.db, ctx.user).settled(a.repeat, a.deadline)
+    _check_reminder(a.remind_at)
+    if a.repeat:
+        a.repeat, a.deadline = TaskService(ctx.db, ctx.user).settled(a.repeat, a.deadline or a.remind_at)
     data, project = a.model_dump(mode="json"), _project_name(ctx, a.project_id)
     return Proposal(f"Create “{a.title}”", data, {"type": "task", "task": data, "project": project})
 
@@ -341,6 +348,7 @@ def _run_create(ctx: Context, a: TaskCreate) -> dict[str, Any]:
 
 
 def _propose_update(ctx: Context, a: UpdateTaskArgs) -> Proposal:
+    _check_reminder(a.remind_at)
     service = TaskService(ctx.db, ctx.user)
     task = service.get(a.task_id)
     if a.repeat:  # the card shows when it comes first

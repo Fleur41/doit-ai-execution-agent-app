@@ -1,7 +1,7 @@
 import uuid
 from datetime import datetime
 
-from sqlalchemy import CheckConstraint, Column, ForeignKey, Index, String, Table, Text
+from sqlalchemy import CheckConstraint, Column, ForeignKey, Index, String, Table, Text, text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.base import Base, Entity
@@ -22,6 +22,7 @@ class Task(Entity):
         Index("ix_tasks_user_status", "user_id", "status"),
         Index("ix_tasks_user_deadline", "user_id", "deadline"),
         Index("ix_tasks_project", "project_id"),
+        Index("ix_tasks_remind_at", "remind_at", postgresql_where=text("remind_at IS NOT NULL")),
         Index("ix_tasks_user_completed", "user_id", "completed_at"),
         CheckConstraint("estimated_minutes BETWEEN 5 AND 1440", name="estimated_minutes"),
         CheckConstraint("status IN ('pending','in_progress','completed','cancelled')", name="status"),
@@ -38,6 +39,7 @@ class Task(Entity):
     source: Mapped[str] = mapped_column(String(8), default=TaskSource.manual)
     estimated_minutes: Mapped[int] = mapped_column(default=30)
     deadline: Mapped[datetime | None]
+    remind_at: Mapped[datetime | None]  # the moment the user asked to be reminded
     completed_at: Mapped[datetime | None]
     repeat: Mapped[str | None] = mapped_column(String(32))  # see services/tasks/repeat.py
     # The one before it, when it repeats. Unique: finishing a task twice at once still brings back only one.

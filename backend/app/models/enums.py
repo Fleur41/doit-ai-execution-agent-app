@@ -57,6 +57,7 @@ class ReminderKind(StrEnum):
     weekly = "weekly"
     minutes = "minutes"
     promise = "promise"
+    asked = "asked"  # the user chose the moment
 
 
 class RecordingStatus(StrEnum):
