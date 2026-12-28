@@ -6,6 +6,7 @@ import re
 import time
 import uuid
 from collections.abc import Sequence
+from contextlib import suppress
 from datetime import datetime, timedelta
 from typing import Any
 
@@ -35,7 +36,7 @@ from app.models import AgentExecution, Commitment, Conversation, DailyPlan, Mess
 from app.models.enums import OPEN_STATUSES, ExecutionStatus, MessageRole, PlanStatus
 from app.repositories.base import get_owned
 from app.repositories.tasks import TaskRepository
-from app.schemas.agent import ApproveIn, DraftEdit, MessageEdit, MessageIn
+from app.schemas.agent import ApproveIn, DecideIn, DraftEdit, ExecutionOut, MessageEdit, MessageIn
 from app.schemas.common import Link
 from app.schemas.planner import TaskDraft
 from app.services.ai.basic_planner import basic_drafts, parse_minutes
@@ -327,7 +328,7 @@ class ExecutionAgent:
                 self._fill(execution, outcome, destructive=tool.destructive)
                 if tool.execute_args is PlanRef:
                     self._retire_replaced_plans(message_id)
-                if tool.on_device:
+                if tool.on_device or tool.name in ("move_meeting", "cancel_meeting"):
                     self._retire_earlier_versions(message_id, tool.name, outcome.summary)
                 feedback = {"status": "awaiting_approval", "summary": outcome.summary}
                 if tool.name in ("send_text", "send_email", "send_in_app"):
@@ -510,6 +511,19 @@ class ExecutionAgent:
             self.db.commit()
         return execution
 
+    def decide(self, data: DecideIn) -> list[AgentExecution]:
+        """Several suggestions at once. Each is saved by itself, so one that fails does not undo the others."""
+        chosen = [get_owned(self.db, AgentExecution, self.user.id, id_) for id_ in [*data.approve, *data.reject]]
+        if any(ExecutionOut.model_validate(e).group is None for e in chosen):
+            raise AppError("Something here needs its own button.", code="not_together")
+        for id_ in data.reject:
+            with suppress(Conflict):  # answered in the meantime
+                self.reject(id_)
+        for id_ in data.approve:
+            with suppress(Conflict):
+                self.approve(id_, ApproveIn(google=True))
+        return [get_owned(self.db, AgentExecution, self.user.id, e.id) for e in chosen]
+
     def reject(self, execution_id: uuid.UUID) -> AgentExecution:
         execution = self._pending(execution_id)
         if TOOLS[execution.tool].execute_args is PlanRef:
@@ -571,7 +585,7 @@ class ExecutionAgent:
         if self.ctx.calendar is None:
             return None
         events = sorted(self.ctx.calendar, key=lambda e: e.starts_at)[:60]
-        return [e.model_dump(mode="json", exclude_defaults=True) for e in events]
+        return [e.model_dump(mode="json", exclude_defaults=True, exclude={"link", "guests"}) for e in events]
 
     def _recordings(self) -> list[dict[str, Any]]:
         mine = select(Recording).where(Recording.user_id == self.user.id)

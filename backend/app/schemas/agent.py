@@ -1,8 +1,8 @@
 import uuid
 from datetime import datetime
-from typing import Any
+from typing import Any, Literal
 
-from pydantic import Field
+from pydantic import Field, computed_field
 
 from app.schemas.common import ApiModel, AwareDatetime, Link, StrictInput
 from app.schemas.planner import BusyTime, TaskDraft
@@ -12,6 +12,11 @@ class CalendarEvent(BusyTime):
     title: str = Field("Busy", max_length=200)
     place: str = Field("", max_length=200)
     all_day: bool = False
+    # Only for events that come from Google, which DOIT can move and cancel.
+    id: str = Field("", max_length=1024)
+    link: str = Field("", max_length=2000)  # joins the video call
+    mine: bool = True  # false: someone else invited the user, so only they can move it
+    guests: int = 0
 
 
 class MessageIn(StrictInput):
@@ -30,6 +35,15 @@ class LinkIn(StrictInput):
     client_id: uuid.UUID
 
 
+# Which list a suggestion is on when one message asked for several things. What the user has to send or open
+# themselves is on none: each of those keeps its own button.
+GROUPS = {
+    "plan_goals": "add", "create_task": "add", "plan_meeting": "add", "update_task": "change",
+    "generate_daily_plan": "change", "plan_days": "change", "reschedule_task": "change", "move_meeting": "change",
+    "delete_task": "remove", "cancel_meeting": "remove",
+}
+
+
 class ExecutionOut(ApiModel):
     id: uuid.UUID
     tool: str
@@ -40,6 +54,19 @@ class ExecutionOut(ApiModel):
     result: dict[str, Any] | None
     error: str | None
     created_at: datetime
+
+    @computed_field
+    def group(self) -> Literal["add", "change", "remove"] | None:
+        if self.tool == "plan_meeting" and not (self.preview or {}).get("google"):
+            return None  # it opens in the user's own calendar app
+        return GROUPS.get(self.tool)  # type: ignore[return-value]
+
+
+class DecideIn(StrictInput):
+    """One confirmation for several suggestions: what stays ticked, and what does not."""
+
+    approve: list[uuid.UUID] = Field([], max_length=20)
+    reject: list[uuid.UUID] = Field([], max_length=20)
 
 
 class MessageOut(ApiModel):

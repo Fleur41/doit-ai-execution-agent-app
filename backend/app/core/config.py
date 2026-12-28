@@ -34,7 +34,7 @@ class Settings(BaseSettings):
     google_client_id: str = ""
     google_client_secret: str = ""
 
-    agent_max_tool_calls: int = 6
+    agent_max_tool_calls: int = 10
     agent_history_messages: int = 12
 
     @property

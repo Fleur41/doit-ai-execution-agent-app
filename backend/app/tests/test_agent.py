@@ -55,7 +55,7 @@ def test_requests_sent_to_sarvam(client, sarvam):
     first, second, third = (sarvam.body(i) for i in range(3))
     assert sarvam.requests[0].url.path == "/v1/chat/completions"
     assert sarvam.requests[0].headers["api-subscription-key"] == "test-key"
-    assert first["model"] == "sarvam-105b" and len(first["tools"]) == len(TOOLS) == 21
+    assert first["model"] == "sarvam-105b" and len(first["tools"]) == len(TOOLS)
     assert second["response_format"]["type"] == "json_schema" and "tools" not in second
     assert [m["role"] for m in third["messages"]] == ["system", "user", "assistant", "tool"]
     assert json.loads(third["messages"][3]["content"])["status"] == "awaiting_approval"
@@ -183,7 +183,7 @@ def test_bad_arguments_go_back_to_the_model(client, sarvam, args):
 def test_unknown_tool_and_call_limit(client, sarvam, db):
     sarvam.replies = [tool("run_sql", {"q": "DROP TABLE users"})] + [tool("list_tasks", {})] * 20
     send(client, "loop")
-    assert db.query(AgentExecution).count() == 5  # six calls in total, the unknown one is not recorded
+    assert db.query(AgentExecution).count() == 9  # ten calls in total, the unknown one is not recorded
     assert len(sarvam.requests) == 7 and "tools" not in sarvam.body()
 
 

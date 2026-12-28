@@ -160,6 +160,20 @@ class MeetingArgs(StrictInput):
     agenda: str = Field("", max_length=2000, description="Two to four short lines that fit the purpose")
 
 
+class EventRef(StrictInput):
+    event_id: str = Field(min_length=1, max_length=1024, description="`id` of the meeting in `calendar`")
+
+
+class MoveMeetingArgs(EventRef):
+    starts_at: AwareDatetime | None = Field(None, description="New start, ISO 8601 with offset. Omit to keep it")
+    minutes: int | None = Field(None, ge=5, le=720, description="New length. Omit to keep it")
+
+
+class MovedMeeting(EventRef):
+    starts_at: AwareDatetime
+    ends_at: AwareDatetime
+
+
 class OpenAppArgs(StrictInput):
     app: str = Field(min_length=1, max_length=60, description="The app's name, such as WhatsApp or YouTube")
 
@@ -458,15 +472,67 @@ def _propose_email(ctx: Context, a: SendEmailArgs) -> Proposal:
     return Proposal(f"Email to {a.to}" if a.to else "Email", args.model_dump(), preview)
 
 
+def _conflicts(ctx: Context, starts_at: datetime, ends_at: datetime, without: str = "") -> list[str]:
+    events = [e for e in ctx.calendar or [] if not e.all_day and not (without and e.id == without)]
+    taken = [(e.title, e.starts_at, e.ends_at) for e in events]
+    if plan := ctx.planner().active(local_day(ctx.user, starts_at)):
+        planned = [b for b in plan.blocks if b.kind == "task" and b.status == "scheduled"]
+        taken += [(b.title, b.starts_at, b.ends_at) for b in planned]
+    return list(dict.fromkeys(t for t, start, end in taken if start < ends_at and end > starts_at))
+
+
+def _event(ctx: Context, event_id: str) -> CalendarEvent:
+    event = next((e for e in ctx.calendar or [] if e.id == event_id), None)
+    if event is None or not ctx.google.can_schedule:
+        raise AppError(
+            "DOIT can only change meetings that have an `id` in `calendar`: those of the next two weeks in a connected "
+            "Google Calendar. Tell them to change this one in their calendar app, or to connect Google in Settings."
+        )
+    return event
+
+
+def _propose_move(ctx: Context, a: MoveMeetingArgs) -> Proposal:
+    event = _event(ctx, a.event_id)
+    if not event.mine:
+        raise AppError("Only the person who planned that meeting can move it. Offer to write to them.")
+    if event.all_day:
+        raise AppError("That lasts all day, so it has no time to move. They can change it in their calendar.")
+    starts_at = a.starts_at or event.starts_at
+    ends_at = starts_at + (timedelta(minutes=a.minutes) if a.minutes else event.ends_at - event.starts_at)
+    if starts_at < utcnow():
+        raise AppError("That time has passed. Suggest a later one.")
+    if (starts_at, ends_at) == (event.starts_at, event.ends_at):
+        raise AppError("The meeting is already at that time. Ask what should change.")
+    args = MovedMeeting(event_id=event.id, starts_at=starts_at, ends_at=ends_at).model_dump(mode="json")
+    before = event.model_dump(mode="json")
+    return Proposal(f"Move “{event.title}”", args, {
+        "type": "meeting_move", "title": event.title, "starts_at": args["starts_at"], "ends_at": args["ends_at"],
+        "before": {k: before[k] for k in ("starts_at", "ends_at")}, "guests": event.guests,
+        "conflicts": _conflicts(ctx, starts_at, ends_at, event.id),
+    })
+
+
+def _run_move(ctx: Context, a: MovedMeeting) -> dict[str, Any]:
+    return {"google": True, "link": ctx.google.move_meeting(a.event_id, a.starts_at, a.ends_at)}
+
+
+def _propose_cancel(ctx: Context, a: EventRef) -> Proposal:
+    event = _event(ctx, a.event_id)
+    shown = event.model_dump(mode="json", include={"title", "starts_at", "ends_at", "all_day", "mine", "guests"})
+    summary = f"Cancel “{event.title}”" if event.mine else f"Remove “{event.title}” from your calendar"
+    return Proposal(summary, a.model_dump(), {"type": "meeting_cancel", **shown})
+
+
+def _run_cancel(ctx: Context, a: EventRef) -> dict[str, Any]:
+    ctx.google.cancel_meeting(a.event_id)
+    return {"google": True}
+
+
 def _propose_meeting(ctx: Context, a: MeetingArgs) -> Proposal:
     if a.starts_at < utcnow():
         raise AppError("That time has passed. Suggest a later one.")
     ends_at = a.starts_at + timedelta(minutes=a.minutes)
-    taken = [(e.title, e.starts_at, e.ends_at) for e in ctx.calendar or [] if not e.all_day]
-    if plan := ctx.planner().active(local_day(ctx.user, a.starts_at)):
-        planned = [b for b in plan.blocks if b.kind == "task" and b.status == "scheduled"]
-        taken += [(b.title, b.starts_at, b.ends_at) for b in planned]
-    conflicts = list(dict.fromkeys(t for t, start, end in taken if start < ends_at and end > a.starts_at))
+    conflicts = _conflicts(ctx, a.starts_at, ends_at)
     data = a.model_dump(mode="json")
     end = CalendarEvent(starts_at=a.starts_at, ends_at=ends_at).model_dump(mode="json")["ends_at"]
     preview = {"type": "meeting", **data, "ends_at": end, "conflicts": conflicts, "google": ctx.google.can_schedule}
@@ -628,6 +694,10 @@ TOOLS: dict[str, Tool] = {
              FreeTimeArgs, _free_time),
         Tool("plan_meeting", "Put a meeting in their calendar, with an agenda. Needs approval.",
              MeetingArgs, _propose_meeting, _run_meeting, MeetingArgs),
+        Tool("move_meeting", "Give a meeting in their calendar another time or length. Needs approval.",
+             MoveMeetingArgs, _propose_move, _run_move, MovedMeeting),
+        Tool("cancel_meeting", "Cancel a meeting in their calendar. Needs approval.",
+             EventRef, _propose_cancel, _run_cancel, EventRef, destructive=True),
         Tool("get_productivity_summary", "Completed tasks, focus time and streak.", SummaryArgs, _summary),
     ]
 }

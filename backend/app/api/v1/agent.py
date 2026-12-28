@@ -13,6 +13,7 @@ from app.repositories.base import get_owned
 from app.schemas.agent import (
     ApproveIn,
     ConversationOut,
+    DecideIn,
     DraftEdit,
     ExecutionOut,
     LinkIn,
@@ -83,6 +84,12 @@ def edit(execution_id: uuid.UUID, data: DraftEdit, agent: Agent):
 @router.patch("/executions/{execution_id}/message", response_model=ExecutionOut)
 def edit_message(execution_id: uuid.UUID, data: MessageEdit, agent: Agent):
     return agent.edit_message(execution_id, data)
+
+
+@router.post("/executions/decide", response_model=list[ExecutionOut])
+def decide(data: DecideIn, agent: Agent):
+    """One confirmation for several suggestions."""
+    return agent.decide(data)
 
 
 @router.post("/executions/{execution_id}/approve", response_model=ExecutionOut)

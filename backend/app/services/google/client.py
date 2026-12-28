@@ -13,6 +13,7 @@ from collections.abc import Sequence
 from datetime import UTC, date, datetime, timedelta
 from email.message import EmailMessage
 from functools import lru_cache
+from html import unescape
 from typing import Any
 from urllib.parse import quote, urlencode
 
@@ -40,6 +41,10 @@ MAIL_SCOPE = "https://www.googleapis.com/auth/gmail.send"
 CALENDAR_SCOPE = "https://www.googleapis.com/auth/calendar.events"
 CALENDAR_DAYS = 14
 _EMAIL = re.compile(r"[^@\s,;<>\"]+@[^@\s,;<>\"]+\.[^@\s,;<>\"]+")
+_CALL = re.compile(
+    r"https://(?:meet\.google\.com/|(?:[\w-]+\.)*zoom\.us/(?:j|my|w|s)/|teams\.microsoft\.com/(?:l/meetup-join|meet)/"
+    r"|teams\.live\.com/meet/|(?:[\w-]+\.)+webex\.com/|meet\.jit\.si/)[^\s<>\"']+"
+)
 
 # Access tokens live for an hour. They are kept in memory only: {account id: (token, expiry)}.
 _access: dict[str, tuple[str, float]] = {}
@@ -187,6 +192,31 @@ class GoogleService:
             raise ServiceUnavailable("Google Calendar is not reachable right now. Please try again.") from exc
         return res.json().get("htmlLink", "")
 
+    def move_meeting(self, event_id: str, starts_at: datetime, ends_at: datetime) -> str:
+        """Google tells the guests about the new time."""
+        tz = self.user.preferences.timezone
+        times = {
+            "start": {"dateTime": starts_at.isoformat(), "timeZone": tz},
+            "end": {"dateTime": ends_at.isoformat(), "timeZone": tz},
+        }
+        return self._change("PATCH", event_id, json=times).json().get("htmlLink", "")
+
+    def cancel_meeting(self, event_id: str) -> None:
+        """Takes one event out of the calendar. Of a repeating meeting, only this one time."""
+        self._change("DELETE", event_id, gone_is_fine=True)
+
+    def _change(self, method: str, event_id: str, gone_is_fine: bool = False, **request: Any) -> httpx.Response:
+        if not self.can_schedule:
+            raise GoogleDisconnected("Google Calendar is not connected. Connect Google in Settings.")
+        url = f"{EVENTS}/{quote(event_id, safe='')}"
+        try:
+            res = self._call(method, url, params={"sendUpdates": "all"}, allow=(404, 410), **request)
+        except httpx.TransportError as exc:
+            raise ServiceUnavailable("Google Calendar didn't confirm. Look there before you try again.") from exc
+        if res.status_code in (404, 410) and not gone_is_fine:
+            raise AppError("That meeting is no longer in your calendar.", code="meeting_gone")
+        return res
+
     def events(self) -> list[CalendarEvent] | None:
         """Today and the next two weeks. None when there is no calendar, or it cannot be read right now."""
         if not self.can_schedule:
@@ -218,6 +248,9 @@ class GoogleService:
         return CalendarEvent(
             title=(item.get("summary") or "Busy")[:200], place=(item.get("location") or "")[:200], all_day=all_day,
             starts_at=moment(begins).astimezone(UTC), ends_at=moment(ends).astimezone(UTC),
+            id=str(item.get("id") or "")[:1024], link=join_link(item),
+            mine=(item.get("organizer") or {"self": True}).get("self", False),
+            guests=sum(not a.get("self") and not a.get("resource") for a in item.get("attendees", [])),
         )
 
     # --- requests --------------------------------------------------------------------------------------------
@@ -293,6 +326,17 @@ def merge(first: list[CalendarEvent] | None, second: list[CalendarEvent] | None)
     if first is None or second is None:
         return second if first is None else first
     return list({(e.title, e.starts_at, e.ends_at): e for e in [*first, *second]}.values())
+
+
+def join_link(item: dict[str, Any]) -> str:
+    """The address of the video call: Google's own field first, then what somebody pasted into the event."""
+    entries = (item.get("conferenceData") or {}).get("entryPoints") or []
+    known = [item.get("hangoutLink"), *(e.get("uri") for e in entries if e.get("entryPointType") == "video")]
+    written = unescape(f"{item.get('location') or ''} {item.get('description') or ''}")
+    for link in [*known, *_CALL.findall(written)]:
+        if link and link.startswith("https://") and len(link) <= 2000 and link.isprintable() and " " not in link:
+            return link
+    return ""
 
 
 def _reason(res: httpx.Response) -> str:
