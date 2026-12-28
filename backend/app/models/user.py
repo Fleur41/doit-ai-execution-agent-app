@@ -21,6 +21,7 @@ class UserPreference(Entity):
     __table_args__ = (
         CheckConstraint("focus_minutes BETWEEN 5 AND 180", name="focus_minutes"),
         CheckConstraint("break_minutes BETWEEN 0 AND 60", name="break_minutes"),
+        CheckConstraint("long_break_minutes BETWEEN 0 AND 60", name="long_break_minutes"),
         CheckConstraint("work_start < work_end", name="work_hours"),
     )
 
@@ -31,6 +32,8 @@ class UserPreference(Entity):
     work_end: Mapped[time] = mapped_column(default=time(18))
     focus_minutes: Mapped[int] = mapped_column(default=25)
     break_minutes: Mapped[int] = mapped_column(default=5)
+    long_break_minutes: Mapped[int] = mapped_column(default=15, server_default="15")  # after every fourth session
+    auto_rounds: Mapped[bool] = mapped_column(default=False, server_default="false")  # breaks and sessions start alone
     voice_replies: Mapped[bool] = mapped_column(default=True)
     reminders_enabled: Mapped[bool] = mapped_column(default=True)
     max_daily_reminders: Mapped[int] = mapped_column(default=8)

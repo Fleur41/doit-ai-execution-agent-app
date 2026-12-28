@@ -4,7 +4,7 @@ from fastapi import APIRouter
 
 from app.api.deps import CurrentUser, Db, Limit, Offset
 from app.schemas.common import Page
-from app.schemas.focus import FocusFinish, FocusOut, FocusStart, InterruptionIn
+from app.schemas.focus import BreakIn, FocusFinish, FocusOut, FocusStart, InterruptionIn
 from app.services.focus.service import FocusService
 
 router = APIRouter(prefix="/focus", tags=["focus"])
@@ -39,6 +39,17 @@ def resume(session_id: uuid.UUID, db: Db, user: CurrentUser):
 @router.post("/sessions/{session_id}/interruptions", response_model=FocusOut)
 def interrupt(session_id: uuid.UUID, data: InterruptionIn, db: Db, user: CurrentUser):
     return FocusService(db, user).interrupt(session_id, data.reason)
+
+
+@router.post("/sessions/{session_id}/restart", response_model=FocusOut)
+def restart(session_id: uuid.UUID, db: Db, user: CurrentUser):
+    return FocusService(db, user).restart(session_id)
+
+
+@router.post("/sessions/{session_id}/break", response_model=FocusOut)
+def rested(session_id: uuid.UUID, data: BreakIn, db: Db, user: CurrentUser):
+    """How long the break after a session was. Sent when it ends or is skipped."""
+    return FocusService(db, user).rested(session_id, data.seconds)
 
 
 @router.post("/sessions/{session_id}/finish", response_model=FocusOut)

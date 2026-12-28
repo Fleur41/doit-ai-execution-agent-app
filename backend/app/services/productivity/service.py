@@ -42,9 +42,10 @@ class ProductivityService:
             FocusSession.user_id == self.user.id, FocusSession.status != FocusStatus.active,
             FocusSession.started_at >= start, FocusSession.started_at < end,
         )
-        seconds, sessions = self.db.execute(
+        seconds, rested, sessions = self.db.execute(
             select(
                 func.coalesce(func.sum(FocusSession.focused_seconds), 0),
+                func.coalesce(func.sum(FocusSession.break_seconds), 0),
                 func.count().filter(FocusSession.status == FocusStatus.completed),
             ).where(*in_day)
         ).one()
@@ -55,6 +56,7 @@ class ProductivityService:
             "tasks_completed": len(completed),
             "tasks_planned": len(planned | completed),
             "focus_seconds": int(seconds),
+            "break_seconds": int(rested),
             "focus_sessions": sessions,
             "interruptions": interruptions,
         }
@@ -89,6 +91,7 @@ class ProductivityService:
             "completion_rate": self._rate(trend),
             "previous_completion_rate": self._rate(before),
             "focus_minutes": sum(p["focus_minutes"] for p in trend),
+            "break_minutes": sum(p["break_minutes"] for p in trend),
             "focus_sessions": sum(p["focus_sessions"] for p in trend),
             "interruptions": sum(p["interruptions"] for p in trend),
             "streak_days": self._streak(rows, today),
@@ -110,6 +113,7 @@ class ProductivityService:
             "tasks_planned": planned,
             "completion_rate": round(completed / planned, 3) if planned else None,
             "focus_minutes": round(m.focus_seconds / 60) if m else 0,
+            "break_minutes": round(m.break_seconds / 60) if m else 0,
             "focus_sessions": m.focus_sessions if m else 0,
             "interruptions": m.interruptions if m else 0,
         }

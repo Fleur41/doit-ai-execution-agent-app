@@ -15,6 +15,7 @@ from app.schemas.planner import (
     RecoverRequest,
     Review,
     ReviewRequest,
+    WeekDay,
     WeekPlan,
 )
 from app.services.google.client import GoogleService
@@ -40,6 +41,14 @@ def get_days(start: date, end: date, db: Db, user: CurrentUser):
     if not timedelta(0) <= end - start <= timedelta(days=62):
         raise AppError("Ask for at most two months at a time.", code="bad_range")
     return PlannerService(db, user).marks(start, end)
+
+
+@router.get("/week", response_model=list[WeekDay])
+def get_week(start: date, db: Db, user: CurrentUser):
+    """Seven days from `start`, with everything planned and due on each."""
+    if not 2000 <= start.year <= 2200:
+        raise AppError("Choose another week.", code="bad_range")
+    return PlannerService(db, user).week(start)
 
 
 @router.post("/proposals", response_model=PlanOut, status_code=201)

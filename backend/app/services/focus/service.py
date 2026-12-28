@@ -6,7 +6,7 @@ from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.core.clock import local_day, utcnow
+from app.core.clock import day_bounds, local_day, utcnow
 from app.core.errors import AppError, Conflict
 from app.models import DailyPlan, FocusInterruption, FocusSession, ScheduledTask, Task, User
 from app.models.enums import OPEN_STATUSES, BlockStatus, FocusStatus, PlanStatus, TaskStatus
@@ -14,6 +14,8 @@ from app.repositories.base import get_owned
 from app.schemas.focus import FocusFinish, FocusStart
 from app.services.productivity.service import ProductivityService
 from app.services.tasks.service import TaskService
+
+ROUND = 4  # sessions until the long break
 
 
 class FocusService:
@@ -45,7 +47,7 @@ class FocusService:
             task_id=task.id if task else None,
             status=FocusStatus.active,
             planned_minutes=data.minutes or prefs.focus_minutes,
-            break_minutes=prefs.break_minutes if data.break_minutes is None else data.break_minutes,
+            break_minutes=self._break() if data.break_minutes is None else data.break_minutes,
             started_at=utcnow(),
         )
         self.db.add(session)
@@ -56,6 +58,37 @@ class FocusService:
         except IntegrityError as exc:  # the partial unique index decides, so a double click is safe
             self.db.rollback()
             raise Conflict("You already have a focus session running.", code="focus_active") from exc
+        return session
+
+    def _break(self) -> int:
+        """Short, and long when this session completes a round of four."""
+        start, end = day_bounds(self.user, local_day(self.user))
+        done = self.db.scalar(
+            select(func.count()).select_from(FocusSession).where(
+                FocusSession.user_id == self.user.id, FocusSession.status == FocusStatus.completed,
+                FocusSession.started_at >= start, FocusSession.started_at < end,
+            )
+        ) or 0
+        prefs = self.user.preferences
+        return prefs.long_break_minutes if done % ROUND == ROUND - 1 else prefs.break_minutes
+
+    def restart(self, session_id: uuid.UUID) -> FocusSession:
+        """The same session from its beginning. What was focused so far does not count."""
+        session = self._running(session_id)
+        session.started_at, session.paused_at, session.paused_seconds = utcnow(), None, 0
+        self.db.commit()
+        return session
+
+    def rested(self, session_id: uuid.UUID, seconds: int) -> FocusSession:
+        """The break after a session is over. It cannot have been longer than the time since then."""
+        session = get_owned(self.db, FocusSession, self.user.id, session_id, lock=True)
+        if session.ended_at is None:
+            raise Conflict("This focus session is still running.", code="focus_active")
+        since = int((utcnow() - session.ended_at).total_seconds())
+        session.break_seconds = min(seconds, max(0, since), session.break_minutes * 60)
+        self.db.flush()
+        ProductivityService(self.db, self.user).refresh_day(local_day(self.user, session.started_at))
+        self.db.commit()
         return session
 
     def pause(self, session_id: uuid.UUID) -> FocusSession:

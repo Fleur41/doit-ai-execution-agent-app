@@ -38,5 +38,6 @@ class ProductivityMetric(Entity):
     tasks_completed: Mapped[int] = mapped_column(default=0)
     tasks_planned: Mapped[int] = mapped_column(default=0)
     focus_seconds: Mapped[int] = mapped_column(default=0)
+    break_seconds: Mapped[int] = mapped_column(default=0, server_default="0")
     focus_sessions: Mapped[int] = mapped_column(default=0)
     interruptions: Mapped[int] = mapped_column(default=0)

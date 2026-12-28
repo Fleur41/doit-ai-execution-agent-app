@@ -116,7 +116,7 @@ class RestoreService:
                 interruptions=[FocusInterruption(**i.model_dump()) for i in s.interruptions],
                 **s.model_dump(include={
                     "created_at", "planned_minutes", "break_minutes", "started_at", "paused_seconds",
-                    "focused_seconds",
+                    "focused_seconds", "break_seconds",
                 }),
             ))
         self._count("focus sessions", sessions, b.focus_sessions)

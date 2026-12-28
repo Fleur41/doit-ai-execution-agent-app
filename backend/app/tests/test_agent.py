@@ -184,7 +184,7 @@ def test_unknown_tool_and_call_limit(client, sarvam, db):
     sarvam.replies = [tool("run_sql", {"q": "DROP TABLE users"})] + [tool("list_tasks", {})] * 20
     send(client, "loop")
     assert db.query(AgentExecution).count() == 9  # ten calls in total, the unknown one is not recorded
-    assert len(sarvam.requests) == 7 and "tools" not in sarvam.body()
+    assert len(sarvam.requests) == 11 and "tools" not in sarvam.body()
 
 
 def test_auto_tools_really_execute(client, sarvam, add_task):

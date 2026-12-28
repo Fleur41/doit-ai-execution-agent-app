@@ -50,6 +50,8 @@ class PreferencesOut(ApiModel):
     work_end: time
     focus_minutes: int
     break_minutes: int
+    long_break_minutes: int
+    auto_rounds: bool
     voice_replies: bool
     reminders_enabled: bool
     max_daily_reminders: int
@@ -80,6 +82,8 @@ class PreferencesIn(StrictInput):
     work_end: time | None = None
     focus_minutes: int | None = Field(None, ge=5, le=180)
     break_minutes: int | None = Field(None, ge=0, le=60)
+    long_break_minutes: int | None = Field(None, ge=0, le=60)
+    auto_rounds: bool | None = None
     voice_replies: bool | None = None
     reminders_enabled: bool | None = None
     max_daily_reminders: int | None = Field(None, ge=0, le=50)

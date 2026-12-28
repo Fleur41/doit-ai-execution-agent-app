@@ -108,6 +108,7 @@ class SavedFocus(Row):
     paused_seconds: Count = 0
     ended_at: Moment | None = None
     focused_seconds: Count = 0
+    break_seconds: Count = 0
     interruptions: list[SavedInterruption] = []
 
 
@@ -116,6 +117,7 @@ class SavedDay(Saved):
     tasks_completed: Count
     tasks_planned: Count
     focus_seconds: Count
+    break_seconds: Count = 0
     focus_sessions: Count
     interruptions: Count
 

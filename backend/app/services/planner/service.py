@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session, aliased
 from app.core.clock import day_bounds, local_day, round_up, utcnow, zone
 from app.core.errors import AppError, Conflict
 from app.models import DailyPlan, FocusSession, ScheduledTask, Task, User
-from app.models.enums import OPEN_STATUSES, BlockKind, BlockStatus, FocusStatus, PlanStatus, TaskSource
+from app.models.enums import OPEN_STATUSES, BlockKind, BlockStatus, FocusStatus, PlanStatus, TaskSource, TaskStatus
 from app.repositories.base import get_owned
 from app.repositories.tasks import TaskRepository
 from app.schemas.planner import BusyTime, TaskDraft
@@ -61,6 +61,35 @@ class PlannerService:
         )
         due = Counter(local_day(self.user, at) for at in deadlines if at)
         return [{"day": d, "planned": planned.get(d, 0), "due": due[d]} for d in sorted(planned.keys() | due.keys())]
+
+    def week(self, start: date) -> list[dict]:
+        """Seven days side by side: what is planned on each, and what is due."""
+        self.detect_missed()
+        days = [start + timedelta(days=n) for n in range(7)]
+        plans = {
+            p.plan_date: p for p in self.db.scalars(
+                select(DailyPlan).where(
+                    DailyPlan.user_id == self.user.id, DailyPlan.status == PlanStatus.active,
+                    DailyPlan.plan_date.between(days[0], days[-1]),
+                )
+            )
+        }
+        due: dict[date, list[Task]] = {}
+        tasks = self.db.scalars(
+            select(Task).where(
+                Task.user_id == self.user.id, Task.status != TaskStatus.cancelled,
+                Task.deadline >= day_bounds(self.user, days[0])[0], Task.deadline < day_bounds(self.user, days[-1])[1],
+            ).order_by(Task.deadline, Task.id)
+        )
+        for task in tasks:
+            due.setdefault(local_day(self.user, task.deadline), []).append(task)
+        return [
+            {
+                "day": d, "due": due.get(d, []),
+                "blocks": [b for b in plans[d].blocks if b.kind == BlockKind.task] if d in plans else [],
+            }
+            for d in days
+        ]
 
     def unrecovered(self) -> Sequence[ScheduledTask]:
         """Missed blocks from the last week whose task is still open and has no future slot."""

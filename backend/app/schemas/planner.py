@@ -73,6 +73,20 @@ class DayMark(ApiModel):
     due: int  # open tasks with their deadline on this day
 
 
+class DueOut(ApiModel):
+    id: uuid.UUID
+    title: str
+    status: str
+    priority: str
+    deadline: datetime
+
+
+class WeekDay(ApiModel):
+    day: date
+    blocks: list[BlockOut]  # without the breaks
+    due: list[DueOut]
+
+
 class PlanDay(ApiModel):
     day: date
     active: PlanOut | None
