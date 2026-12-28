@@ -28,12 +28,14 @@ from app.schemas.tasks import TaskCreate, TaskOut, TaskUpdate
 from app.services.ai.doer import TaskDoer, blanks
 from app.services.ai.goal_planner import GoalPlanner, tidy
 from app.services.commitments.service import CommitmentService
+from app.services.documents.reader import passages
 from app.services.focus.service import FocusService
 from app.services.google.client import GoogleService, is_email
 from app.services.planner.engine import Schedule
 from app.services.planner.service import PlannerService
 from app.services.productivity.service import ProductivityService
 from app.services.projects.service import ProjectService
+from app.services.research.service import research
 from app.services.sarvam.client import SarvamService
 from app.services.tasks.service import TaskService
 
@@ -46,6 +48,7 @@ class Context:
     calendar: list[CalendarEvent] | None = None  # None: the user has not connected a calendar
     approval: ApproveIn = field(default_factory=ApproveIn)
     execution_id: uuid.UUID | None = None
+    document: str = ""  # the text of the file that this conversation is about
     last_work: str = ""  # the latest text written in this conversation, so that it can be revised
 
     @cached_property
@@ -138,6 +141,18 @@ class DoWorkArgs(StrictInput):
     )
     task_id: uuid.UUID | None = Field(None, description="The task this is for, if it is on their list")
     may_ask: bool = Field(True, description="False once they answered your questions or told you to just write it")
+
+
+class ResearchArgs(StrictInput):
+    topic: str = Field(min_length=3, max_length=1000, description="What they want to know, as a full question")
+    searches: list[Title] = Field(
+        min_length=1, max_length=3,
+        description="One to three short searches, two to five words each, such as names and key terms. In English",
+    )
+
+
+class DocumentArgs(StrictInput):
+    words: str = Field(min_length=2, max_length=300, description="Words to look for, in the language of the document")
 
 
 class SendTextArgs(StrictInput):
@@ -609,6 +624,20 @@ def _do_work(ctx: Context, a: DoWorkArgs) -> dict[str, Any]:
     return {"text": work.text, "task_id": str(a.task_id) if a.task_id else None}
 
 
+def _research(ctx: Context, a: ResearchArgs) -> dict[str, Any]:
+    ctx.db.commit()  # never hold a transaction open while waiting for a website or the model
+    found = research(ctx.sarvam, ctx.user, a.topic, a.searches)
+    ctx.last_work = found["text"]
+    return found
+
+
+def _read_document(ctx: Context, a: DocumentArgs) -> dict[str, Any]:
+    if not ctx.document:
+        raise AppError("There is no document in this conversation. They can add one with the paper clip.")
+    found = passages(ctx.document, a.words)
+    return {"passages": found} if found else {"passages": "", "note": "Those words are not in it. Try others, or say so."}
+
+
 def _free_time(ctx: Context, a: FreeTimeArgs) -> dict[str, Any]:
     day = a.day or local_day(ctx.user)
     gaps = ctx.planner().free_time(day, a.minutes)
@@ -680,6 +709,10 @@ TOOLS: dict[str, Tool] = {
         Tool("complete_task", "Mark a task as done, only when the user says it is.", TaskRef, _complete),
         Tool("do_work", "Do the work itself: write or revise an email, message, notes, questions, summary, checklist.",
              DoWorkArgs, _do_work, feedback=_work_feedback),
+        Tool("research", "Look something up on the internet and write a short report with its sources.",
+             ResearchArgs, _research, feedback=_work_feedback),
+        Tool("read_document", "Find the passages about something in the document of this conversation.",
+             DocumentArgs, _read_document),
         Tool("send_text", "Text someone (SMS). They see the message and tap Send.",
              SendTextArgs, _propose_text, _on_device, SendTextArgs),
         Tool("send_email", "Email someone. They see the email and tap the button to send it.",

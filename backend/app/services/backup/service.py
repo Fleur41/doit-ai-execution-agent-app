@@ -10,7 +10,7 @@ from datetime import datetime
 from typing import Any
 
 from sqlalchemy import inspect, select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, undefer
 
 from app.core.clock import utcnow, zone
 from app.db.base import Entity
@@ -89,7 +89,7 @@ class BackupService:
 
     def _all[T: Entity](self, model: type[T]) -> Sequence[T]:
         mine = select(model).where(model.user_id == self.user.id)  # type: ignore[attr-defined]
-        return self.db.scalars(mine.order_by(model.created_at, model.id)).all()
+        return self.db.scalars(mine.options(undefer("*")).order_by(model.created_at, model.id)).all()
 
     def _csv(self, tasks: Sequence[Task], projects: dict[Any, str]) -> str:
         out = io.StringIO()

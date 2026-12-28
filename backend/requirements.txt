@@ -15,3 +15,4 @@ packaging  # imported by kombu's redis transport but not declared by it
 python-multipart>=0.0.12,<1
 tzdata
 sarvamai==0.1.52
+pypdf>=5,<7

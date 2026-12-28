@@ -40,11 +40,13 @@ from app.schemas.agent import ApproveIn, DecideIn, DraftEdit, ExecutionOut, Mess
 from app.schemas.common import Link
 from app.schemas.planner import TaskDraft
 from app.services.ai.basic_planner import basic_drafts, parse_minutes
+from app.services.ai.document import sum_up
 from app.services.ai.goal_planner import tidy
 from app.services.ai.links import save_page
 from app.services.ai.photo import InPhoto, read_photo
 from app.services.ai.promises import Promises, by_words, days_needed, find_promises, write_message
 from app.services.commitments.service import CommitmentService
+from app.services.documents.reader import read_document
 from app.services.google.client import merge
 from app.services.planner.service import PlannerService
 from app.services.projects.service import ProjectService
@@ -169,6 +171,26 @@ class ExecutionAgent:
             client_id, self.settings.sarvam_vision_model,
         )
 
+    def from_document(self, data: bytes, name: str, client_id: uuid.UUID) -> Message:
+        """Sums up a document and suggests what to do because of it. Its text stays with the conversation, for
+        questions about it. The file itself is not kept."""
+        if self._sent(client_id):
+            return self._earlier_reply(client_id)
+        self.db.commit()  # never hold a transaction open while waiting for the model
+        name = " ".join(name.replace("\0", "").split())[:200] or "Document"
+        text = read_document(data)
+        found = sum_up(self.sarvam, self.user, name, text)
+        reply, proposals = f"{found.title}\n\n{found.text}", []
+        if not found.whole:
+            reply += "\n\nIt is long, so this covers its first part. You can ask me about the rest."
+        if n := len(found.tasks):
+            reply += f"\n\nIt asks you to do {n} thing{'s' if n != 1 else ''}. Nothing is saved until you approve it."
+            self.ctx.calendar = self.ctx.google.events()
+            days = days_needed(found.tasks, self.user)
+            project = found.title if n > 1 else ""
+            proposals.append(("plan_goals", propose_drafts(self.ctx, found.tasks, None, days, project=project)))
+        return self._start_conversation(found.title, reply, proposals, client_id, question=name, document=(name, text))
+
     def from_link(self, url: str, client_id: uuid.UUID, title: str = "") -> Message:
         """A saved web page becomes one task, to read it or to do what it is about. It waits for approval."""
         if self._sent(client_id):
@@ -238,10 +260,12 @@ class ExecutionAgent:
 
     def _start_conversation(
         self, title: str, text: str, proposals: Sequence[tuple[str, Proposal]], client_id: uuid.UUID | None = None,
-        engine: str | None = None, question: str | None = None,
+        engine: str | None = None, question: str | None = None, document: tuple[str, str] | None = None,
     ) -> Message:
         """Suggestions that started with a button, a photo or a link rather than with a request."""
         conversation = Conversation(user_id=self.user.id, title=title[:80], updated_at=utcnow())
+        if document:
+            conversation.document_name, conversation.document = document
         self.db.add(conversation)
         self.db.flush()
         common = {"user_id": self.user.id, "conversation_id": conversation.id}
@@ -566,6 +590,11 @@ class ExecutionAgent:
             ],
             "earlier_suggestions": [{"what": e.summary, "outcome": e.status} for e in recent],
         }
+        stmt = select(Conversation.document_name, Conversation.document).where(Conversation.id == conversation_id)
+        name, document = self.db.execute(stmt).one()
+        if document:
+            self.ctx.document = document
+            snapshot["document"] = f"{name} (use read_document to answer questions about it)"
         self.ctx.last_work = self._last_work(conversation_id)
         if self.ctx.last_work:
             snapshot["last_text_you_wrote"] = f"{self.ctx.last_work[:80]}… (use do_work to change it)"
@@ -600,7 +629,7 @@ class ExecutionAgent:
             select(AgentExecution.result)
             .join(Message)
             .where(
-                Message.conversation_id == conversation_id, AgentExecution.tool == "do_work",
+                Message.conversation_id == conversation_id, AgentExecution.tool.in_(("do_work", "research")),
                 AgentExecution.status == ExecutionStatus.executed, AgentExecution.result.has_key("text"),
             )
             .order_by(AgentExecution.created_at.desc())

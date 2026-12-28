@@ -153,6 +153,8 @@ class SavedMessage(Saved):
 class SavedConversation(Row):
     updated_at: Moment
     title: _text(120)
+    document_name: _text(200) | None = None
+    document: Long | None = None
     messages: list[SavedMessage] = []
 
 

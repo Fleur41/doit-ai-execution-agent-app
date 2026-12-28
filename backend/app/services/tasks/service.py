@@ -177,7 +177,8 @@ class TaskService:
         if not task.repeat or not task.deadline or self._next(task):
             return
         same = (
-            "title", "description", "category", "priority", "source", "estimated_minutes", "project_id", "link", "starred",
+            "title", "description", "category", "priority", "source", "estimated_minutes", "project_id", "link",
+            "starred",
         )
         due = following(task.repeat, task.deadline, utcnow(), zone(self.user))
         copy = Task(

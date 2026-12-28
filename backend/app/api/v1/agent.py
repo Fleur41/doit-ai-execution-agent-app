@@ -23,6 +23,7 @@ from app.schemas.agent import (
 )
 from app.schemas.common import Page
 from app.services.ai.photo import MAX_PHOTO_BYTES
+from app.services.documents.reader import MAX_BYTES
 from app.services.sarvam.client import SarvamService, get_sarvam
 
 router = APIRouter(prefix="/agent", tags=["agent"])
@@ -46,6 +47,13 @@ def photo(agent: Agent, photo: Annotated[UploadFile, File()], client_id: Annotat
     """Suggests the tasks in a photo, in a new conversation. The photo is read once and not stored."""
     hit("agent", str(agent.user.id), 15)
     return agent.from_photo(photo.file.read(MAX_PHOTO_BYTES + 1), client_id)
+
+
+@router.post("/document", response_model=MessageOut)
+def document(agent: Agent, document: Annotated[UploadFile, File()], client_id: Annotated[uuid.UUID, Form()]):
+    """Sums up a PDF, Word or text file, in a new conversation. The file is read once and not stored, only its text."""
+    hit("agent", str(agent.user.id), 15)
+    return agent.from_document(document.file.read(MAX_BYTES + 1), document.filename or "", client_id)
 
 
 @router.post("/link", response_model=MessageOut)

@@ -15,6 +15,8 @@ class Conversation(Entity):
 
     user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
     title: Mapped[str] = mapped_column(String(120))
+    document_name: Mapped[str | None] = mapped_column(String(200))  # the file that the conversation is about
+    document: Mapped[str | None] = mapped_column(Text, deferred=True)  # its text, to answer questions about it
 
 
 class Message(Entity):

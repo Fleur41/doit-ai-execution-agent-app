@@ -34,6 +34,9 @@ class Settings(BaseSettings):
     google_client_id: str = ""
     google_client_secret: str = ""
 
+    # Brave Search, for research on the whole web. Empty: DOIT looks things up in Wikipedia.
+    search_api_key: str = ""
+
     agent_max_tool_calls: int = 10
     agent_history_messages: int = 12
 
