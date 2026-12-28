@@ -24,9 +24,13 @@ It runs as a web app and a native Android app, and is built on [Sarvam AI](https
 |---|---|
 | ![A suggestion for what to do next, today's plan and progress in the web app](docs/screenshots/web-today.png) | ![A month calendar beside the plan of the chosen day](docs/screenshots/web-planner-dark.png) |
 
+| Several changes, one confirmation | Week view |
+|---|---|
+| ![One request became three changes on a single card: a task to add, a meeting to move and a task to delete](docs/screenshots/web-one-confirmation.png) | ![Seven days side by side with planned work, deadlines and meetings, some with a Join button](docs/screenshots/web-week.png) |
+
 | Tasks | Progress |
 |---|---|
-| ![Tasks grouped by deadline, with filters for priority and category, some of them repeating](docs/screenshots/web-tasks.png) | ![Today's score compared with yesterday, and a line with the score of each day](docs/screenshots/web-progress.png) |
+| ![Tasks grouped by deadline, with icons, counts and filters, and circles for the days on which a repeating task was done](docs/screenshots/web-tasks.png) | ![Today's score compared with yesterday, and a line with the score of each day](docs/screenshots/web-progress.png) |
 
 | Search | Weekly review |
 |---|---|
@@ -42,10 +46,10 @@ It runs as a web app and a native Android app, and is built on [Sarvam AI](https
 <p align="center">
   <img src="docs/screenshots/android-live-words.png" width="250" alt="Words appearing on the screen while someone is still speaking">
   <img src="docs/screenshots/android-widget.png" width="250" alt="The home screen widget with the next task, a circle to finish it and a microphone">
-  <img src="docs/screenshots/android-repeat.png" width="250" alt="Choosing how often a task repeats, here every Monday and Thursday">
+  <img src="docs/screenshots/android-repeat.png" width="250" alt="A task with a reminder to choose and a repeat, here every Monday and Thursday">
 </p>
 <p align="center">
-  <img src="docs/screenshots/android-planner.png" width="250" alt="The day plan, with a line showing the present moment">
+  <img src="docs/screenshots/android-planner.png" width="250" alt="The day plan with meetings to join, and a line showing the present moment">
   <img src="docs/screenshots/android-tasks.png" width="250" alt="Tasks grouped by deadline, with search and filters, one of them for tasks in progress">
   <img src="docs/screenshots/android-progress.png" width="250" alt="Today's score compared with yesterday, and a line with the score of each day">
 </p>
@@ -53,6 +57,11 @@ It runs as a web app and a native Android app, and is built on [Sarvam AI](https
   <img src="docs/screenshots/android-search.png" width="250" alt="One word finds a project, tasks, a meeting and conversations">
   <img src="docs/screenshots/android-weekly-review.png" width="250" alt="The weekly review: finished tasks, slipped ones to plan again, and the days ahead">
   <img src="docs/screenshots/android-backup.png" width="250" alt="Settings, with buttons to save or restore a backup, change the password and delete the account">
+</p>
+<p align="center">
+  <img src="docs/screenshots/android-one-confirmation.png" width="250" alt="Three changes from one request on a single card, with a tick for each">
+  <img src="docs/screenshots/android-week.png" width="250" alt="The week in the planner, one column for each day">
+  <img src="docs/screenshots/android-capture.png" width="250" alt="Capture: every way to hand something to DOIT, such as a photo, a document or a question to research">
 </p>
 
 ## Why DOIT
