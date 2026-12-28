@@ -7,7 +7,7 @@ from app.api.deps import CurrentUser, Db, Limit, Offset
 from app.core.rate_limit import hit
 from app.models.enums import OPEN_STATUSES, Priority, TaskStatus
 from app.schemas.common import Page
-from app.schemas.tasks import DoTask, StepUpdate, TaskIn, TaskOut, TaskUpdate, TaskWork
+from app.schemas.tasks import DoTask, StepUpdate, TaskCounts, TaskIn, TaskOut, TaskUpdate, TaskWork
 from app.services.ai.doer import TaskDoer
 from app.services.planner.service import PlannerService
 from app.services.sarvam.client import SarvamService, get_sarvam
@@ -24,11 +24,11 @@ FILTERS = {
 def list_tasks(
     db: Db, user: CurrentUser, status: StatusFilter = "all",
     q: str | None = Query(None, max_length=100), priority: Priority | None = None,
-    category: str | None = Query(None, max_length=40), project_id: uuid.UUID | None = None,
+    category: str | None = Query(None, max_length=40), project_id: uuid.UUID | None = None, starred: bool = False,
     limit: Limit = 50, offset: Offset = 0,
 ):
     items, total = TaskService(db, user).repo.search(
-        statuses=FILTERS[status], query=q, priority=priority, category=category, project_id=project_id,
+        statuses=FILTERS[status], query=q, priority=priority, category=category, project_id=project_id, starred=starred,
         limit=limit, offset=offset,
     )
     return {"items": items, "total": total, "limit": limit, "offset": offset}
@@ -38,6 +38,11 @@ def list_tasks(
 def categories(db: Db, user: CurrentUser, status: StatusFilter = "all"):
     """The categories in use, most used first. "work" and "Work" are the same one."""
     return TaskService(db, user).repo.categories(FILTERS[status])
+
+
+@router.get("/counts", response_model=TaskCounts)
+def counts(db: Db, user: CurrentUser, project_id: uuid.UUID | None = None):
+    return TaskService(db, user).repo.counts(project_id)
 
 
 @router.get("/prioritized", response_model=list[TaskOut])

@@ -1,5 +1,5 @@
 import uuid
-from datetime import datetime
+from datetime import date, datetime
 from typing import Annotated, Any
 
 from pydantic import BeforeValidator, Field
@@ -35,6 +35,7 @@ class TaskCreate(StrictInput):
     project_id: uuid.UUID | None = Field(None, description="Only an id from `projects`")
     link: MaybeLink = Field(None, description="Only a web address that the user gave")
     repeat: Repeat = REPEAT
+    starred: bool = Field(False, description="Only if they ask to star it or mark it as a favourite")
 
 
 class TaskIn(TaskCreate):
@@ -59,6 +60,7 @@ class TaskUpdate(StrictInput):
     project_id: uuid.UUID | None = Field(None, description="Only an id from `projects`")
     link: MaybeLink = Field(None, description="Only a web address that the user gave")
     repeat: Repeat = REPEAT
+    starred: bool | None = None
 
 
 class StepUpdate(StrictInput):
@@ -95,6 +97,14 @@ class TaskOut(ApiModel):
     project_id: uuid.UUID | None
     link: str | None
     repeat: str | None
+    starred: bool
+    done_days: list[date]  # when a repeating task was finished before, oldest first
+
+
+class TaskCounts(ApiModel):
+    open: int
+    in_progress: int
+    completed: int
 
 
 class TaskWork(TaskOut):

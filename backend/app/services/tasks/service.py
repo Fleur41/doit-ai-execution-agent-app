@@ -15,6 +15,8 @@ from app.schemas.tasks import TaskCreate, TaskUpdate
 from app.services.productivity.service import ProductivityService
 from app.services.tasks.repeat import following, settle
 
+KEEP_DAYS = 14  # how many earlier times a repeating task remembers
+
 
 class TaskService:
     """Methods flush; callers that own the transaction pass commit=False."""
@@ -174,11 +176,14 @@ class TaskService:
         """The finished one stays as it is, so that it counts for its day. A fresh copy takes its place."""
         if not task.repeat or not task.deadline or self._next(task):
             return
-        same = ("title", "description", "category", "priority", "source", "estimated_minutes", "project_id", "link")
+        same = (
+            "title", "description", "category", "priority", "source", "estimated_minutes", "project_id", "link", "starred",
+        )
         due = following(task.repeat, task.deadline, utcnow(), zone(self.user))
         copy = Task(
             user_id=self.user.id, previous_id=task.id, status=TaskStatus.pending, repeat=task.repeat,
             deadline=due, remind_at=self._remind_again(task, due),
+            done_days=[*task.done_days, local_day(self.user).isoformat()][-KEEP_DAYS:],
             **{name: getattr(task, name) for name in same},
         )
         copy.steps = [TaskStep(position=s.position, title=s.title) for s in task.steps]

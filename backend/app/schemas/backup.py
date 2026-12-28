@@ -70,6 +70,8 @@ class SavedTask(Row):
     completed_at: Moment | None = None
     repeat: Repeat = None
     link: MaybeLink = None
+    starred: bool = False
+    done_days: list[Day] = Field([], max_length=100)
     output: Long = ""
     project_id: uuid.UUID | None = None
     previous_id: uuid.UUID | None = None

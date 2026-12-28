@@ -2,6 +2,7 @@ import uuid
 from datetime import datetime
 
 from sqlalchemy import CheckConstraint, Column, ForeignKey, Index, String, Table, Text, text
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.base import Base, Entity
@@ -44,6 +45,8 @@ class Task(Entity):
     repeat: Mapped[str | None] = mapped_column(String(32))  # see services/tasks/repeat.py
     # The one before it, when it repeats. Unique: finishing a task twice at once still brings back only one.
     previous_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("tasks.id", ondelete="SET NULL"), unique=True)
+    done_days: Mapped[list[str]] = mapped_column(JSONB, default=list, server_default="[]")  # of the ones before it
+    starred: Mapped[bool] = mapped_column(default=False, server_default="false")
     link: Mapped[str | None] = mapped_column(Text)  # the web page it is about
     output: Mapped[str] = mapped_column(Text, default="", server_default="")  # what DOIT wrote for this task
 

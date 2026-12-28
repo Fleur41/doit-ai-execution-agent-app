@@ -13,7 +13,8 @@ def finished(client, db, ago: int = 30, **start) -> dict:
     """A session that ran and ended `ago` seconds ago."""
     s = client.post(F, json=start).json()
     client.post(f"{F}/{s['id']}/finish", json={})
-    db.execute(update(FocusSession).where(FocusSession.id == s["id"]).values(ended_at=utcnow() - timedelta(seconds=ago)))
+    ended = utcnow() - timedelta(seconds=ago)
+    db.execute(update(FocusSession).where(FocusSession.id == s["id"]).values(ended_at=ended))
     db.commit()
     return s
 

@@ -27,7 +27,7 @@ class FocusSession(Entity):
     paused_at: Mapped[datetime | None]
     paused_seconds: Mapped[int] = mapped_column(default=0)
     ended_at: Mapped[datetime | None]
-    break_seconds: Mapped[int] = mapped_column(default=0, server_default="0")  # the break that was really taken after it
+    break_seconds: Mapped[int] = mapped_column(default=0, server_default="0")  # the break taken after it
     focused_seconds: Mapped[int] = mapped_column(default=0)  # final value, written when the session ends
 
     task: Mapped[Task | None] = relationship(lazy="selectin")

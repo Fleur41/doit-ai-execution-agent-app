@@ -24,6 +24,7 @@ class TaskRepository:
         priority: Priority | None = None,
         category: str | None = None,
         project_id: uuid.UUID | None = None,
+        starred: bool = False,
         due_before: datetime | None = None,
         limit: int = 50,
         offset: int = 0,
@@ -39,12 +40,25 @@ class TaskRepository:
             stmt = stmt.where(func.lower(Task.category) == func.lower(category))
         if project_id:
             stmt = stmt.where(Task.project_id == project_id)
+        if starred:
+            stmt = stmt.where(Task.starred)
         if due_before:
             stmt = stmt.where(Task.deadline <= due_before)
         total = self.db.scalar(select(func.count()).select_from(stmt.subquery())) or 0
         is_open = case((Task.status.in_(OPEN_STATUSES), 0), else_=1)
         order = (is_open, Task.completed_at.desc(), Task.deadline.asc().nulls_last(), _PRIORITY_ORDER, Task.id)
         return self.db.scalars(stmt.order_by(*order).limit(limit).offset(offset)).all(), total
+
+    def counts(self, project_id: uuid.UUID | None = None) -> dict[str, int]:
+        """For the tabs. What is in progress is also open."""
+        stmt = select(Task.status, func.count()).where(Task.user_id == self.user_id)
+        if project_id:
+            stmt = stmt.where(Task.project_id == project_id)
+        found = dict(self.db.execute(stmt.group_by(Task.status)).tuples().all())
+        return {
+            "open": sum(found.get(s, 0) for s in OPEN_STATUSES),
+            "in_progress": found.get(TaskStatus.in_progress, 0), "completed": found.get(TaskStatus.completed, 0),
+        }
 
     def categories(self, statuses: Sequence[TaskStatus] | None = None) -> Sequence[str]:
         name = func.lower(Task.category)

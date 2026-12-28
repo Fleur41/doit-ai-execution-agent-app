@@ -169,6 +169,7 @@ class RestoreService:
             fields = self._own(t, ids, "steps", "depends_on", "previous_id") | {
                 "project_id": projects.get(t.project_id) if t.project_id else None,
                 "completed_at": (t.completed_at or t.created_at) if done else None,
+                "done_days": [d.isoformat() for d in t.done_days],
                 # These two get their day from the deadline when a task is saved, so they are never stored.
                 "repeat": t.repeat if t.deadline and t.repeat not in ("weekly", "monthly") else None,
             }
