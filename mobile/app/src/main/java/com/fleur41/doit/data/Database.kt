@@ -18,6 +18,7 @@ import androidx.room.TypeConverter
 import androidx.room.TypeConverters
 import androidx.room.Upsert
 import java.time.Instant
+import java.time.LocalDate
 
 /** A task as this phone last saw it. `position` is its place in the server's order. */
 @Entity(tableName = "tasks", indices = [Index("done", "position")])
@@ -36,6 +37,9 @@ data class TaskRow(
     val description: String,
     val link: String?,
     val repeat: String?,
+    val remindAt: Instant?,
+    val starred: Boolean,
+    val doneDays: String, // dates with commas between them
 )
 
 @Entity(
@@ -49,6 +53,7 @@ data class TaskWithSteps(@Embedded val task: TaskRow, @Relation(parentColumn = "
         task.id, task.title, task.status, task.priority, task.estimatedMinutes, task.deadline,
         steps.sortedBy { it.position }.map { Step(it.id, it.title, it.isDone) }, task.output, task.category, projectId = task.projectId,
         description = task.description, link = task.link, repeat = task.repeat,
+        remindAt = task.remindAt, starred = task.starred, doneDays = task.doneDays.split(',').filter { it.isNotEmpty() }.map(LocalDate::parse),
     )
 }
 
@@ -85,7 +90,7 @@ interface TaskDao {
 
     @Transaction
     suspend fun add(tasks: List<Task>, from: Int) {
-        insertTasks(tasks.mapIndexed { i, t -> TaskRow(t.id, t.title, t.status, t.done, t.priority, t.estimatedMinutes, t.deadline, t.output, t.category, from + i, t.projectId, t.description, t.link, t.repeat) })
+        insertTasks(tasks.mapIndexed { i, t -> TaskRow(t.id, t.title, t.status, t.done, t.priority, t.estimatedMinutes, t.deadline, t.output, t.category, from + i, t.projectId, t.description, t.link, t.repeat, t.remindAt, t.starred, t.doneDays.joinToString(",")) })
         insertSteps(tasks.flatMap { t -> t.steps.mapIndexed { i, s -> StepRow(s.id, t.id, s.title, s.isDone, i) } })
     }
 
@@ -117,7 +122,7 @@ class Converters {
 }
 
 /** What the phone can show without a connection. The server has the original of everything in it. */
-@Database(entities = [TaskRow::class, StepRow::class, Snapshot::class], version = 5, exportSchema = false)
+@Database(entities = [TaskRow::class, StepRow::class, Snapshot::class], version = 6, exportSchema = false)
 @TypeConverters(Converters::class)
 abstract class DoitDatabase : RoomDatabase() {
     abstract fun tasks(): TaskDao

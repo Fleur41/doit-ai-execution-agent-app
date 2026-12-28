@@ -18,11 +18,14 @@ import com.fleur41.doit.data.GoogleStatus
 import com.fleur41.doit.data.PlanDay
 import com.fleur41.doit.data.Project
 import com.fleur41.doit.data.Recording
+import com.fleur41.doit.data.Reminder
 import com.fleur41.doit.data.Reminders
 import com.fleur41.doit.data.Session
 import com.fleur41.doit.data.Summary
 import com.fleur41.doit.data.Task
+import com.fleur41.doit.data.TaskCounts
 import com.fleur41.doit.data.User
+import com.fleur41.doit.data.WeekDay
 import com.fleur41.doit.data.body
 import com.fleur41.doit.data.firstWeekday
 import com.fleur41.doit.data.load
@@ -55,6 +58,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import java.time.Duration
 import java.time.Instant
 import java.time.LocalDate
 import java.time.YearMonth
@@ -117,7 +121,14 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     val calendar = MutableStateFlow<YearMonth?>(null)
     val marks = MutableStateFlow<Map<LocalDate, DayMark>>(emptyMap())
     val progressDays = MutableStateFlow(7)
-    val breakUntil = MutableStateFlow<Instant?>(null)
+
+    /** The session after which there is a break now, or was until a moment ago. */
+    val resting = MutableStateFlow<FocusSession?>(null)
+    private var rested: String? = null
+
+    /** The first day of the week that is open in the planner, or null while it shows a day or a month. */
+    val weekStart = MutableStateFlow<LocalDate?>(null)
+    val week = MutableStateFlow<List<WeekDay>?>(null)
     val briefing = MutableStateFlow<Briefing?>(null)
 
     val phone = Phone(app)
@@ -269,7 +280,9 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         plannerDay.value = null
         calendar.value = null
         marks.value = emptyMap()
-        breakUntil.value = null
+        resting.value = null
+        weekStart.value = null
+        week.value = null
         briefing.value = null
         google.value = null
         focusHistory.value = null
@@ -283,6 +296,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         if (google.value?.canSchedule != true) meetings.value = onPhone
         viewModelScope.launch { loadRecordings() }
         viewModelScope.launch { loadMarks() }
+        viewModelScope.launch { loadWeek() }
         viewModelScope.launch { loadGoogle(onPhone) } // on its own, so that a slow Google does not hold up the screens
         try {
             shared.outbox.flush() // first, or the answers would undo what is on the screen
@@ -326,6 +340,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         saved.save(SAVED_OWED, work.owed)
         saved.save(SAVED_PROJECTS, work.projects)
         shared.focusChanged(work.focus)
+        shared.alerts.remindOf(work.open.orEmpty())
         NextWidget.draw(shared)
         if (work.today != announced) Jobs.remindOf(getApplication(), work.today)
         announced = work.today
@@ -338,9 +353,9 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         try {
             val status = api.call { google() }
             google.value = status
-            // Both usually show the same calendar, so a meeting can be in each.
+            // Both usually show the same calendar, so a meeting can be in each. Google's is the one that DOIT can change.
             meetings.value = if (!status.canSchedule) onPhone
-            else (onPhone.orEmpty() + api.call { googleEvents() }).distinctBy { Triple(it.title, it.startsAt, it.endsAt) }.sortedBy { it.startsAt }
+            else (api.call { googleEvents() } + onPhone.orEmpty()).distinctBy { Triple(it.title, it.startsAt, it.endsAt) }.sortedBy { it.startsAt }
         } catch (_: ApiException) {
             meetings.value = onPhone // refresh() reports connection problems
         }
@@ -392,6 +407,10 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     suspend fun loadFocusHistory() {
         try {
             focusHistory.value = api.call { focusSessions(10) }.items
+            // A session that ended through its notification or on the web has a break too.
+            val last = focusHistory.value?.firstOrNull() ?: return
+            val end = last.breakEnd ?: return
+            if (resting.value == null && last.breakSeconds == 0 && last.id != rested && end > Instant.now()) resting.value = last
         } catch (_: ApiException) {
             // refresh() reports connection problems
         }
@@ -479,6 +498,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
             )
         }
         NextWidget.draw(shared)
+        shared.alerts.remindOf(open)
         notify("Saved on this phone. DOIT sends it when there is a connection.")
     }
 
@@ -498,7 +518,39 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         reload()
     }
 
+    /** For the tabs above the tasks. Null without a connection. */
+    suspend fun taskCounts(project: String?): TaskCounts? = try {
+        api.call { counts(project) }
+    } catch (_: ApiException) {
+        null
+    }
+
+    fun openWeek(start: LocalDate?) {
+        calendar.value = null
+        weekStart.value = start
+        viewModelScope.launch { loadWeek() }
+    }
+
+    private suspend fun loadWeek() {
+        val start = weekStart.value ?: return
+        try {
+            val days = api.call { plannerWeek(start) }
+            if (weekStart.value == start) week.value = days
+        } catch (e: ApiException) {
+            if (week.value?.firstOrNull()?.day != start) notify(e.message.orEmpty())
+        }
+    }
+
+    /** Hides a reminder until later. This phone rings by itself, because the server is only asked every quarter of an hour. */
+    fun snooze(reminder: Reminder, until: Instant) = change({ snooze(reminder.id, body("until" to until)) }) {
+        shared.alerts.dismiss(reminder)
+        if (reminder.taskId != null) shared.alerts.snooze(reminder.taskId, reminder.title, until)
+    }
+
+    fun remove(reminder: Reminder) = change({ removeReminder(reminder.id) }) { shared.alerts.dismiss(reminder) }
+
     fun openMonth(month: YearMonth?) {
+        weekStart.value = null
         calendar.value = month
         viewModelScope.launch { loadMarks() }
     }
@@ -522,10 +574,26 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     /** Lengths that are left out are taken from the settings. */
     fun startFocus(taskId: String?, minutes: Int? = null, breakMinutes: Int? = null, then: () -> Unit = {}) {
         change({ startFocus(body("task_id" to taskId, "minutes" to minutes, "break_minutes" to breakMinutes)) }) { session ->
-            breakUntil.value = null
+            resting.value = null
             _work.update { it.copy(focus = session) }
             then()
         }
+    }
+
+    /** The break is over or was skipped. How long it took goes to the statistics. */
+    fun endBreak(leave: Boolean = true) {
+        val session = resting.value ?: return
+        val planned = session.breakMinutes * 60L
+        val left = Duration.between(Instant.now(), session.breakEnd ?: Instant.now()).seconds.coerceAtLeast(0)
+        if (rested != session.id) viewModelScope.launch {
+            try {
+                api.call { changeFocus(session.id, "break", body("seconds" to (planned - left).coerceIn(1, planned))) }
+            } catch (_: ApiException) {
+                // only a number in the statistics
+            }
+        }
+        rested = session.id
+        if (leave) resting.value = null
     }
 
     fun tellMeHowIAmDoing() = change({ briefing() }) {

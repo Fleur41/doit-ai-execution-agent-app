@@ -112,7 +112,7 @@ class MainActivity : ComponentActivity() {
         intent.getStringExtra(SCREEN)?.takeIf(SCREENS::contains)?.let { app.wanted.value = it }
         // Opening DOIT again from the recent apps repeats the last intent.
         if (intent.action == Intent.ACTION_SEND && intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0) {
-            if (intent.type == "text/plain") {
+            if (intent.type == "text/plain" && intent.hasExtra(Intent.EXTRA_TEXT)) {
                 val page = pageIn(intent.getStringExtra(Intent.EXTRA_TEXT).orEmpty(), intent.getStringExtra(Intent.EXTRA_SUBJECT).orEmpty())
                 if (page == null) return app.notify("There is no web address in that text.")
                 app.chat.page.value = page
@@ -120,9 +120,10 @@ class MainActivity : ComponentActivity() {
                 return
             }
             val file = IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java) ?: return
-            val photo = intent.type.orEmpty().startsWith("image/")
-            if (photo) app.chat.show(file) else app.choose(file)
-            app.wanted.value = if (photo) "assistant" else "meetings"
+            val type = intent.type.orEmpty()
+            val sound = type.startsWith("audio/") || type == "application/ogg"
+            if (type.startsWith("image/")) app.chat.show(file) else if (sound) app.choose(file) else app.chat.showPaper(file)
+            app.wanted.value = if (sound) "meetings" else "assistant"
         }
     }
 

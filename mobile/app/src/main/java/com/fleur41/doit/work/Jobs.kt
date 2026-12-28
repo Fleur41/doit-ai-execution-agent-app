@@ -100,15 +100,19 @@ data class Sending(val running: Boolean = false, val waiting: Boolean = false, v
 internal fun upcoming(plan: PlanDay?, now: Instant): List<Block> = plan?.active?.blocks.orEmpty()
     .filter { !it.isBreak && it.id != null && it.status == BlockStatus.Scheduled && it.startsAt.minus(AHEAD) > now }
 
+private val NEAR: Duration = Duration.ofMinutes(5)
+
 /**
  * Reminders to show as notifications: unread, not shown before, and still of use. The phone announces tasks from the plan it
- * knows by itself and on time, so the server's version of those is left out.
+ * knows by itself and on time, so the server's version of those is left out. The same goes for what was `reminded` of here.
  */
-internal fun toAnnounce(all: List<Reminder>, since: Instant, now: Instant, known: PlanDay?): List<Reminder> {
+internal fun toAnnounce(all: List<Reminder>, since: Instant, now: Instant, known: PlanDay?, reminded: Map<String, Instant> = emptyMap()): List<Reminder> {
     val planned = known?.active?.blocks.orEmpty().mapNotNull { it.taskId }.toSet()
     return all.filter { r ->
         val stale = r.kind == "upcoming" && (r.taskId in planned || r.createdAt < now.minus(Duration.ofMinutes(10)))
-        r.readAt == null && r.createdAt > since && !stale
+        // One that was snoozed keeps its kind, but comes back at about the moment when this phone rang.
+        val rang = reminded[r.taskId]?.let { it > r.createdAt.minus(NEAR) && (r.kind == "asked" || it < r.createdAt.plus(NEAR)) } == true
+        r.readAt == null && r.createdAt > since && !stale && !rang
     }.sortedBy { it.createdAt }
 }
 
@@ -122,12 +126,13 @@ class CheckWorker(context: Context, parameters: WorkerParameters) : CoroutineWor
             val known = saved.load<PlanDay>(SAVED_TODAY)
             val reminders = app.api.call { reminders() }.items
             val now = Instant.now()
-            app.alerts.reminders(toAnnounce(reminders, app.settings.announcedUntil() ?: now, now, known))
+            app.alerts.reminders(toAnnounce(reminders, app.settings.announcedUntil() ?: now, now, known, app.settings.reminded()))
             app.settings.setAnnouncedUntil(reminders.maxOfOrNull { it.createdAt } ?: now)
             val today = app.api.call { planDay() }
             saved.save(SAVED_TODAY, today)
             saved.save(SAVED_NEXT, app.api.call { prioritized() }.firstOrNull())
             NextWidget.draw(app)
+            app.alerts.remindOf(app.tasks.refresh()) // Android forgets alarms when the phone restarts
             Jobs.remindOf(applicationContext, today)
             Result.success()
         } catch (e: ApiException) {

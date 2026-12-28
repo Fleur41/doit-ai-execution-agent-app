@@ -35,6 +35,7 @@ import com.fleur41.doit.data.clockTime
 import com.fleur41.doit.data.firstWeekday
 import com.fleur41.doit.data.monthGrid
 import com.fleur41.doit.data.show
+import java.time.Instant
 import java.time.LocalDate
 import java.time.YearMonth
 import java.time.ZoneId
@@ -114,14 +115,15 @@ fun AlsoOn(app: AppModel, work: Work, day: LocalDate, zone: ZoneId) {
     val due = work.open.orEmpty().filter { it.deadline?.atZone(zone)?.toLocalDate() == day }
     if (met.isEmpty() && due.isEmpty()) return
     Panel {
-        for (m in met) Entry(Palette.Blue, if (m.allDay) "All day" else clockTime(m.startsAt, zone), m.title)
+        for (m in met) Entry(Palette.Blue, if (m.allDay) "All day" else clockTime(m.startsAt, zone), m.title) { if (m.endsAt > Instant.now()) JoinButton(app, m.link, m.title) }
         for (t in due) Entry(Palette.Orange, "Due ${clockTime(t.deadline!!, zone)}", t.title)
     }
 }
 
 @Composable
-private fun Entry(color: Color, time: String, title: String) = Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+private fun Entry(color: Color, time: String, title: String, action: @Composable () -> Unit = {}) = Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
     Dot(color)
     Txt(time, Modifier.width(92.dp), 13, color = Palette.Muted)
     Txt(title, Modifier.weight(1f), weight = FontWeight.SemiBold)
+    action()
 }

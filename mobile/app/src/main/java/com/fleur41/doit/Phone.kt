@@ -22,6 +22,7 @@ import android.telephony.SmsManager
 import android.telephony.TelephonyManager
 import com.fleur41.doit.data.ApiException
 import com.fleur41.doit.data.CalendarEvent
+import com.fleur41.doit.data.joinLink
 import com.fleur41.doit.data.Preview
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
@@ -74,7 +75,7 @@ class Phone(private val context: Context) {
         val range = Instances.CONTENT_URI.buildUpon()
         ContentUris.appendId(range, from.toEpochMilli())
         ContentUris.appendId(range, from.plus(Duration.ofDays(CALENDAR_DAYS)).toEpochMilli())
-        val fields = arrayOf(Instances.TITLE, Instances.BEGIN, Instances.END, Instances.ALL_DAY, Instances.EVENT_LOCATION)
+        val fields = arrayOf(Instances.TITLE, Instances.BEGIN, Instances.END, Instances.ALL_DAY, Instances.EVENT_LOCATION, Instances.DESCRIPTION)
         val shown = "${Calendars.VISIBLE} = 1 AND ${Instances.SELF_ATTENDEE_STATUS} != ${CalendarContract.Attendees.ATTENDEE_STATUS_DECLINED}"
         val events = mutableListOf<CalendarEvent>()
         runCatching {
@@ -86,7 +87,7 @@ class Phone(private val context: Context) {
                         if (allDay) it.atZone(ZoneOffset.UTC).toLocalDate().atStartOfDay(zone).toInstant() else it
                     }
                     val title = row.getString(0).orEmpty().trim().take(200).ifEmpty { "Busy" }
-                    events += CalendarEvent(title, time(1), time(2), row.getString(4).orEmpty().trim().take(200), allDay)
+                    events += CalendarEvent(title, time(1), time(2), row.getString(4).orEmpty().trim().take(200), allDay, link = joinLink("${row.getString(4)} ${row.getString(5)}"))
                 }
             }
         }

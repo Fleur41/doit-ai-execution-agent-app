@@ -8,12 +8,15 @@ import com.fleur41.doit.data.Conversation
 import com.fleur41.doit.data.Execution
 import com.fleur41.doit.data.ExecutionStatus
 import com.fleur41.doit.data.Message
+import com.fleur41.doit.data.NoPaper
 import com.fleur41.doit.data.NoPhoto
+import com.fleur41.doit.data.Paper
 import com.fleur41.doit.data.Photo
 import com.fleur41.doit.data.Preview
 import com.fleur41.doit.data.TaskDraft
 import com.fleur41.doit.data.WebPage
 import com.fleur41.doit.data.body
+import com.fleur41.doit.data.openPaper
 import com.fleur41.doit.data.openPhoto
 import com.fleur41.doit.data.takenPhoto
 import com.fleur41.doit.voice.LiveWords
@@ -29,8 +32,8 @@ import java.io.File
 import java.time.Instant
 import java.util.UUID
 
-/** `spokenIn` is set when the message was spoken: the reply is then read out in the same language. A `photo` or a `page` is sent instead of the text. */
-data class Outgoing(val text: String, val spokenIn: String?, val photo: Photo? = null, val page: WebPage? = null, val id: String = UUID.randomUUID().toString())
+/** `spokenIn` is set when the message was spoken: the reply is then read out in the same language. A `photo`, `page` or `paper` is sent instead of the text. */
+data class Outgoing(val text: String, val spokenIn: String?, val photo: Photo? = null, val page: WebPage? = null, val paper: Paper? = null, val id: String = UUID.randomUUID().toString())
 
 data class ChatState(
     val conversation: String? = null,
@@ -61,8 +64,8 @@ fun ChatState.withEarlier(before: String, page: List<Message>): ChatState {
     return copy(messages = new + messages, more = new.size == MESSAGES, loadingEarlier = false)
 }
 
-/** How another screen starts a conversation: with the first words written, by listening at once, or with a photo. */
-data class Opening(val text: String = "", val listen: Boolean = false, val photo: Boolean = false)
+/** How another screen starts a conversation: with the first words written, by listening at once, or with a photo or a document. */
+data class Opening(val text: String = "", val listen: Boolean = false, val photo: Boolean = false, val paper: Boolean = false)
 
 /** What people often ask next. Nothing while something waits for a decision, because that comes first. */
 fun followUps(messages: List<Message>): List<String> {
@@ -123,6 +126,30 @@ class Chat(private val context: Context, private val app: AppModel, private val 
         work?.cancel()
         _state.value = ChatState()
         deliver(Outgoing(chosen.url, null, page = chosen))
+    }
+
+    /** A document, which is also only sent after a look at its name. */
+    val paper = MutableStateFlow<Paper?>(null)
+
+    fun showPaper(uri: Uri) {
+        scope.launch {
+            try {
+                paper.value = openPaper(context, uri)
+            } catch (e: NoPaper) {
+                app.notify(e.message.orEmpty())
+            }
+        }
+    }
+
+    /** Its summary and what to do because of it arrive in a new conversation, where the user can ask about it. */
+    fun sendPaper() {
+        val chosen = paper.value ?: return
+        if (_state.value.waiting) return
+        paper.value = null
+        app.speaker.stop()
+        work?.cancel()
+        _state.value = ChatState()
+        deliver(Outgoing(chosen.name, null, paper = chosen))
     }
 
     /** Its tasks arrive in a new conversation. */
@@ -210,6 +237,7 @@ class Chat(private val context: Context, private val app: AppModel, private val 
         work = scope.launch {
             try {
                 val reply = if (message.photo != null) app.api.sendPhoto(message.photo, message.id)
+                else if (message.paper != null) app.api.sendPaper(message.paper, message.id)
                 else if (message.page != null) app.api.call { sendLink(body("url" to message.page.url, "title" to message.page.title, "client_id" to message.id)) }
                 else {
                     val fields = body("content" to message.text, "conversation_id" to _state.value.conversation, "client_id" to message.id,
@@ -250,6 +278,10 @@ class Chat(private val context: Context, private val app: AppModel, private val 
 
     fun decide(execution: Execution, approve: Boolean) =
         app.change({ if (approve) approve(execution.id) else reject(execution.id) }, ::replace)
+
+    /** One confirmation for several suggestions. */
+    fun decideTogether(approve: List<Execution>, reject: List<Execution>) =
+        app.change({ decide(body("approve" to approve.map { it.id }, "reject" to reject.map { it.id })) }) { it.forEach(::replace) }
 
     fun sendText(e: Execution, number: String, message: String) = act(e) {
         if (app.phone.canText && app.phone.may(Manifest.permission.SEND_SMS)) app.phone.sendText(number, message)

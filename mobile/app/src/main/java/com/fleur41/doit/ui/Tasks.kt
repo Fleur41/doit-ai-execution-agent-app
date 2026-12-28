@@ -1,5 +1,6 @@
 package com.fleur41.doit.ui
 
+import android.text.format.DateFormat
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.animation.core.animateFloatAsState
@@ -55,8 +56,14 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Folder
+import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Star
+import androidx.compose.material.icons.rounded.StarBorder
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.TimePicker
+import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.runtime.Composable
@@ -68,6 +75,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -85,6 +94,8 @@ import com.fleur41.doit.data.code
 import com.fleur41.doit.data.repeatLabel
 import com.fleur41.doit.data.pageIn
 import com.fleur41.doit.data.Task
+import com.fleur41.doit.data.TaskCounts
+import com.fleur41.doit.data.kind
 import com.fleur41.doit.data.User
 import com.fleur41.doit.data.at
 import com.fleur41.doit.data.after
@@ -95,11 +106,12 @@ import com.fleur41.doit.data.dueLabel
 import com.fleur41.doit.data.duration
 import java.time.DayOfWeek
 import java.time.Instant
+import java.time.LocalDate
 import java.time.ZoneId
 import java.util.Locale
 
 /** What the list shows. Started tasks are also among the open ones. */
-private enum class Show { Open, Started, Done }
+private enum class Show { Open, Started, Starred, Done }
 
 /** All tasks, or with `projectId` those of one project. */
 @Composable
@@ -113,12 +125,14 @@ fun Tasks(app: AppModel, user: User, busy: Boolean, projectId: String? = null, o
     var category by rememberSaveable { mutableStateOf<String?>(null) }
     var categories by remember { mutableStateOf(emptyList<String>()) }
     val work by app.work.collectAsState()
+    var counts by remember { mutableStateOf<TaskCounts?>(null) }
+    LaunchedEffect(work.savedAt) { app.taskCounts(projectId)?.let { counts = it } }
     LaunchedEffect(show, work.savedAt) { categories = app.tasks.categories(done, started) }
     LaunchedEffect(typed) {
         if (typed.isNotBlank()) delay(300) // asks once someone stops typing, not after every letter
         query = typed.trim()
     }
-    val filter = TaskFilter(done, query, priority, category, started, projectId)
+    val filter = TaskFilter(done, query, priority, category, started, projectId, show == Show.Starred)
     val project = work.projects.find { it.id == projectId }
     var editing by rememberSaveable { mutableStateOf(false) }
     if (editing && project != null) ProjectSheet(app, user, project, busy, { editing = false }, { onBack?.invoke() })
@@ -131,7 +145,10 @@ fun Tasks(app: AppModel, user: User, busy: Boolean, projectId: String? = null, o
         Unsent(app)
         if (project != null) ProjectProgress(project, app.zone(user), rememberNow(60_000))
         SearchBox("Search tasks", typed) { typed = it }
-        Choice(listOf(Show.Open to "To do", Show.Started to "In progress", Show.Done to "Done"), show) { show = it }
+        fun named(name: String, count: Int?) = if (count == null) name else "$name $count"
+        Choice(
+            listOf(Show.Open to named("To do", counts?.open), Show.Started to named("In progress", counts?.started), Show.Starred to "Starred", Show.Done to named("Done", counts?.completed)), show,
+        ) { show = it }
         Chips(Priority.entries.reversed(), priority, { it.name }, { it.color }) { priority = it }
         val shown = (categories + listOfNotNull(category)).distinct() // the chosen one stays, so it can be switched off
         if (shown.size > 1 || category != null) Chips(shown, category, { it.replaceFirstChar(Char::uppercase) }) { category = it }
@@ -148,6 +165,7 @@ fun Tasks(app: AppModel, user: User, busy: Boolean, projectId: String? = null, o
             TaskList(
                 found, remember(filter) { LazyListState() }, when (filter) {
                     TaskFilter(false, started = true) -> "Nothing in progress. Start a focus session on a task and it appears here."
+                    TaskFilter(false, starred = true) -> "No starred tasks. Open a task's details to give it a star."
                     TaskFilter(false, project = projectId) -> "No open tasks in this project."
                     else -> "No tasks match."
                 }, ((if (found.itemCount == 0) first else more) as? LoadState.Error)?.error?.message,
@@ -242,7 +260,11 @@ fun TaskCard(app: AppModel, t: Task, project: Project?, zone: ZoneId, busy: Bool
             Modifier.weight(1f).clickable(onClickLabel = if (expanded) "Hide details" else "Show details") { expanded = !expanded },
             Arrangement.spacedBy(6.dp),
         ) {
-            Txt(t.title, weight = FontWeight.SemiBold, color = if (t.done) Palette.Muted else Palette.Text, style = if (t.done) Struck else TextStyle.Default)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Icon(t.kind.icon, null, Modifier.padding(top = 2.dp).size(18.dp), Palette.Lilac)
+                Txt(t.title, Modifier.weight(1f, fill = false), weight = FontWeight.SemiBold, color = if (t.done) Palette.Muted else Palette.Text, style = if (t.done) Struck else TextStyle.Default)
+                if (t.starred) Icon(Icons.Rounded.Star, "Starred", Modifier.padding(top = 2.dp).size(18.dp), Palette.Orange)
+            }
             FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp), itemVerticalAlignment = Alignment.CenterVertically) {
                 if (!t.done) Box(Modifier.background(t.priority.color.copy(alpha = 0.16f), CircleShape).padding(horizontal = 10.dp, vertical = 2.dp)) {
                     Txt(t.priority.name, size = 12, weight = FontWeight.SemiBold, color = t.priority.color)
@@ -256,7 +278,9 @@ fun TaskCard(app: AppModel, t: Task, project: Project?, zone: ZoneId, busy: Bool
                 Txt(project.name, size = 13, color = Palette.Muted)
             }
             found?.let { Txt(it, size = 13, color = Palette.Muted) }
+            if (t.remindAt != null && !t.done && t.remindAt > now) RemindLine(t.remindAt, zone)
             t.repeat?.let { RepeatLine(it) }
+            if (!t.done) LastDays(t, now.atZone(zone).toLocalDate())
             t.link?.let { PageLink(app, it) }
             if (t.steps.isNotEmpty() && !t.done) StepsBar(t.steps.count { it.isDone } / t.steps.size.toFloat())
         }
@@ -272,7 +296,13 @@ fun TaskCard(app: AppModel, t: Task, project: Project?, zone: ZoneId, busy: Bool
             Txt(s.title, size = 14, color = if (s.isDone) Palette.Muted else Palette.Text)
         }
         TaskWork(app, t, busy)
-        Btn("Edit task", { open("task?id=${t.id}") }, Modifier.fillMaxWidth(), Kind.Soft, Icons.Rounded.Edit, small = true)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Btn("Edit task", { open("task?id=${t.id}") }, Modifier.weight(1f), Kind.Soft, Icons.Rounded.Edit, small = true)
+            Btn(
+                if (t.starred) "Remove star" else "Star", { app.save(Change.edit(t.id, body("starred" to !t.starred))) }, Modifier.weight(1f), Kind.Soft,
+                if (t.starred) Icons.Rounded.StarBorder else Icons.Rounded.Star, enabled = !busy, small = true,
+            )
+        }
         if (t.repeat != null && !t.done) Btn("Skip this time", { app.change({ skipTask(t.id) }) }, Modifier.fillMaxWidth(), Kind.Ghost, enabled = !busy, small = true)
     }
 }
@@ -292,6 +322,58 @@ fun Unsent(app: AppModel) {
 fun RepeatLine(rule: String) = Row(horizontalArrangement = Arrangement.spacedBy(7.dp), verticalAlignment = Alignment.CenterVertically) {
     Icon(Icons.Rounded.Repeat, null, Modifier.size(15.dp), Palette.Muted)
     Txt(repeatLabel(rule), size = 13, color = Palette.Muted)
+}
+
+/** When the user asked to be reminded. */
+@Composable
+fun RemindLine(at: Instant, zone: ZoneId) = Row(horizontalArrangement = Arrangement.spacedBy(7.dp), verticalAlignment = Alignment.CenterVertically) {
+    Icon(Icons.Rounded.NotificationsActive, "Reminder", Modifier.size(15.dp), Palette.Muted)
+    Txt(dueLabel(at, zone), size = 13, color = Palette.Muted)
+}
+
+/** A circle for each of the last seven days, filled when the task was done. Only if it comes back at least weekly. */
+@Composable
+private fun LastDays(t: Task, today: LocalDate) {
+    if (t.repeat == null || t.doneDays.isEmpty() || t.repeat.startsWith("weeks") || t.repeat.startsWith("monthly")) return
+    val days = (6L downTo 0L).map(today::minusDays)
+    val count = days.count { it in t.doneDays }
+    Row(Modifier.padding(top = 2.dp).clearAndSetSemantics { contentDescription = "Done on $count of the last 7 days" }, Arrangement.spacedBy(5.dp)) {
+        for (day in days) Box(Modifier.size(12.dp).background(if (day in t.doneDays) Palette.Violet else Color.Transparent, CircleShape).border(1.dp, Palette.Violet, CircleShape))
+    }
+}
+
+/** A day and an exact time. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun RemindChoice(at: Instant?, zone: ZoneId, onChange: (Instant?) -> Unit) = Labelled("Remind me") {
+    var day by remember { mutableStateOf<LocalDate?>(null) }
+    var picking by remember { mutableStateOf(false) }
+    val set = at?.atZone(zone)
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Btn(if (at == null) "Choose a time" else dueLabel(at, zone), { picking = true }, Modifier.weight(1f), Kind.Soft, Icons.Rounded.NotificationsActive, small = true)
+        if (at != null) IconBtn(Icons.Rounded.Close, "No reminder") { onChange(null) }
+    }
+    if (at != null && at < Instant.now()) Txt("This has already passed.", size = 13, color = Palette.Muted)
+    if (picking) DayPicker(set?.toLocalDate() ?: LocalDate.now(zone), LocalDate.now(zone), { picking = false }) {
+        picking = false
+        day = it
+    }
+    day?.let { chosen ->
+        val start = set ?: Instant.now().plusSeconds(3600).atZone(zone)
+        val clock = rememberTimePickerState(start.hour, start.minute, DateFormat.is24HourFormat(LocalContext.current))
+        AlertDialog(
+            onDismissRequest = { day = null },
+            title = { Txt("What time?", size = 20, weight = FontWeight.Bold) },
+            text = { TimePicker(clock) },
+            confirmButton = {
+                Btn("Set reminder", {
+                    onChange(chosen.atTime(clock.hour, clock.minute).atZone(zone).toInstant())
+                    day = null
+                }, small = true)
+            },
+            dismissButton = { Btn("Cancel", { day = null }, kind = Kind.Ghost, small = true) },
+        )
+    }
 }
 
 /** `first` is the day to begin with when someone chooses days. */
@@ -357,7 +439,7 @@ fun rememberDueDates(user: User, zone: ZoneId, set: Instant?, vararg days: Int):
 /** What the form starts with, to tell what was changed in it. */
 private fun Task.fields() = body(
     "title" to title, "estimated_minutes" to estimatedMinutes, "priority" to priority.name.lowercase(), "deadline" to deadline, "category" to category,
-    "project_id" to projectId, "link" to link, "repeat" to repeat, "steps" to steps.map { it.title },
+    "remind_at" to remindAt, "project_id" to projectId, "link" to link, "repeat" to repeat, "steps" to steps.map { it.title },
 )
 
 @Composable
@@ -369,6 +451,7 @@ private fun TaskForm(app: AppModel, user: User, task: Task?, into: String?, busy
         var priority by rememberSaveable { mutableStateOf(task?.priority ?: Priority.Medium) }
         var category by rememberSaveable { mutableStateOf(task?.category ?: "General") }
         var deadline by rememberSaveable { mutableStateOf(task?.deadline) }
+        var remindAt by rememberSaveable { mutableStateOf(task?.remindAt) }
         var project by rememberSaveable { mutableStateOf(into) }
         val work by app.work.collectAsState()
         var steps by rememberSaveable { mutableStateOf(task?.steps.orEmpty().joinToString("\n") { it.title }) }
@@ -389,12 +472,13 @@ private fun TaskForm(app: AppModel, user: User, task: Task?, into: String?, busy
             Choice(dueDates, deadline) { deadline = it }
             deadline?.let { Txt("Due ${dueLabel(it, zone)}", size = 13, color = Palette.Muted) }
         }
+        RemindChoice(remindAt, zone) { remindAt = it }
         RepeatChoice(repeat, (deadline ?: Instant.now()).atZone(zone).dayOfWeek) { repeat = it }
         Field("Web page", link, { link = it.take(2000) }, hint = if (badLink) "Start with https://" else "Optional.", keyboard = KeyboardOptions(keyboardType = KeyboardType.Uri))
         Field("Steps", steps, { steps = it }, hint = "One per line. Optional.", lines = 4, keyboard = KeyboardOptions(KeyboardCapitalization.Sentences))
         Btn(if (task == null) "Add task" else "Save changes", {
             val fields = body(
-                "title" to title.trim(), "estimated_minutes" to minutes, "priority" to priority.name.lowercase(), "deadline" to deadline,
+                "title" to title.trim(), "estimated_minutes" to minutes, "priority" to priority.name.lowercase(), "deadline" to deadline, "remind_at" to remindAt,
                 "category" to category.trim().ifEmpty { "General" },
                 "project_id" to project, "link" to link.trim().ifEmpty { null }, "repeat" to repeat,
                 "steps" to steps.lines().map { it.trim() }.filter { it.isNotEmpty() }.take(12),

@@ -23,6 +23,9 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
+import androidx.compose.material.icons.rounded.Videocam
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import com.fleur41.doit.AppModel
 import com.fleur41.doit.data.siteOf
 
@@ -51,6 +54,13 @@ fun PageLink(app: AppModel, url: String) {
         Icon(Icons.AutoMirrored.Rounded.OpenInNew, null, Modifier.size(16.dp), Palette.Lilac)
         Txt(siteOf(url), size = 14, weight = FontWeight.SemiBold, color = Palette.Lilac)
     }
+}
+
+/** Opens the video call of a meeting. */
+@Composable
+fun JoinButton(app: AppModel, link: String, title: String) {
+    val context = LocalContext.current
+    if (link.startsWith("https://")) Btn("Join", { openPage(app, context, link) }, Modifier.semantics { contentDescription = "Join $title" }, Kind.Soft, Icons.Rounded.Videocam, small = true)
 }
 
 private fun openPage(app: AppModel, context: Context, url: String) = try {

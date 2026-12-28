@@ -17,6 +17,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.runtime.Composable
@@ -63,13 +64,14 @@ private val Digits = TextStyle(fontFeatureSettings = "tnum")
 
 @Composable
 fun Focus(app: AppModel, user: User, work: Work, busy: Boolean, onBack: () -> Unit) {
-    val rest by app.breakUntil.collectAsState()
+    val rest by app.resting.collectAsState()
     val session = work.focus
     val done = work.week?.today?.focusSessions ?: 0
+    LaunchedEffect(session == null) { if (session == null) app.loadFocusHistory() } // it may have ended elsewhere, with a break
     Page(if (session != null) "Focus timer" else if (rest != null) "Break" else "Focus", onBack) {
         when {
-            session != null -> Running(app, session, work.open?.find { it.id == session.taskId }, done, busy)
-            rest != null -> Break(app, rest!!, done)
+            session != null -> Running(app, session, user.preferences.autoRounds, work.open?.find { it.id == session.taskId }, done, busy)
+            rest != null -> Break(app, rest!!, user.preferences.autoRounds, done)
             work.today == null -> LoadingOr(work.error, app::reload)
             else -> Setup(app, user, work, done, busy)
         }
@@ -81,7 +83,7 @@ private fun Centered(content: @Composable () -> Unit) =
     Column(Modifier.fillMaxWidth().padding(top = 12.dp), Arrangement.spacedBy(22.dp), Alignment.CenterHorizontally) { content() }
 
 @Composable
-private fun Running(app: AppModel, s: FocusSession, task: Task?, done: Int, busy: Boolean) = Centered {
+private fun Running(app: AppModel, s: FocusSession, auto: Boolean, task: Task?, done: Int, busy: Boolean) = Centered {
     val left = s.remaining(rememberNow(500))
     val paused = s.pausedAt != null
     val over = left <= 0
@@ -93,8 +95,15 @@ private fun Running(app: AppModel, s: FocusSession, task: Task?, done: Int, busy
         onDispose { view.keepScreenOn = false }
     }
     fun act(action: String, vararg fields: Pair<String, Any?>) = app.change({ changeFocus(s.id, action, body(*fields)) })
-    fun finish(rest: Boolean, vararg fields: Pair<String, Any?>) = app.change({ changeFocus(s.id, "finish", body(*fields)) }) {
-        app.breakUntil.value = if (rest && s.breakMinutes > 0) Instant.now().plusSeconds(s.breakMinutes * 60L) else null
+    // Nothing is left to do on a finished task, so the next session is without it.
+    fun finish(vararg fields: Pair<String, Any?>) = app.change({ changeFocus(s.id, "finish", body(*fields)) }) { ended ->
+        app.resting.value = ended.takeIf { it.breakEnd != null }?.let { if (fields.any { f -> f.first == "complete_task" }) it.copy(taskId = null) else it }
+    }
+    var automatic by remember(s.id, s.startedAt) { mutableStateOf(false) }
+    LaunchedEffect(over, busy, automatic) {
+        if (!auto || !over || busy || automatic) return@LaunchedEffect
+        automatic = true // once only: without a connection, the buttons are still there
+        finish()
     }
 
     Title(s.taskTitle ?: "Focus session", size = 24, align = TextAlign.Center)
@@ -105,8 +114,9 @@ private fun Running(app: AppModel, s: FocusSession, task: Task?, done: Int, busy
     Sessions(done, "Session ${done + 1} today" + if (s.breakMinutes > 0) ", then a ${duration(s.breakMinutes)} break" else "", running = true)
     FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         if (!over) Btn(if (paused) "Resume" else "Pause", { act(if (paused) "resume" else "pause") }, kind = Kind.Soft, icon = if (paused) Icons.Rounded.PlayArrow else Icons.Rounded.Pause, enabled = !busy)
-        if (s.taskId != null) Btn("Task finished", { finish(true, "complete_task" to true) }, icon = Icons.Rounded.Check, enabled = !busy)
-        if (over || s.taskId == null) Btn(if (s.taskId != null) "Not finished yet" else "End session", { finish(true) }, kind = if (s.taskId != null) Kind.Soft else Kind.Primary, enabled = !busy)
+        if (!over) Btn("Start over", { act("restart") }, kind = Kind.Soft, icon = Icons.Rounded.RestartAlt, enabled = !busy)
+        if (s.taskId != null) Btn("Task finished", { finish("complete_task" to true) }, icon = Icons.Rounded.Check, enabled = !busy)
+        if (over || s.taskId == null) Btn(if (s.taskId != null) "Not finished yet" else "End session", { finish() }, kind = if (s.taskId != null) Kind.Soft else Kind.Primary, enabled = !busy)
     }
     if (task != null && task.steps.isNotEmpty()) CurrentTask(app, task, busy)
     if (!over) {
@@ -115,7 +125,7 @@ private fun Running(app: AppModel, s: FocusSession, task: Task?, done: Int, busy
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             for (reason in REASONS) Btn(reason, { act("interruptions", "reason" to reason) }, kind = Kind.Soft, small = true, enabled = !busy)
         }
-        Btn("Stop early", { finish(false, "abandon" to true) }, kind = Kind.Ghost, small = true, enabled = !busy)
+        Btn("Stop early", { finish("abandon" to true) }, kind = Kind.Ghost, small = true, enabled = !busy)
     }
 }
 
@@ -176,21 +186,32 @@ private fun Sessions(done: Int, label: String, running: Boolean = false) = Colum
     Txt(label, size = 13, color = Palette.Muted, align = TextAlign.Center)
 }
 
+private const val AWAY = 600 // seconds after a break in which nobody came back, so no session starts by itself
+
 @Composable
-private fun Break(app: AppModel, until: Instant, done: Int) = Centered {
-    val left = Duration.between(rememberNow(500), until).toMillis() / 1000.0
+private fun Break(app: AppModel, after: FocusSession, auto: Boolean, done: Int) = Centered {
+    val left = Duration.between(rememberNow(500), after.breakEnd ?: Instant.now()).toMillis() / 1000.0
+    val haptics = LocalHapticFeedback.current
+    LaunchedEffect(after.id, left <= 0) {
+        if (left > 0) return@LaunchedEffect
+        app.endBreak(leave = false)
+        if (left < -AWAY) return@LaunchedEffect
+        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+        if (auto) app.startFocus(after.taskId, after.plannedMinutes)
+    }
     Title(if (left > 0) "Take a break" else "Break's over", size = 26)
     Txt(timer(left), size = 64, weight = FontWeight.Bold, style = Digits)
     Sessions(done, finished(done))
     Txt("Stand up, look away from the screen, drink some water.", color = Palette.Muted, align = TextAlign.Center)
-    Btn(if (left > 0) "Skip break" else "Start the next one", { app.breakUntil.value = null })
+    Btn(if (left > 0) "Skip break" else "Start the next one", { app.endBreak() })
 }
 
 @Composable
 private fun Setup(app: AppModel, user: User, work: Work, done: Int, busy: Boolean) {
     var task by rememberSaveable { mutableStateOf<String?>(null) }
     var minutes by rememberSaveable { mutableIntStateOf(user.preferences.focusMinutes) }
-    var rest by rememberSaveable { mutableIntStateOf(user.preferences.breakMinutes) }
+    val usual = if (done % ROUND == ROUND - 1) user.preferences.longBreakMinutes else user.preferences.breakMinutes
+    var chosen by rememberSaveable { mutableStateOf<Int?>(null) }
     Box(Modifier.fillMaxWidth(), Alignment.Center) {
         Ring(240.dp, 1f, 12.dp) {
             Txt(timer(minutes * 60.0), size = 50, weight = FontWeight.Bold, style = Digits)
@@ -200,20 +221,23 @@ private fun Setup(app: AppModel, user: User, work: Work, done: Int, busy: Boolea
     Sessions(done, finished(done))
     Labelled("Length") { Choice((listOf(15, 25, 50, 90) + user.preferences.focusMinutes).distinct().sorted().map { it to "$it min" }, minutes) { minutes = it } }
     Labelled("Break after it") {
-        Choice((listOf(0, 5, 10, 15) + user.preferences.breakMinutes).distinct().sorted().map { it to if (it == 0) "None" else "$it min" }, rest) { rest = it }
-        if (done % ROUND == ROUND - 1 && rest < 15) Txt("This completes a round of $ROUND, so a longer break is a good idea.", size = 13, color = Palette.Muted)
+        Choice((listOf(0, 5, 10, 15) + usual).distinct().sorted().map { it to if (it == 0) "None" else "$it min" }, chosen ?: usual) { chosen = it }
+        if (done % ROUND == ROUND - 1) Txt("This completes a round of $ROUND, so the break is longer.", size = 13, color = Palette.Muted)
     }
     Labelled("Task") { Choice(listOf<Pair<String?, String>>(null to "No specific task") + work.open.orEmpty().take(8).map { it.id to it.title }, task) { task = it } }
+    Panel {
+        Toggle("Start breaks and the next session by themselves", user.preferences.autoRounds) { app.savePreferences(user.preferences.copy(autoRounds = it).fields()) }
+        if (user.preferences.autoRounds) Txt("This works while the timer is on the screen.", size = 13, color = Palette.Muted)
+    }
     QuietChoice(app)
-    Btn("Start focusing", { app.startFocus(task, minutes, rest) }, Modifier.fillMaxWidth(), icon = Icons.Rounded.PlayArrow, working = busy)
-    LaunchedEffect(Unit) { app.loadFocusHistory() }
+    Btn("Start focusing", { app.startFocus(task, minutes, chosen) }, Modifier.fillMaxWidth(), icon = Icons.Rounded.PlayArrow, working = busy)
     val history by app.focusHistory.collectAsState()
     Panel {
         Txt("This week", weight = FontWeight.Bold)
         work.week?.let {
             val sessions = if (it.focusSessions == 1) "session" else "sessions"
             val interruptions = if (it.interruptions == 1) "interruption" else "interruptions"
-            Txt("${duration(it.focusMinutes)} across ${it.focusSessions} finished $sessions, ${it.interruptions} $interruptions", size = 14, color = Palette.Muted)
+            Txt("${duration(it.focusMinutes)} across ${it.focusSessions} finished $sessions, ${it.interruptions} $interruptions" + if (it.breakMinutes > 0) ", ${duration(it.breakMinutes)} of breaks" else "", size = 14, color = Palette.Muted)
         }
         for (s in history.orEmpty()) Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {

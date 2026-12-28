@@ -1,15 +1,19 @@
 package com.fleur41.doit.ui
 
+import com.fleur41.doit.data.Reminder
+import com.fleur41.doit.data.at
 import com.fleur41.doit.data.body
 import com.fleur41.doit.data.Commitment
 import java.time.ZoneId
 import java.time.Instant
+import java.time.LocalDate
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -211,15 +215,27 @@ fun Home(app: AppModel, user: User, work: Work, busy: Boolean, open: (String) ->
             items(items, { it.id }) { r ->
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     Box(Modifier.padding(top = 7.dp).size(8.dp).background(if (r.readAt == null) Palette.Pink else Palette.Line, CircleShape))
-                    Column {
+                    Column(Modifier.weight(1f)) {
                         Txt(r.title, weight = FontWeight.SemiBold)
                         Txt(r.body, size = 14, color = Palette.Muted)
                         Txt(dueLabel(r.createdAt, zone, now), size = 12, color = Palette.Muted)
+                        ReminderActions(app, r, zone, busy)
                     }
                 }
             }
         }
     }
+}
+
+/** Hides a reminder until later, or for good. */
+@Composable
+private fun ReminderActions(app: AppModel, r: Reminder, zone: ZoneId, busy: Boolean) = FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), itemVerticalAlignment = Alignment.CenterVertically) {
+    val later = listOf<Pair<String, () -> Instant>>(
+        "10 min" to { Instant.now().plusSeconds(600) }, "1 hour" to { Instant.now().plusSeconds(3600) },
+        "Tomorrow" to { LocalDate.now(zone).plusDays(1).at("09:00", zone) },
+    )
+    for ((label, until) in later) Btn(label, { app.snooze(r, until()) }, Modifier.semantics { contentDescription = "Remind me again: $label, ${r.title}" }, Kind.Soft, enabled = !busy, small = true)
+    Btn("Remove", { app.remove(r) }, Modifier.semantics { contentDescription = "Remove ${r.title}" }, Kind.Ghost, enabled = !busy, small = true)
 }
 
 @Composable

@@ -56,6 +56,13 @@ class LocalSettings(private val store: DataStore<Preferences>) {
     suspend fun announcedUntil(): Instant? = store.data.first()[ANNOUNCED]?.let(Instant::parse)
     suspend fun setAnnouncedUntil(at: Instant) = set(ANNOUNCED, at.toString())
 
+    /** When this phone itself reminded of a task, so that the server's copy of that reminder is not shown as well. */
+    suspend fun reminded(): Map<String, Instant> = store.data.first()[REMINDED]?.let { fromJson<Map<String, Instant>>(it) }.orEmpty()
+    suspend fun setReminded(task: String, at: Instant) {
+        val recent = reminded().filterValues { it > at.minusSeconds(86_400) }
+        set(REMINDED, (recent + (task to at)).toJson())
+    }
+
     /** True the first time only. */
     suspend fun firstTimeAskingForNotifications(): Boolean {
         val first = store.data.first()[ASKED] != true
@@ -90,6 +97,7 @@ class LocalSettings(private val store: DataStore<Preferences>) {
         val COOKIE_URL = stringPreferencesKey("cookie_url")
         val GOOGLE_TICKET = stringPreferencesKey("google_ticket")
         val ANNOUNCED = stringPreferencesKey("announced_until")
+        val REMINDED = stringPreferencesKey("reminded")
         val QUIET_FOCUS = booleanPreferencesKey("quiet_focus")
         val QUIETED = booleanPreferencesKey("quieted")
         val ASKED = booleanPreferencesKey("asked_for_notifications")

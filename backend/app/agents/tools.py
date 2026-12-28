@@ -633,7 +633,7 @@ def _research(ctx: Context, a: ResearchArgs) -> dict[str, Any]:
 
 def _read_document(ctx: Context, a: DocumentArgs) -> dict[str, Any]:
     if not ctx.document:
-        raise AppError("There is no document in this conversation. They can add one with the paper clip.")
+        raise AppError("There is no document in this conversation. They can add one next to the message box.")
     found = passages(ctx.document, a.words)
     if not found:
         return {"passages": "", "note": "Those words are not in it. Try others, or say so."}

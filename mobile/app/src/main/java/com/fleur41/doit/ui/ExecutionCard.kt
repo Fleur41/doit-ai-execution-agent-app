@@ -35,6 +35,7 @@ import androidx.compose.ui.unit.dp
 import com.fleur41.doit.AppModel
 import com.fleur41.doit.data.Execution
 import com.fleur41.doit.data.ExecutionStatus
+import com.fleur41.doit.data.Fields
 import com.fleur41.doit.data.Preview
 import com.fleur41.doit.data.TaskDraft
 import com.fleur41.doit.data.at
@@ -64,6 +65,11 @@ private val TOOLS = mapOf(
     "record_meeting" to "Offered to record the meeting",
     "read_minutes" to "Read the minutes",
     "plan_meeting" to "Planned a meeting",
+    "move_meeting" to "Moved a meeting",
+    "cancel_meeting" to "Cancelled a meeting",
+    "update_task" to "Changed a task",
+    "research" to "Looked it up",
+    "read_document" to "Looked in your document",
     "get_productivity_summary" to "Checked your progress",
 )
 
@@ -87,7 +93,10 @@ fun ExecutionCard(e: Execution, app: AppModel, zone: ZoneId, workEnd: String, bu
     var editing by remember(e.id) { mutableStateOf(false) }
     val preview = e.preview
     val written = e.result?.get("text") as? String
-    if (e.tool == "do_work" && e.status == ExecutionStatus.Executed && written != null) return Panel { WorkText(app, e.summary, written) }
+    if (e.tool in setOf("do_work", "research") && e.status == ExecutionStatus.Executed && written != null) return Panel {
+        WorkText(app, e.summary, written)
+        Sources(app, e.result)
+    }
     if (e.result?.containsKey("questions") == true) return // the reply asks them
     if (preview == null) {
         val label = TOOLS[e.tool] ?: e.tool.replace('_', ' ')
@@ -104,6 +113,7 @@ fun ExecutionCard(e: Execution, app: AppModel, zone: ZoneId, workEnd: String, bu
     if (e.status == ExecutionStatus.Executed) {
         val day = (e.result?.get("plan") as? Map<*, *>)?.get("plan_date") as? String
         val planned = day != null
+        if (preview is Preview.MeetingMove || preview is Preview.MeetingCancel) return Receipt(e.status, "Done: ${e.summary}")
         return Receipt(e.status, "Done: ${e.summary}", if (planned) "Open planner" else "Open tasks") {
             if (day != null) app.openDay(LocalDate.parse(day).takeIf { it != LocalDate.now(zone) })
             open(if (planned) "planner" else "tasks")
@@ -117,13 +127,36 @@ fun ExecutionCard(e: Execution, app: AppModel, zone: ZoneId, workEnd: String, bu
         }
         PreviewBody(app, preview, zone)
         if (e.status == ExecutionStatus.Failed) Txt(e.error.orEmpty(), color = Palette.Red)
-        val approve = if (e.status == ExecutionStatus.Failed) "Try again" else if (e.destructive) "Delete" else "Approve"
+        val approve = if (e.status == ExecutionStatus.Failed) "Try again" else confirmLabel(preview, e.destructive)
         Btn(approve, { chat.decide(e, true) }, Modifier.fillMaxWidth(), if (e.destructive) Kind.Danger else Kind.Primary, enabled = !busy)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             if (preview is Preview.Drafts) Btn("Edit", { editing = true }, Modifier.weight(1f), Kind.Soft, enabled = !busy, small = true)
             Btn(if (e.destructive) "Keep it" else "No thanks", { chat.decide(e, false) }, Modifier.weight(1f), Kind.Ghost, enabled = !busy, small = true)
         }
     }
+}
+
+private fun confirmLabel(preview: Preview, destructive: Boolean) = when {
+    preview is Preview.MeetingCancel -> if (preview.mine) "Cancel the meeting" else "Remove it"
+    preview is Preview.MeetingMove -> if (preview.guests > 0) "Move and tell the guests" else "Move it"
+    else -> if (destructive) "Delete" else "Approve"
+}
+
+/** Where the answer of a search comes from. */
+@Composable
+private fun Sources(app: AppModel, result: Fields) {
+    val sources = (result["sources"] as? List<*>).orEmpty().filterIsInstance<Map<*, *>>().filter { "${it["url"]}".startsWith("http") }
+    if (sources.isEmpty()) return
+    Txt("Sources", size = 14, weight = FontWeight.Bold)
+    for (s in sources) Column {
+        Txt("${(s["number"] as? Number)?.toInt() ?: ""} ${s["title"]}".trim(), size = 13, color = Palette.Muted)
+        PageLink(app, "${s["url"]}")
+    }
+}
+
+@Composable
+private fun GuestsHear(guests: Int, what: String) {
+    if (guests > 0) Txt("Google will tell the ${if (guests == 1) "guest" else "$guests guests"} $what.", size = 13, color = Palette.Muted)
 }
 
 @Composable
@@ -147,12 +180,23 @@ private fun PreviewBody(app: AppModel, preview: Preview, zone: ZoneId) {
             IntoProject(preview.project)
             DraftRow(preview.task.draft, zone)
             preview.task.repeat?.let { RepeatLine(it) }
+            preview.task.remindAt?.let { RemindLine(it, zone) }
             preview.task.link?.let { PageLink(app, it) }
         }
         is Preview.Changes -> for ((key, value) in preview.after) {
-            Txt("${key.replace('_', ' ')}: ${show(key, value, zone)}", color = Palette.Muted)
+            Txt("${if (key == "remind_at") "reminder" else key.replace('_', ' ')}: ${show(key, value, zone)}", color = Palette.Muted)
         }
         is Preview.AppMessage, is Preview.OpenApp, is Preview.Record, is Preview.Text, is Preview.Email, is Preview.Meeting -> Unit // shown by DeviceAction
+        is Preview.MeetingMove -> {
+            Txt("${dueLabel(preview.before.startsAt, zone)} to ${clockTime(preview.before.endsAt, zone)}", size = 14, color = Palette.Muted, style = Struck)
+            Txt("${dueLabel(preview.startsAt, zone)} to ${clockTime(preview.endsAt, zone)}", weight = FontWeight.SemiBold)
+            GuestsHear(preview.guests, "about the new time")
+            if (preview.conflicts.isNotEmpty()) Txt("Overlaps with ${preview.conflicts.joinToString()}", size = 13, color = Palette.Orange)
+        }
+        is Preview.MeetingCancel -> {
+            Txt(if (preview.allDay) "All day" else "${dueLabel(preview.startsAt, zone)} to ${clockTime(preview.endsAt, zone)}", weight = FontWeight.SemiBold)
+            if (preview.mine) GuestsHear(preview.guests, "that it is cancelled") else Txt("Someone else planned it, so it only leaves your calendar.", size = 13, color = Palette.Muted)
+        }
         is Preview.Delete -> Txt("This can't be undone.", color = Palette.Muted)
     }
 }
@@ -165,7 +209,7 @@ private fun IntoProject(name: String) {
     }
 }
 
-private val QUOTE = Regex("^From the (meeting|photo): ")
+private val QUOTE = Regex("^From the (meeting|photo|document): ")
 
 @Composable
 private fun DraftRow(t: TaskDraft, zone: ZoneId) = Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -173,7 +217,7 @@ private fun DraftRow(t: TaskDraft, zone: ZoneId) = Row(horizontalArrangement = A
     Column(Modifier.weight(1f)) {
         Txt(t.title, weight = FontWeight.SemiBold)
         Txt("${duration(t.estimatedMinutes)} · ${t.priority.name.lowercase()} priority", size = 13, color = Palette.Lilac)
-        // A task from a meeting or a photo shows the words it rests on.
+        // A task from a meeting, a photo or a document shows the words it rests on.
         if (QUOTE.containsMatchIn(t.description)) Txt(t.description.replace(QUOTE, ""), size = 14, color = Palette.Lilac)
         for (step in t.steps) Txt("• $step", size = 13, color = Palette.Muted)
         draftDue(t.deadline, t.dueWords, zone)?.let { Txt(it, size = 13, color = Palette.Orange) }
@@ -184,7 +228,7 @@ internal fun show(key: String, value: Any?, zone: ZoneId): String = when {
     value == null -> "none"
     value is List<*> -> value.joinToString { show("", it, zone) }
     value is String && key == "repeat" -> repeatLabel(value)
-    value is String && key == "deadline" -> dueLabel(OffsetDateTime.parse(value).toInstant(), zone)
+    value is String && (key == "deadline" || key == "remind_at") -> dueLabel(OffsetDateTime.parse(value).toInstant(), zone)
     value is Double && value % 1 == 0.0 -> "${value.toLong()}" // Moshi reads every number as a Double
     else -> value.toString().replace('_', ' ')
 }
@@ -238,7 +282,7 @@ internal fun DueEditor(title: String, deadline: Instant?, words: String, passed:
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun DayPicker(day: LocalDate?, today: LocalDate, onClose: () -> Unit, onPick: (LocalDate) -> Unit) {
+internal fun DayPicker(day: LocalDate?, today: LocalDate, onClose: () -> Unit, onPick: (LocalDate) -> Unit) {
     // The calendar counts every day from midnight UTC.
     val state = rememberDatePickerState(
         initialSelectedDateMillis = day?.atStartOfDay(ZoneOffset.UTC)?.toInstant()?.toEpochMilli(),

@@ -6,15 +6,19 @@ import android.content.Intent
 import com.fleur41.doit.DoitApp
 import com.fleur41.doit.data.ApiException
 import com.fleur41.doit.data.Change
+import com.fleur41.doit.data.User
 import com.fleur41.doit.data.body
+import com.fleur41.doit.data.load
 import com.fleur41.doit.doit
 import com.fleur41.doit.widget.Glance
 import com.fleur41.doit.widget.NextWidget
 import com.fleur41.doit.work.Jobs
+import com.fleur41.doit.work.SAVED_USER
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
+import java.time.Instant
 
 internal const val PAUSE = "pause"
 internal const val RESUME = "resume"
@@ -23,6 +27,11 @@ internal const val FINISH_TASK = "finish-task"
 internal const val START_TASK = "start-task"
 internal const val COMPLETE_TASK = "complete-task"
 internal const val FOCUS_ENDED = "focus-ended"
+internal const val REMIND = "remind"
+internal const val REMIND_AGAIN = "remind-again"
+internal const val SNOOZE_SHORT = "snooze-short"
+internal const val SNOOZE_LONG = "snooze-long"
+internal const val AT = "at"
 internal const val TAG = "tag"
 internal const val SESSION = "session"
 internal const val TITLE = "title"
@@ -53,6 +62,11 @@ class AlertReceiver : BroadcastReceiver() {
     private suspend fun press(app: DoitApp, intent: Intent) {
         val id = intent.data?.schemeSpecificPart ?: return
         when (intent.action) {
+            REMIND, REMIND_AGAIN -> remind(app, id, intent)
+            SNOOZE_SHORT, SNOOZE_LONG -> {
+                val minutes = if (intent.action == SNOOZE_SHORT) 10L else 60L
+                app.alerts.snooze(id, intent.getStringExtra(TITLE).orEmpty(), Instant.now().plusSeconds(minutes * 60))
+            }
             PAUSE, RESUME -> app.focusChanged(app.api.call { changeFocus(id, intent.action!!) })
             FINISH, FINISH_TASK -> {
                 app.api.call { changeFocus(id, "finish", body("complete_task" to (intent.action == FINISH_TASK))) }
@@ -67,6 +81,17 @@ class AlertReceiver : BroadcastReceiver() {
             }
         }
         intent.getStringExtra(TAG)?.let(app.alerts::dismiss)
+    }
+
+    /** Only if the task is still open and its reminder was not moved. Works without a connection. */
+    private suspend fun remind(app: DoitApp, id: String, intent: Intent) {
+        if (app.database.snapshots().load<User>(SAVED_USER) == null) return // signed out
+        val again = intent.action == REMIND_AGAIN
+        val task = app.database.tasks().find(id)?.toTask()
+        if (task == null && !again || task?.done == true) return
+        if (!again && task?.remindAt?.toEpochMilli() != intent.getLongExtra(AT, 0)) return
+        app.alerts.asked(id, task?.title ?: intent.getStringExtra(TITLE).orEmpty())
+        app.settings.setReminded(id, Instant.now())
     }
 
     /** Without a connection, the task is finished on this phone first. */

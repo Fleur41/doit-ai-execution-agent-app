@@ -35,8 +35,9 @@ interface DoitService {
     @GET("tasks") suspend fun tasks(
         @Query("status") status: String, @Query("limit") limit: Int, @Query("offset") offset: Int,
         @Query("q") q: String? = null, @Query("priority") priority: String? = null, @Query("category") category: String? = null,
-        @Query("project_id") project: String? = null,
+        @Query("project_id") project: String? = null, @Query("starred") starred: Boolean? = null,
     ): Page<Task>
+    @GET("tasks/counts") suspend fun counts(@Query("project_id") project: String? = null): TaskCounts
     @GET("tasks/prioritized") suspend fun prioritized(): List<Task>
     @GET("tasks/categories") suspend fun categories(@Query("status") status: String): List<String>
     @GET("tasks/{id}") suspend fun task(@Path("id") id: String): Task
@@ -58,6 +59,7 @@ interface DoitService {
     // Plans. Without a day, the server answers for today in the user's time zone.
     @GET("planner/day") suspend fun planDay(@Query("day") day: LocalDate? = null): PlanDay
     @GET("planner/days") suspend fun planDays(@Query("start") start: LocalDate, @Query("end") end: LocalDate): List<DayMark>
+    @GET("planner/week") suspend fun plannerWeek(@Query("start") start: LocalDate): List<WeekDay>
     @POST("planner/proposals") suspend fun propose(@Body body: Fields)
     @POST("planner/plans/{id}/{action}") suspend fun decidePlan(@Path("id") id: String, @Path("action") action: String)
     @POST("planner/blocks/{id}/missed") suspend fun skipBlock(@Path("id") id: String)
@@ -75,6 +77,8 @@ interface DoitService {
     @GET("analytics/summary") suspend fun summary(@Query("days") days: Int): Summary
     @GET("reminders") suspend fun reminders(): Reminders
     @POST("reminders/read") suspend fun readReminders()
+    @POST("reminders/{id}/snooze") suspend fun snooze(@Path("id") id: String, @Body body: Fields)
+    @DELETE("reminders/{id}") suspend fun removeReminder(@Path("id") id: String)
     @GET("commitments") suspend fun commitments(): List<Commitment>
     @PATCH("commitments/{id}") suspend fun changeCommitment(@Path("id") id: String, @Body body: Fields)
     @POST("commitments/{id}/nudge") suspend fun nudge(@Path("id") id: String): Message
@@ -87,6 +91,9 @@ interface DoitService {
     @PATCH("agent/executions/{id}/message") suspend fun editMessage(@Path("id") id: String, @Body body: Fields): Execution
     @POST("agent/executions/{id}/approve") suspend fun approve(@Path("id") id: String, @Body body: Fields = emptyMap()): Execution
     @POST("agent/executions/{id}/reject") suspend fun reject(@Path("id") id: String): Execution
+
+    @POST("agent/executions/decide") suspend fun decide(@Body body: Fields): List<Execution>
+    @Multipart @POST("agent/document") suspend fun sendDocument(@Part("client_id") id: RequestBody, @Part document: MultipartBody.Part): Message
 
     // Voice and meetings
     @GET("voice/briefing") suspend fun briefing(): Briefing

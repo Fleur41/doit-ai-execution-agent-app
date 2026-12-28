@@ -65,7 +65,7 @@ fun Progress(app: AppModel, work: Work, open: (String) -> Unit) = Page("Your pro
     val stats = listOf(
         "${data.tasksCompleted}" to "Tasks completed",
         (data.completionRate?.let { "${(it * 100).roundToInt()}%" } ?: "–") to "Completion rate",
-        duration(data.focusMinutes) to "Focus time",
+        duration(data.focusMinutes) to if (data.breakMinutes > 0) "Focus, ${duration(data.breakMinutes)} of breaks" else "Focus time",
         "${data.streakDays} ${if (data.streakDays == 1) "day" else "days"}" to "Streak",
     )
     for (row in stats.chunked(2)) Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {

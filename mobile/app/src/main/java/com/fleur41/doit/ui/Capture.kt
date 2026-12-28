@@ -16,12 +16,14 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AccountTree
 import androidx.compose.material.icons.rounded.Checklist
+import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Email
 import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.PhotoCamera
 import androidx.compose.material.icons.rounded.RecordVoiceOver
+import androidx.compose.material.icons.rounded.TravelExplore
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
@@ -52,11 +54,13 @@ fun Capture(app: AppModel, onClose: () -> Unit, open: (String) -> Unit) = Sheet(
     val ways = listOf(
         Way(Icons.Rounded.Mic, Palette.Pink, "Say it", "DOIT listens and sorts it out", "assistant", Opening(listen = true)),
         Way(Icons.Rounded.PhotoCamera, Palette.Violet, "Use a photo", "Of a list or a whiteboard", "assistant", Opening(photo = true)),
+        Way(Icons.Rounded.Description, Palette.Orange, "Sum up a document", "PDF, Word or text", "assistant", Opening(paper = true)),
         Way(Icons.Rounded.Checklist, Palette.Green, "Add a task", "Type it in yourself", "task"),
         Way(Icons.Rounded.AccountTree, Palette.Lilac, "Break down a goal", "Into small steps with times", "assistant", Opening("Break this down into small tasks: ")),
         Way(Icons.Rounded.Email, Palette.Blue, "Write an email", "Say who and what about", "assistant", Opening("Write an email to ")),
         Way(Icons.Rounded.Groups, Palette.Orange, "Plan a meeting", "Finds time that is free", "assistant", Opening("Plan a 30 minute meeting with ")),
         Way(Icons.Rounded.RecordVoiceOver, Palette.Red, "Record a meeting", "Get minutes and tasks", "meetings"),
+        Way(Icons.Rounded.TravelExplore, Palette.Green, "Look something up", "With its sources", "assistant", Opening("Research ")),
         Way(Icons.Rounded.Link, Palette.Blue, "Save a page", "From the link you copied", "assistant", first = ::copiedPage),
     )
     Column(Modifier.verticalScroll(rememberScrollState()), Arrangement.spacedBy(10.dp)) {

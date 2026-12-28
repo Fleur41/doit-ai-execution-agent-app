@@ -14,6 +14,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Bolt
+import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.PhotoCamera
 import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.runtime.Composable
@@ -36,6 +37,7 @@ fun PhotoSheet(app: AppModel, asking: Boolean, ready: Boolean, stopAsking: () ->
     val photo by app.chat.photo.collectAsState()
     val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { taken -> if (taken) app.chat.show(null) }
     val gallery = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri -> uri?.let(app.chat::show) }
+    val choosePaper = rememberPaperPicker(app)
     val chosen = photo
     if (chosen != null) Sheet("Find the tasks in this photo?", { app.chat.photo.value = null }) {
         Column(Modifier.verticalScroll(rememberScrollState()), Arrangement.spacedBy(14.dp)) {
@@ -47,8 +49,8 @@ fun PhotoSheet(app: AppModel, asking: Boolean, ready: Boolean, stopAsking: () ->
             Btn("Find the tasks", app.chat::sendPhoto, Modifier.fillMaxWidth(), icon = Icons.Rounded.Bolt, enabled = ready)
             Btn("Cancel", { app.chat.photo.value = null }, Modifier.fillMaxWidth(), Kind.Ghost, small = true)
         }
-    } else if (asking) Sheet("Tasks from a photo", stopAsking) {
-        Txt("A handwritten list, a whiteboard, a sticky note or a letter.", color = Palette.Muted)
+    } else if (asking) Sheet("A photo or a document", stopAsking) {
+        Txt("DOIT finds the tasks on a photo of a list, a whiteboard or a letter. It sums up a document and answers questions about it.", color = Palette.Muted)
         Btn("Take a photo", {
             stopAsking()
             try {
@@ -61,5 +63,9 @@ fun PhotoSheet(app: AppModel, asking: Boolean, ready: Boolean, stopAsking: () ->
             stopAsking()
             gallery.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
         }, Modifier.fillMaxWidth(), Kind.Soft, Icons.Rounded.PhotoLibrary)
+        Btn("Choose a document", {
+            stopAsking()
+            choosePaper()
+        }, Modifier.fillMaxWidth(), Kind.Soft, Icons.Rounded.Description)
     }
 }

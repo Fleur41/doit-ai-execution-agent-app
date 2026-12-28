@@ -57,6 +57,8 @@ fun LocalDate.show(pattern: String, locale: Locale = Locale.getDefault()): Strin
 /** Monday or Sunday, or Saturday in some countries. */
 fun firstWeekday(): DayOfWeek = WeekFields.of(Locale.getDefault()).firstDayOfWeek
 
+fun startOfWeek(day: LocalDate, first: DayOfWeek = firstWeekday()): LocalDate = day.with(TemporalAdjusters.previousOrSame(first))
+
 /** The whole weeks that cover a month, so the first and last row may show days of its neighbours. */
 fun monthGrid(month: YearMonth, weekStart: DayOfWeek): List<LocalDate> {
     val first = month.atDay(1).with(TemporalAdjusters.previousOrSame(weekStart))
@@ -130,6 +132,13 @@ fun repeatLabel(rule: String, locale: Locale = Locale.getDefault()): String {
     val days = DayOfWeek.entries.filter { it.code in rule.split(',') }
     return "Every " + days.joinToString { it.getDisplayName(if (days.size == 1) TextStyle.FULL else TextStyle.SHORT, locale) }
 }
+
+private val CALL = Regex(
+    "https://(?:meet\\.google\\.com/|(?:[\\w-]+\\.)*zoom\\.us/(?:j|my|w|s)/|teams\\.microsoft\\.com/(?:l/meetup-join|meet)/|teams\\.live\\.com/meet/|(?:[\\w-]+\\.)+webex\\.com/|meet\\.jit\\.si/)[^\\s<>\"']+",
+)
+
+/** The address of a video call that someone wrote into an event. The server knows the same ones. */
+fun joinLink(text: String): String = CALL.find(text)?.value?.replace("&amp;", "&").orEmpty().take(2000)
 
 /** The numbers of a week in words. A weaker week is not pointed out. */
 fun reviewFacts(r: Review, locale: Locale = Locale.getDefault()): List<String> {

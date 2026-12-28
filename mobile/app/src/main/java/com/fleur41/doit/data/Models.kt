@@ -39,6 +39,8 @@ val moshi: Moshi = Moshi.Builder()
             .withSubtype(Preview.Record::class.java, "record")
             .withSubtype(Preview.Email::class.java, "email")
             .withSubtype(Preview.Meeting::class.java, "meeting")
+            .withSubtype(Preview.MeetingMove::class.java, "meeting_move")
+            .withSubtype(Preview.MeetingCancel::class.java, "meeting_cancel")
             .withSubtype(Preview.Delete::class.java, "delete"),
     )
     .build()
@@ -66,6 +68,8 @@ data class Preferences(
     @Json(name = "voice_replies") val voiceReplies: Boolean,
     @Json(name = "reminders_enabled") val remindersEnabled: Boolean,
     val onboarded: Boolean,
+    @Json(name = "long_break_minutes") val longBreakMinutes: Int = 15, // after every fourth session
+    @Json(name = "auto_rounds") val autoRounds: Boolean = false, // breaks and the next sessions start by themselves
 )
 
 @JsonClass(generateAdapter = true)
@@ -101,6 +105,9 @@ data class Task(
     val description: String = "",
     val link: String? = null, // the web page it is about
     val repeat: String? = null, // how often it comes back, see repeatLabel
+    @Json(name = "remind_at") val remindAt: Instant? = null, // the moment the user asked to be reminded
+    val starred: Boolean = false,
+    @Json(name = "done_days") val doneDays: List<LocalDate> = emptyList(), // when a repeating task was finished before
 ) {
     val done get() = status == "completed"
 }
@@ -195,6 +202,17 @@ data class Review(
 @JsonClass(generateAdapter = true)
 data class Slipped(val id: String, val title: String, val why: String, val at: Instant)
 
+@JsonClass(generateAdapter = true)
+data class DueTask(val id: String, val title: String, val status: String, val deadline: Instant)
+
+/** One column of the week. */
+@JsonClass(generateAdapter = true)
+data class WeekDay(val day: LocalDate, val blocks: List<Block>, val due: List<DueTask>)
+
+/** For the tabs above the tasks. What is in progress is also open. */
+@JsonClass(generateAdapter = true)
+data class TaskCounts(val open: Int, @Json(name = "in_progress") val started: Int, val completed: Int)
+
 /** What the calendar shows about one day: tasks in its plan, and open tasks due on it. */
 @JsonClass(generateAdapter = true)
 data class DayMark(val day: LocalDate, val planned: Int, val due: Int)
@@ -218,7 +236,12 @@ data class FocusSession(
     val interruptions: List<Interruption>,
     val status: String,
     @Json(name = "focused_seconds") val focusedSeconds: Int,
-)
+    @Json(name = "ended_at") val endedAt: Instant? = null,
+    @Json(name = "break_seconds") val breakSeconds: Int = 0, // how long the break after it was
+) {
+    /** When the break after it is over. Null when there is none. */
+    val breakEnd: Instant? get() = endedAt?.takeIf { status == "completed" && breakMinutes > 0 }?.plusSeconds(breakMinutes * 60L)
+}
 
 @JsonClass(generateAdapter = true)
 data class DayPoint(
@@ -228,6 +251,7 @@ data class DayPoint(
     @Json(name = "completion_rate") val completionRate: Double?,
     @Json(name = "focus_minutes") val focusMinutes: Double,
     @Json(name = "focus_sessions") val focusSessions: Int = 0,
+    @Json(name = "break_minutes") val breakMinutes: Int = 0,
 )
 
 @JsonClass(generateAdapter = true)
@@ -246,6 +270,7 @@ data class Summary(
     val hours: List<HourPoint>,
     /** The same number of days before these. */
     @Json(name = "previous_completion_rate") val previousRate: Double? = null,
+    @Json(name = "break_minutes") val breakMinutes: Int = 0,
 )
 
 @JsonClass(generateAdapter = true)
@@ -287,13 +312,17 @@ data class NewTaskFields(
     val steps: List<String>,
     val link: String? = null,
     val repeat: String? = null,
+    @Json(name = "remind_at") val remindAt: Instant? = null,
 ) {
     val draft get() = TaskDraft("", title, description, category, priority, estimatedMinutes, deadline, steps)
 }
 
-/** A meeting on the phone's calendar. */
+/** A meeting on the phone's calendar or in Google Calendar. Only Google's have an `id`, by which DOIT can move or cancel them. */
 @JsonClass(generateAdapter = true)
-data class CalendarEvent(val title: String, @Json(name = "starts_at") val startsAt: Instant, @Json(name = "ends_at") val endsAt: Instant, val place: String, @Json(name = "all_day") val allDay: Boolean)
+data class CalendarEvent(
+    val title: String, @Json(name = "starts_at") val startsAt: Instant, @Json(name = "ends_at") val endsAt: Instant, val place: String, @Json(name = "all_day") val allDay: Boolean,
+    val id: String = "", val link: String = "", val mine: Boolean = true, val guests: Int = 0,
+)
 
 /** What an agent suggestion would do, shown before the user approves it. */
 sealed interface Preview {
@@ -349,6 +378,30 @@ sealed interface Preview {
     ) : Preview
 
     @JsonClass(generateAdapter = true)
+    data class Times(@Json(name = "starts_at") val startsAt: Instant, @Json(name = "ends_at") val endsAt: Instant)
+
+    @JsonClass(generateAdapter = true)
+    data class MeetingMove(
+        val title: String,
+        @Json(name = "starts_at") val startsAt: Instant,
+        @Json(name = "ends_at") val endsAt: Instant,
+        val before: Times,
+        val guests: Int,
+        val conflicts: List<String>,
+    ) : Preview
+
+    /** `mine` is false when someone else planned it. Then it only leaves the user's own calendar. */
+    @JsonClass(generateAdapter = true)
+    data class MeetingCancel(
+        val title: String,
+        @Json(name = "starts_at") val startsAt: Instant,
+        @Json(name = "ends_at") val endsAt: Instant,
+        @Json(name = "all_day") val allDay: Boolean,
+        val mine: Boolean,
+        val guests: Int,
+    ) : Preview
+
+    @JsonClass(generateAdapter = true)
     data class Delete(val type: String = "delete") : Preview
 }
 
@@ -370,6 +423,7 @@ data class Execution(
     val preview: Preview?,
     val result: Fields?,
     val error: String?,
+    val group: String? = null, // "add", "change" or "remove" when it can be confirmed together with others
 )
 
 @JsonClass(generateAdapter = true)

@@ -184,12 +184,14 @@ fun DayForm(p: Preferences, onChange: (Preferences) -> Unit) {
         Stepper("Day ends", end, (start + 60).coerceAtMost(1439)..1439, 30, ::timeOf) { onChange(p.copy(workEnd = timeOf(it))) }
         Stepper("Focus for", p.focusMinutes, 5..180, 5, ::duration) { onChange(p.copy(focusMinutes = it)) }
         Stepper("Then rest", p.breakMinutes, 0..60, 5, ::duration) { onChange(p.copy(breakMinutes = it)) }
+        Stepper("Rest after every fourth", p.longBreakMinutes, 0..60, 5, ::duration) { onChange(p.copy(longBreakMinutes = it)) }
     }
     Labelled("Spoken updates in") { Choice(LANGUAGES.toList(), p.language) { onChange(p.copy(language = it)) } }
 }
 
 fun Preferences.fields() = body(
     "work_start" to workStart, "work_end" to workEnd, "focus_minutes" to focusMinutes, "break_minutes" to breakMinutes,
+    "long_break_minutes" to longBreakMinutes, "auto_rounds" to autoRounds,
     "language" to language, "voice_replies" to voiceReplies, "reminders_enabled" to remindersEnabled, "onboarded" to true,
 )
 

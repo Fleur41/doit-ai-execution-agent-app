@@ -10,9 +10,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.CalendarMonth
-import androidx.compose.material.icons.rounded.CalendarViewWeek
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -35,9 +32,12 @@ import com.fleur41.doit.data.at
 import com.fleur41.doit.data.body
 import com.fleur41.doit.data.duration
 import com.fleur41.doit.data.show
+import com.fleur41.doit.data.startOfWeek
 import java.time.Instant
 import java.time.LocalDate
 import java.time.YearMonth
+
+private enum class View { Day, Week, Month }
 
 @Composable
 fun Planner(app: AppModel, user: User, work: Work, busy: Boolean, openFocus: () -> Unit) {
@@ -49,16 +49,23 @@ fun Planner(app: AppModel, user: User, work: Work, busy: Boolean, openFocus: () 
     var asking by remember { mutableStateOf(false) }
 
     val calendar by app.calendar.collectAsState()
+    val weekStart by app.weekStart.collectAsState()
     val pick = { d: LocalDate -> app.openDay(d.takeIf { it != today }) }
 
     Page("Planner", tabs = true, action = {
-        IconBtn(
-            if (calendar == null) Icons.Rounded.CalendarMonth else Icons.Rounded.CalendarViewWeek,
-            if (calendar == null) "Show the month" else "Show the week",
-        ) { app.openMonth(if (calendar == null) YearMonth.from(day) else null) }
-        if (day >= today) Btn(if (data?.active == null) "Plan this day" else "Plan again", { asking = true }, small = true, enabled = !busy)
+        if (day >= today && weekStart == null) Btn(if (data?.active == null) "Plan this day" else "Plan again", { asking = true }, small = true, enabled = !busy)
     }) {
         val month = calendar
+        Choice(listOf(View.Day to "Day", View.Week to "Week", View.Month to "Month"), if (month != null) View.Month else if (weekStart != null) View.Week else View.Day) {
+            if (it == View.Week) app.openWeek(startOfWeek(day)) else app.openMonth(if (it == View.Month) YearMonth.from(day) else null)
+        }
+        weekStart?.let { start ->
+            WeekView(app, start, today, zone) {
+                app.openMonth(null)
+                pick(it)
+            }
+            return@Page
+        }
         if (month == null) WeekStrip(today, day, pick) else MonthCalendar(app, month, today, day, zone, pick)
         AlsoOn(app, work, day, zone)
         if (data == null) {

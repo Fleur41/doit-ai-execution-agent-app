@@ -17,6 +17,7 @@ import com.fleur41.doit.R
 import com.fleur41.doit.data.Block
 import com.fleur41.doit.data.FocusSession
 import com.fleur41.doit.data.Reminder
+import com.fleur41.doit.data.Task
 import com.fleur41.doit.data.clockTime
 import com.fleur41.doit.data.duration
 import com.fleur41.doit.data.minutes
@@ -29,6 +30,7 @@ import java.time.ZoneId
 private const val FOCUS = "focus"
 private const val TIME_UP = "time-up"
 private const val REMINDERS = "reminders"
+private const val ASKED = "asked"
 private const val FOCUS_ID = 2
 private const val TIME_UP_ID = 3
 private const val REMINDER_ID = 4 // reminders differ by their tag
@@ -49,6 +51,7 @@ class Alerts(private val context: Context) {
             listOf(
                 channel(FOCUS, "Running focus timer", NotificationManagerCompat.IMPORTANCE_LOW),
                 channel(TIME_UP, "Focus session over", NotificationManagerCompat.IMPORTANCE_HIGH),
+                channel(ASKED, "Reminders you asked for", NotificationManagerCompat.IMPORTANCE_HIGH),
                 channel(REMINDERS, "Reminders", NotificationManagerCompat.IMPORTANCE_DEFAULT),
             ),
         )
@@ -65,8 +68,8 @@ class Alerts(private val context: Context) {
     )
 
     /** The data makes each one different, so that a button never acts on an older session or task. */
-    private fun does(action: String, id: String, tag: String? = null): PendingIntent = PendingIntent.getBroadcast(
-        context, 0, Intent(context, AlertReceiver::class.java).setAction(action).setData("doit-alert:$id".toUri()).putExtra(TAG, tag),
+    private fun does(action: String, id: String, tag: String? = null, title: String? = null): PendingIntent = PendingIntent.getBroadcast(
+        context, 0, Intent(context, AlertReceiver::class.java).setAction(action).setData("doit-alert:$id".toUri()).putExtra(TAG, tag).putExtra(TITLE, title),
         PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
     )
 
@@ -120,6 +123,35 @@ class Alerts(private val context: Context) {
         show(TIME_UP_ID, shown)
     }
 
+    /** An alarm for each reminder still to come. Whether it still holds is checked when it rings, so old ones do no harm. */
+    fun remindOf(tasks: List<Task>, now: Instant = Instant.now()) {
+        for (t in tasks) if (!t.done && t.remindAt != null && t.remindAt > now) ring(REMIND, t.id, t.title, t.remindAt)
+    }
+
+    /** Reminds of a task again, on this phone only. */
+    fun snooze(task: String, title: String, until: Instant) = ring(REMIND_AGAIN, task, title, until)
+
+    private fun ring(action: String, task: String, title: String, at: Instant) {
+        val alarms = context.getSystemService(AlarmManager::class.java)
+        val intent = Intent(context, AlertReceiver::class.java).setAction(action).setData("doit-alert:$task".toUri()).putExtra(TITLE, title).putExtra(AT, at.toEpochMilli())
+        val rings = PendingIntent.getBroadcast(context, 0, intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        val exact = Build.VERSION.SDK_INT < 31 || alarms.canScheduleExactAlarms()
+        if (exact) alarms.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at.toEpochMilli(), rings)
+        else alarms.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at.toEpochMilli(), rings) // within a few minutes
+    }
+
+    /** A reminder that the user asked for. The server's copy has the same tag, so there is never more than one. */
+    fun asked(task: String, title: String, text: String = "You asked to be reminded now.") {
+        val tag = askedTag(task)
+        show(
+            REMINDER_ID,
+            builder(ASKED, title, text, "tasks").setCategory(NotificationCompat.CATEGORY_REMINDER)
+                .addAction(0, "Done", does(COMPLETE_TASK, task, tag)).addAction(0, "In 10 min", does(SNOOZE_SHORT, task, tag, title))
+                .addAction(0, "In 1 hour", does(SNOOZE_LONG, task, tag, title)),
+            tag,
+        )
+    }
+
     fun upNext(block: Block, zone: ZoneId, now: Instant = Instant.now()) {
         val shown = builder(REMINDERS, "Up next: ${block.title}", "Starts at ${clockTime(block.startsAt, zone)}, for ${duration(block.minutes())}.", "planner")
             .setTimeoutAfter(Duration.between(now, block.endsAt).toMillis().coerceAtLeast(1))
@@ -130,6 +162,10 @@ class Alerts(private val context: Context) {
 
     fun reminders(new: List<Reminder>) {
         for (r in new) {
+            if (r.kind == "asked" && r.taskId != null) {
+                asked(r.taskId, r.title, r.body)
+                continue
+            }
             val shown = builder(REMINDERS, r.title, r.body, screenFor(r.kind)).setStyle(NotificationCompat.BigTextStyle().bigText(r.body))
                 .setWhen(r.createdAt.toEpochMilli()).setShowWhen(true).setGroup(REMINDERS)
             if (r.taskId != null && r.kind in setOf("deadline", "upcoming")) shown
@@ -141,6 +177,11 @@ class Alerts(private val context: Context) {
 
     /** After a button that could not reach the server. */
     fun failed(message: String) = show(TIME_UP_ID, builder(REMINDERS, "That didn't work", message, "home"))
+
+    fun dismiss(reminder: Reminder) {
+        dismiss(reminder.id)
+        reminder.taskId?.let { dismiss(askedTag(it)) }
+    }
 
     fun dismiss(tag: String) = manager.cancel(tag, REMINDER_ID)
 
@@ -156,8 +197,10 @@ class Alerts(private val context: Context) {
     }
 }
 
+private fun askedTag(task: String) = "asked:$task"
+
 private fun screenFor(kind: String) = when (kind) {
-    "deadline" -> "tasks"
+    "deadline", "asked" -> "tasks"
     "upcoming", "recovery" -> "planner"
     "focus" -> "focus"
     "weekly" -> "review"

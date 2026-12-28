@@ -167,6 +167,9 @@ class Api(private val settings: LocalSettings) {
     suspend fun sendPhoto(photo: Photo, id: String): Message =
         call { sendPhoto(id.toRequestBody(), MultipartBody.Part.createFormData("photo", "photo.jpg", photo.jpeg.toRequestBody("image/jpeg".toMediaType()))) }
 
+    suspend fun sendPaper(paper: Paper, id: String): Message =
+        call { sendDocument(id.toRequestBody(), MultipartBody.Part.createFormData("document", paper.name, paper.content.toRequestBody())) }
+
     suspend fun speech(text: String, language: String): ByteArray =
         call { speak(body("text" to text, "language" to language.takeIf(LANGUAGES::containsKey).orEmpty().ifEmpty { "en-IN" })) }.bytes()
 

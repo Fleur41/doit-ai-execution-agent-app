@@ -117,6 +117,7 @@ fun Assistant(app: AppModel, user: User, busy: Boolean, onBack: () -> Unit, open
     val opening = remember { chat.takeOpening() }
     var asking by rememberSaveable { mutableStateOf(opening?.photo == true) }
     PhotoSheet(app, asking, voiceReady && !state.waiting) { asking = false }
+    PaperSheet(app, opening?.paper == true, voiceReady && !state.waiting)
     PageSheet(app, !state.waiting)
     LaunchedEffect(Unit) {
         if (state.conversation == null && state.blank && !state.waiting) chat.open(null)
@@ -245,7 +246,7 @@ private fun Conversation(app: AppModel, user: User, state: ChatState, busy: Bool
                         ) { if (speaking) app.speaker.stop() else app.speaker.speak(m.content, user.preferences.language) }
                     }
                 }
-                for (e in m.executions) ExecutionCard(e, app, app.zone(user), user.preferences.workEnd, busy, open)
+                Executions(m.executions, app, app.zone(user), user.preferences.workEnd, busy, open)
             }
         }
         state.sending?.let { sending ->
@@ -255,7 +256,7 @@ private fun Conversation(app: AppModel, user: User, state: ChatState, busy: Bool
                     else Shown(sending.photo)
                     if (state.error == null) Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                         CircularProgressIndicator(Modifier.size(20.dp), Palette.Pink, 2.dp)
-                        Txt(if (sending.photo != null) "Reading your photo…" else if (sending.page != null) "Opening the page…" else "Working on it…", color = Palette.Muted)
+                        Txt(if (sending.photo != null) "Reading your photo…" else if (sending.paper != null) "Reading your document…" else if (sending.page != null) "Opening the page…" else "Working on it…", color = Palette.Muted)
                     } else {
                         Txt(state.error, color = Palette.Red)
                         Btn("Try again", app.chat::retry, kind = Kind.Soft, small = true)
@@ -318,7 +319,7 @@ private fun Composer(chat: Chat, state: ChatState, words: String, voiceReady: Bo
         field.requestFocus()
     }
     if (voiceReady) Box(Modifier.size(46.dp).clip(CircleShape).clickable(!state.waiting, role = Role.Button, onClick = addPhoto), Alignment.Center) {
-        Icon(Icons.Rounded.PhotoCamera, "Find tasks in a photo", tint = Palette.Muted)
+        Icon(Icons.Rounded.PhotoCamera, "Add a photo or a document", tint = Palette.Muted)
     }
     BasicTextField(
         draft, { if (it.text.length <= 4000) draft = it else draft = it.copy(it.text.take(4000)) },

@@ -28,6 +28,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -196,9 +197,10 @@ fun Meetings(app: AppModel, zone: ZoneId, now: Instant) {
     Title("Meetings today", size = 20)
     Panel {
         if (today.isEmpty()) Txt("No meetings today.", color = Palette.Muted)
-        for (m in today) Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+        for (m in today) Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
             Txt(if (m.allDay) "All day" else clockTime(m.startsAt, zone), Modifier.width(76.dp), 14, color = Palette.Lilac)
             Txt(m.title, Modifier.weight(1f), weight = FontWeight.SemiBold, color = if (m.endsAt < now) Palette.Muted else Palette.Text)
+            if (m.endsAt > now) JoinButton(app, m.link, m.title)
         }
     }
 }
