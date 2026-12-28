@@ -95,6 +95,10 @@ The pencil next to the title corrects the title and the minutes, and **Get it do
 | "Plan my work for the next 3 days" | Spreads your open tasks over three days |
 | "Do I have meetings today?" | Reads your calendar and answers |
 | "Plan 30 minutes with Sam tomorrow about the launch" | Finds free time, warns about clashes and writes the invitation |
+| "Move my call with Sam to Friday at 10" | Shows the old and the new time and any clash, then changes it in Google Calendar and tells the guests |
+| "Remind me to call the bank at 3" | Reminds you at exactly that time, with buttons for **Done** and later |
+| "Add milk, make the report urgent and cancel the 4 o'clock" | Puts all three on one card, so you confirm once |
+| "Research standing desks for back pain" | Reads what it finds and writes a short report with numbered sources |
 | "Email Sam that I'll be late" | Writes the email and sends it from your Gmail when you tap **Send email** |
 | "Text Mum I'll be home by eight" | Finds Mum in your contacts and sends the text (Android) |
 | "Tell Kudez on WhatsApp I'm running late" | Opens WhatsApp with the message filled in |
@@ -106,12 +110,15 @@ The pencil next to the title corrects the title and the minutes, and **Get it do
 Both apps also have:
 
 - **What to do next:** one suggestion with the reason for it, taken from today's plan or your most important task.
-- **A month calendar** that marks the days with planned work, deadlines and meetings.
-- **Tasks grouped by deadline**, with search, filters for priority, category and what is in progress, and a bar that shows how many steps are done.
+- **A day, a week or a month** in the planner, with planned work, deadlines and meetings. A meeting with a video call has a **Join** button.
+- **Tasks grouped by deadline**, with stars, search, filters for priority, category and what is in progress, and a bar that shows how many steps are done.
+- **Reminders at an exact time.** Put one off for ten minutes, an hour or until tomorrow. On Android they ring without a connection too.
+- **Documents:** give DOIT a PDF, a Word file or a text. It sums it up, suggests what to do because of it with the sentence behind each
+  task, and answers questions about it. On Android you can share the file to DOIT.
 - **Projects** that group tasks under one goal, each with a colour, a deadline and its own progress. When a meeting gives you
   more than one task, DOIT suggests a project for them.
 - **Repeating tasks:** every day, on chosen days, every two weeks or every month. Say "take out the bins every Tuesday", or set it on the task. When
-  you finish one, the next appears by itself. Missed days do not pile up, and you can skip one.
+  you finish one, the next appears by itself. Circles show on which of the last seven days you did it. Missed days do not pile up, and you can skip one.
 - **Search everything:** one box finds tasks, projects, saved links, meetings and conversations by a word you remember. It also looks in
   your notes and steps, in what DOIT wrote for you, and in everything that was said in a meeting or to the assistant. A conversation or meeting opens at
   the sentence that was found, however far back it is. On the web, Ctrl K or ⌘ K opens it.
@@ -120,8 +127,8 @@ Both apps also have:
   you have. That is also how you move to another server.
 - **A weekly review:** what you finished, what slipped, and a plan for the days ahead that waits for your approval. It works around
   what is already planned and leaves the weekend free unless you say otherwise. A reminder brings you there on Mondays.
-- **A focus timer** that counts today's sessions and lets you choose the break. On Android you can tick off steps beside it, and it can
-  turn on Do Not Disturb while it runs.
+- **A focus timer** with the steps of your task beside it. After every fourth session the break is longer, and breaks and the next
+  sessions can start by themselves. On Android it can turn on Do Not Disturb while it runs.
 - **A daily score**, compared with yesterday, and charts that show how you did against the days before.
 - **Tasks from a photo:** take a picture of a handwritten list, a whiteboard or a letter, and DOIT suggests the tasks, with the line each
   one comes from. On Android you can also share a photo to DOIT. The photo is made smaller, loses its location, and is not stored.
@@ -130,7 +137,7 @@ Both apps also have:
 - **Saved links:** share a web page to DOIT on Android, or paste its address in the assistant, and it becomes a task with a short summary
   and the time it takes to read. DOIT only opens public web pages. One that needs a sign-in is saved with its address alone.
 - **A home screen widget** (Android) with your next task, a tick to finish it and a microphone. Add it from DOIT's settings.
-- **Capture** (Android): speak, take a photo, save a page, add a task, write an email or record a meeting from one place.
+- **Capture:** speak, use a photo or a document, save a page or add a task from one place. On the web, press C.
 - **Do it for me**, a button that drafts the work of a task.
 - Spoken progress updates in 11 languages, reminders, and light and dark themes.
 
@@ -148,6 +155,7 @@ make up
 
 Open <http://localhost:3000> and create an account. The API documentation is at <http://localhost:8000/docs>.
 
+- **Research** uses Wikipedia. With a [Brave Search key](https://brave.com/search/api) in `SEARCH_API_KEY` it uses the whole web.
 - **Without a Sarvam key** the app still runs with a simple rule-based planner, but without voice, and says so.
 - **Gmail and Google Calendar** need a [one-time setup](docs/google.md) of about ten minutes. Without it, emails and meetings
   open filled in, in your own apps.
@@ -209,7 +217,7 @@ on the model, so the same facts always give the same plan.
 
 | Sarvam model | Used for |
 |---|---|
-| `sarvam-105b` | Understanding requests, breaking down goals, minutes, promises, drafting and translation |
+| `sarvam-105b` | Understanding requests, breaking down goals, minutes, promises, documents, research, drafting and translation |
 | `gemma4`, hosted by Sarvam | Reading the tasks in a photo |
 | `saaras:v4` | Turning speech into text, and telling the speakers of a meeting apart |
 | `bulbul:v4-flash` | Speaking replies and progress updates |
@@ -229,7 +237,8 @@ and Jetpack Compose; Docker and GitHub Actions. The [architecture notes](docs/ar
   everything in it.
 - **Your contact list stays on the phone.** The app looks a person up there and never uploads the list.
 - **What the AI sees.** Your messages, tasks and plans go to Sarvam AI. If a calendar is connected, so do the titles, times and
-  places of your next two weeks.
+  places of your next two weeks. The text of a document you give it goes there too, and stays in that conversation. DOIT does not keep the file.
+- **What a search sees.** For research, the search words go to Wikipedia or Brave Search, without your name or account.
 
 Always tell people that you are recording them.
 
@@ -240,6 +249,9 @@ Always tell people that you are recording them.
   website can record a meeting from a browser tab, in Chrome or Edge on a computer.
 - On Android you can also share a voice note or recording to DOIT from another app, such as WhatsApp.
 - Recordings can be up to two hours and 120 MB, in English and the Indian languages that Sarvam supports.
+- DOIT can move or cancel only meetings in the Google Calendar that you connected, not those that are only on your phone.
+- Documents can be up to 20 MB. A scanned PDF has no text to read, so use a photo of the page instead.
+- Focus rounds go on by themselves only while the timer is on the screen.
 - The AI can mishear or misunderstand. Check a card before you approve it.
 
 ## Development

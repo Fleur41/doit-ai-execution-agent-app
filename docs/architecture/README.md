@@ -67,7 +67,22 @@ before the minutes are written, so the minutes and the tasks agree.
 same transaction, so declining it stores nothing. Its dates can be corrected first: the message is then written again from the new dates,
 unless the user changed the text, and what is stored gets the same dates. The accountability job reminds the user once when it is due.
 
-Tool results and task titles are untrusted text. The worst a prompt injection can do is *propose* something, because
+**One confirmation for several changes** (`POST /agent/executions/decide`): each suggestion stays its own row and is carried out in its own
+transaction, so one that fails does not undo the others and can be tried again alone.
+
+**Moving and cancelling meetings**: the model may only name an event id that arrived with the calendar of the same message, and only
+Google events have one. The new time is checked for clashes in code. Google writes to the guests.
+
+**Reminders at a time**: `tasks.remind_at` is checked by the worker every minute. The phone sets its own exact alarm for the same moment, so that it
+rings without a connection, and then leaves out the server's copy.
+
+**Documents** (`services/documents`): the text is taken out on the server, the file is not stored, and the text is kept with the
+conversation. Later questions read the parts that fit through a tool, so a long document is not sent with every message.
+
+**Research** (`services/research`): the server searches, reads the pages and gives the model numbered extracts. A number in the answer that
+belongs to no source is removed. When a page cannot be opened, the search engine's own summary of it is used.
+
+Tool results, documents, web pages and task titles are untrusted text. The worst a prompt injection can do is *propose* something, because
 the model has no way to approve, no `user_id` parameter, and no tool that runs code or SQL.
 
 ## Scheduling
