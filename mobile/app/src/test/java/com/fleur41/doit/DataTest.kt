@@ -90,6 +90,8 @@ class DataTest {
         assertEquals("Call the bank", (execution("""{"type": "task", "task": {"title": "Call the bank", "description": "", "category": "General", "priority": "medium", "estimated_minutes": 30, "deadline": null, "steps": [], "depends_on": []}}""") as Preview.NewTask).task.title)
         assertTrue(execution("""{"type":"changes","title":"x","before":{},"after":{"deadline":null}}""") is Preview.Changes)
         assertTrue(execution("""{"type":"app_message","app":"WhatsApp","to":"Team","group":true,"message":"Hi"}""") is Preview.AppMessage)
+        val reminder = execution("""{"type":"app_message","app":"WhatsApp","to":"Dan","group":false,"message":"Hi","editable":true,"dates":[{"what":"Paint","deadline":null,"due_words":"","by":""}]}""") as Preview.AppMessage
+        assertTrue(reminder.editable && reminder.dates.single().deadline == null)
         assertTrue(execution("""{"type":"open_app","app":"YouTube"}""") is Preview.OpenApp)
         assertTrue(execution("""{"type":"record","title":""}""") is Preview.Record)
         assertTrue(execution("""{"type":"days","blocks":[],"warnings":[]}""") is Preview.Days)
@@ -118,6 +120,8 @@ class DataTest {
         val sent = draft.toJson()
         assertTrue(sent, """"estimated_minutes":30""" in sent && """"priority":"urgent"""" in sent && """"deadline":null""" in sent)
         assertEquals("""{"a":null,"b":[1,"x"],"c":true}""", body("a" to null, "b" to listOf(1, "x"), "c" to true).toJson())
+        val dates = body("dates" to listOf(Instant.parse("2027-01-04T09:00:00Z"), null), "message" to null)
+        assertEquals("""{"dates":["2027-01-04T09:00:00Z",null],"message":null}""", dates.toJson())
     }
 
     @Test

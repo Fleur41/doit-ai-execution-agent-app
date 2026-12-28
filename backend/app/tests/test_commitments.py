@@ -1,6 +1,6 @@
 """What other people promised: kept once the message is sent, reminded about, and nudged."""
 
-from datetime import timedelta
+from datetime import datetime, timedelta
 
 import pytest
 
@@ -36,6 +36,22 @@ def test_a_promise_is_kept_once_its_message_is_sent(client, card):
     [owed] = client.get(URL).json()
     assert (owed["person"], owed["what"], owed["quote"]) == ("Daniel", "Fix the page", "We launch on Monday.")
     assert owed["due_at"]
+
+
+def test_the_date_that_was_sent_last_counts(client, card, sarvam, db):
+    decide(client, card())
+    service = NotificationService(db, db.query(User).one())
+    service.check_promises()
+    again, later = card(), (utcnow() + timedelta(days=4)).replace(microsecond=0)
+    sarvam.replies = [text("Hi Daniel, take your time")]
+    client.patch(f"/api/v1/agent/executions/{again['id']}/message", json={"dates": [later.isoformat()]})
+    decide(client, again)
+    [owed] = client.get(URL).json()
+    assert datetime.fromisoformat(owed["due_at"]) == later
+    db.query(Commitment).update({"due_at": utcnow()})
+    db.commit()
+    service.check_promises()
+    assert db.query(Reminder).filter_by(kind="promise").count() == 2  # asked again on the new date
 
 
 def test_declining_the_message_keeps_nothing(client, card):

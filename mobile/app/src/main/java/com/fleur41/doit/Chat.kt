@@ -26,6 +26,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.io.File
+import java.time.Instant
 import java.util.UUID
 
 /** `spokenIn` is set when the message was spoken: the reply is then read out in the same language. A `photo` or a `page` is sent instead of the text. */
@@ -278,6 +279,14 @@ class Chat(private val context: Context, private val app: AppModel, private val 
 
     fun edit(execution: Execution, tasks: List<TaskDraft>, minutes: Int, project: String, then: () -> Unit) = app.change({
         editExecution(execution.id, body("tasks" to tasks, "available_minutes" to minutes, "project" to project))
+    }) {
+        replace(it)
+        then()
+    }
+
+    /** `message` is null when the user did not touch the text: with other dates, the server then writes it again. */
+    fun editMessage(execution: Execution, dates: List<Instant?>, message: String?, then: () -> Unit) = app.change({
+        editMessage(execution.id, body("dates" to dates, "message" to message))
     }) {
         replace(it)
         then()

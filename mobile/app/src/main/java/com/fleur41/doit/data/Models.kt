@@ -324,7 +324,7 @@ sealed interface Preview {
 
     /** A message in an app such as WhatsApp. The user sends it there. */
     @JsonClass(generateAdapter = true)
-    data class AppMessage(val app: String, val to: String, val group: Boolean, val message: String, val dates: List<PromisedDate> = emptyList()) : Preview
+    data class AppMessage(val app: String, val to: String, val group: Boolean, val message: String, val dates: List<PromisedDate> = emptyList(), val editable: Boolean = false) : Preview
 
     @JsonClass(generateAdapter = true)
     data class OpenApp(val app: String) : Preview

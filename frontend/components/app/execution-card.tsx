@@ -11,6 +11,7 @@ import { PageLink } from "@/components/app/page-link";
 import { Timeline } from "@/components/app/timeline";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
 import { useUser } from "@/hooks/use-user";
 import { draftDue, dueLabel, duration, fromLocalInput, time, toLocalInput } from "@/lib/format";
 import { repeatLabel } from "@/lib/repeat";
@@ -125,6 +126,15 @@ export function ExecutionCard({ execution, conversationId }: { execution: Execut
             act.mutate({ id: execution.id, action: "edit", tasks, available_minutes, project }, { onSuccess: () => setEditing(false) })
           }
         />
+      ) : editing && preview.type === "app_message" ? (
+        <MessageEditor
+          preview={preview}
+          saving={act.isPending}
+          onCancel={() => setEditing(false)}
+          onSave={(dates, message) =>
+            act.mutate({ id: execution.id, action: "edit-message", dates, message }, { onSuccess: () => setEditing(false) })
+          }
+        />
       ) : (
         <>
           <PreviewBody preview={preview} />
@@ -184,7 +194,7 @@ export function ExecutionCard({ execution, conversationId }: { execution: Execut
               >
                 {act.isPending ? "Working…" : status === "failed" ? "Try again" : execution.destructive ? "Delete" : "Approve"}
               </Button>}
-              {preview.type === "drafts" && (
+              {(preview.type === "drafts" || (preview.type === "app_message" && preview.editable && status === "proposed")) && (
                 <Button variant="outline" disabled={act.isPending} onClick={() => setEditing(true)}>
                   <Pencil /> Edit
                 </Button>
@@ -292,7 +302,7 @@ function PreviewBody({ preview }: { preview: Preview }) {
       return (
         <>
           <Quote>{preview.message}</Quote>
-          {preview.dates?.map((d, i) => (
+          {preview.dates?.filter((d) => d.deadline || d.due_words).map((d, i) => (
             <div key={i}>
               <p className="text-sm font-medium">{d.what}</p>
               <Due deadline={d.deadline} words={d.due_words} />
@@ -426,15 +436,12 @@ interface EditorProps {
 function DraftEditor({ preview, saving, onSave, onCancel }: EditorProps) {
   const [tasks, setTasks] = useState(preview.tasks);
   const { data: projects = [] } = useProjects();
-  const { timezone } = useUser().preferences;
   const [now] = useState(Date.now);
   const [available, setAvailable] = useState(preview.available_minutes);
   const [project, setProject] = useState(preview.project ?? "");
   const change = (ref: string, patch: Partial<TaskDraft>) =>
     setTasks((all) => all.map((t) => (t.ref === ref ? { ...t, ...patch } : t)));
-  /** A deadline the user chose that is already over. */
-  const passed = (t: TaskDraft) =>
-    !!t.deadline && Date.parse(t.deadline) <= now && t.deadline !== preview.tasks.find((x) => x.ref === t.ref)?.deadline;
+  const passed = (t: TaskDraft) => hasPassed(t.deadline, preview.tasks.find((x) => x.ref === t.ref)?.deadline, now);
   const valid =
     tasks.length > 0 &&
     !tasks.some(passed) &&
@@ -472,23 +479,14 @@ function DraftEditor({ preview, saving, onSave, onCancel }: EditorProps) {
             <Trash2 />
           </Button>
         </div>
-        <label className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm">
-          Due
-          <Input
-            aria-label={`Deadline for ${t.title}`}
-            type="datetime-local"
-            className="w-auto"
-            min={toLocalInput(new Date(now).toISOString(), timezone)}
-            defaultValue={t.deadline ? toLocalInput(t.deadline, timezone) : ""}
-            onChange={(e) => {
-              const { value, validity } = e.target;
-              // Half a date reads as empty. Only a cleared field means no deadline.
-              if (!validity.badInput) change(t.ref, { deadline: value ? fromLocalInput(value, timezone) : null });
-            }}
-          />
-          {t.due_words && <span className="text-muted-foreground">Said: “{t.due_words}”</span>}
-          {passed(t) && <span role="alert" className="text-destructive">This has already passed.</span>}
-        </label>
+        <DueField
+          title={t.title}
+          deadline={t.deadline}
+          words={t.due_words}
+          now={now}
+          passed={passed(t)}
+          onChange={(deadline) => change(t.ref, { deadline })}
+        />
         </div>
       ))}
       <label className="grid gap-1.5 text-sm">
@@ -518,3 +516,102 @@ function DraftEditor({ preview, saving, onSave, onCancel }: EditorProps) {
     </form>
   );
 }
+
+/** A deadline the user chose that is already over. */
+const hasPassed = (deadline: string | null, before: string | null | undefined, now: number) =>
+  !!deadline && Date.parse(deadline) <= now && deadline !== before;
+
+interface DueFieldProps {
+  title: string;
+  deadline: string | null;
+  words?: string;
+  now: number;
+  passed: boolean;
+  onChange: (deadline: string | null) => void;
+}
+
+function DueField({ title, deadline, words, now, passed, onChange }: DueFieldProps) {
+  const { timezone } = useUser().preferences;
+  return (
+    <label className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm">
+      Due
+      <Input
+        aria-label={`Deadline for ${title}`}
+        type="datetime-local"
+        className="w-auto"
+        min={toLocalInput(new Date(now).toISOString(), timezone)}
+        defaultValue={deadline ? toLocalInput(deadline, timezone) : ""}
+        onChange={(e) => {
+          const { value, validity } = e.target;
+          // Half a date reads as empty. Only a cleared field means no deadline.
+          if (!validity.badInput) onChange(value ? fromLocalInput(value, timezone) : null);
+        }}
+      />
+      {words && <span className="text-muted-foreground">Said: “{words}”</span>}
+      {passed && <span role="alert" className="text-destructive">This has already passed.</span>}
+    </label>
+  );
+}
+
+interface MessageEditorProps {
+  preview: Extract<Preview, { type: "app_message" }>;
+  saving: boolean;
+  /** `message` is null when the user did not touch the text: with other dates, it is then written again. */
+  onSave: (dates: (string | null)[], message: string | null) => void;
+  onCancel: () => void;
+}
+
+function MessageEditor({ preview, saving, onSave, onCancel }: MessageEditorProps) {
+  const before = preview.dates ?? [];
+  const [now] = useState(Date.now);
+  const [dates, setDates] = useState(before.map((d) => d.deadline));
+  const [message, setMessage] = useState(preview.message);
+  const passed = (i: number) => hasPassed(dates[i], before[i].deadline, now);
+  const own = message.trim() !== preview.message.trim();
+  const moved = dates.some((d, i) => d !== before[i].deadline);
+  const valid = !!message.trim() && !dates.some((_, i) => passed(i));
+  return (
+    <form
+      className="grid gap-3"
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (valid) onSave(dates, own ? message.trim() : null);
+      }}
+    >
+      {before.map((d, i) => (
+        <div key={i} className="grid gap-2 border-b pb-3">
+          <p className="text-sm font-medium">{d.what}</p>
+          <DueField
+            title={d.what}
+            deadline={dates[i]}
+            words={d.due_words}
+            now={now}
+            passed={passed(i)}
+            onChange={(deadline) => setDates((all) => all.map((x, n) => (n === i ? deadline : x)))}
+          />
+        </div>
+      ))}
+      <label className="grid gap-1.5 text-sm">
+        Message
+        <Textarea maxLength={2000} value={message} onChange={(e) => setMessage(e.target.value)} />
+      </label>
+      <p className="text-sm text-muted-foreground" aria-live="polite">
+        {messageHint(own, moved)}
+      </p>
+      <div className="flex gap-2">
+        <Button type="submit" disabled={!valid || saving || (!own && !moved)}>
+          {saving ? "Updating…" : "Update message"}
+        </Button>
+        <Button type="button" variant="ghost" disabled={saving} onClick={onCancel}>
+          Cancel
+        </Button>
+      </div>
+    </form>
+  );
+}
+
+const messageHint = (own: boolean, moved: boolean) => {
+  if (own && moved) return "Your own text is kept, so check that it says the new dates.";
+  if (own) return "Your own text is kept.";
+  return moved ? "DOIT writes the message again with the new dates." : "Change a date, and DOIT writes the message again.";
+};

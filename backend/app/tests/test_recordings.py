@@ -15,7 +15,7 @@ from app.db.session import new_session
 from app.main import app
 from app.models import Recording, User
 from app.schemas.auth import Language
-from app.services.ai.promises import LANGUAGES, _days, _due, _Promise, corrections
+from app.services.ai.promises import LANGUAGES, _days, _due, _Promise, by_words, corrections
 from app.services.recordings.service import GIVE_UP, RecordingService
 from app.services.recordings.speakers import speakers
 from app.services.sarvam.client import AIUnavailable, get_sarvam
@@ -486,7 +486,8 @@ def test_the_words_behind_a_date_are_shown(client, sarvam, speech):
     plan, message = client.post(f"{URL}/{rec['id']}/follow-up").json()["executions"]
     bake, rest = plan["preview"]["tasks"]
     assert bake["due_words"] == "Before Friday" and rest["due_words"] == ""  # nobody said Easter
-    [sweep] = message["preview"]["dates"]
+    sweep, paint = message["preview"]["dates"]
+    assert (paint["what"], paint["deadline"], paint["due_words"]) == ("Paint", None, "")
     assert (sweep["what"], sweep["due_words"]) == ("Sweep", "by Monday noon") and "T12:00" in sweep["deadline"]
 
     edit = {"tasks": plan["preview"]["tasks"], "available_minutes": 120}
@@ -521,3 +522,70 @@ def test_a_wrong_date_is_changed_before_approval(client, sarvam, speech):
     saved = {t["title"]: t["deadline"] for t in client.get("/api/v1/tasks").json()["items"]}
     assert saved["Sweep"] is None
     assert {datetime.fromisoformat(saved[t]) for t in ("Bake", "Paint")} == {datetime.fromisoformat(chosen)}
+
+
+@pytest.fixture
+def to_daniel(client, sarvam, speech):
+    """A WhatsApp message about two promises, the first with a date."""
+    speech.said = "Speaker 1: Hello.\nSpeaker 2: I will sweep by Monday noon.\nSpeaker 2: And I will paint."
+    rec = ready(client, sarvam, speech)
+    said = [
+        promise("Sweep", who="Daniel", sentence=2, day="Monday", time="12:00", when="by Monday noon"),
+        promise("Paint", who="Daniel", sentence=3),
+    ]
+    sarvam.replies = promises(*said, message="Sweep by Monday, please")
+    [card] = client.post(f"{URL}/{rec['id']}/follow-up").json()["executions"]
+    return card
+
+
+def fix(client, card, *dates, **more):
+    return client.patch(f"/api/v1/agent/executions/{card['id']}/message", json={"dates": dates} | more)
+
+
+def test_a_message_follows_its_corrected_dates(client, sarvam, to_daniel):
+    monday = to_daniel["preview"]["dates"][0]["deadline"]
+    chosen = (utcnow() + timedelta(days=9)).replace(hour=9, minute=30, second=0, microsecond=0)
+    seen, sarvam.replies = len(sarvam.requests), [text("Sweep and paint, please")]
+    fixed = fix(client, to_daniel, chosen.isoformat(), monday).json()["preview"]
+    [asked] = [json.loads(json.loads(r.content)["messages"][1]["content"]) for r in sarvam.requests[seen:]]
+    assert asked["promised"][0] == {"what": "sweep", "by": by_words(chosen, utcnow().date(), True)}
+    assert fixed["message"] == "Sweep and paint, please"
+    assert [d["due_words"] for d in fixed["dates"]] == ["", ""]  # the user's own dates are not from the meeting
+
+    seen = len(sarvam.requests)
+    assert fix(client, to_daniel, chosen.isoformat(), monday).json()["preview"] == fixed
+    assert len(sarvam.requests) == seen  # nothing changed, so nothing is written again
+
+    assert decide(client, to_daniel).json()["status"] == "executed"
+    owed = {c["what"]: datetime.fromisoformat(c["due_at"]) for c in client.get("/api/v1/commitments").json()}
+    assert owed == {"Sweep": chosen, "Paint": datetime.fromisoformat(monday)}
+    assert fix(client, to_daniel, None, None).status_code == 409
+
+
+def test_an_unchanged_date_is_said_as_before(client, sarvam, to_daniel):
+    monday, by = (to_daniel["preview"]["dates"][0][k] for k in ("deadline", "by"))  # on a Monday, `by` has the date too
+    sarvam.replies = [httpx.Response(500)]  # so a plain list has to do
+    chosen = (utcnow() + timedelta(days=2)).isoformat()
+    fixed = fix(client, to_daniel, monday, chosen).json()["preview"]
+    assert f"\n- Sweep, by {by}\n- Paint, by " in fixed["message"]
+    assert fixed["dates"][0] == to_daniel["preview"]["dates"][0]
+    sarvam.replies = [httpx.Response(500)]
+    assert fix(client, to_daniel, None, chosen).json()["preview"]["message"].count(", by ") == 1  # no date any more
+
+
+def test_the_users_own_words_are_kept(client, sarvam, to_daniel):
+    monday, seen = to_daniel["preview"]["dates"][0]["deadline"], len(sarvam.requests)
+    fixed = fix(client, to_daniel, None, monday, message="Hi! Paint by Monday?").json()["preview"]
+    assert fixed["message"] == "Hi! Paint by Monday?" and len(sarvam.requests) == seen
+    assert [d["deadline"] for d in fixed["dates"]] == [None, monday]
+
+
+def test_message_edits_that_are_refused(client, make_client, sarvam, to_daniel):
+    late = fix(client, to_daniel, "2020-01-01T12:00:00Z", None)
+    assert late.status_code == 400 and "“Sweep” has already passed" in late.json()["error"]["message"]
+    assert fix(client, to_daniel, None).json()["error"]["code"] == "dates_missing"
+    assert fix(client, to_daniel, None, None, message=" ").status_code == 422
+    assert fix(make_client("sam@example.com"), to_daniel, None, None).status_code == 404
+    sarvam.replies = [tool("send_in_app", {"app": "WhatsApp", "to": "Kudez", "message": "Hi"}), text("Tap Send.")]
+    other = send(client, "Say hi to Kudez")["executions"][0]
+    assert fix(client, other, None).json()["error"]["code"] == "not_editable"

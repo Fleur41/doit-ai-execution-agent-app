@@ -4,7 +4,7 @@ from typing import Any
 
 from pydantic import Field
 
-from app.schemas.common import ApiModel, Link, StrictInput
+from app.schemas.common import ApiModel, AwareDatetime, Link, StrictInput
 from app.schemas.planner import BusyTime, TaskDraft
 
 
@@ -70,3 +70,10 @@ class DraftEdit(StrictInput):
     tasks: list[TaskDraft] = Field(min_length=1, max_length=12)
     available_minutes: int = Field(ge=10, le=960)
     project: str | None = Field(None, max_length=80)  # None: as it was; empty: no project
+
+
+class MessageEdit(StrictInput):
+    """Corrections to a message about promises, before it is sent."""
+
+    dates: list[AwareDatetime | None] = Field(min_length=1, max_length=20)  # one for each promise, in their order
+    message: str | None = Field(None, min_length=1, max_length=2000)  # None: the user did not touch the text

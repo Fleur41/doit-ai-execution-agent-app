@@ -64,7 +64,8 @@ names with only a space between them ("Thank you, Daniel Asha. Can you…") are 
 before the minutes are written, so the minutes and the tasks agree.
 
 **Promises of others** (`services/commitments`): the message to a person carries what they promised. Approving that message stores it, in the
-same transaction, so declining it stores nothing. The accountability job reminds the user once when it is due.
+same transaction, so declining it stores nothing. Its dates can be corrected first: the message is then written again from the new dates,
+unless the user changed the text, and what is stored gets the same dates. The accountability job reminds the user once when it is due.
 
 Tool results and task titles are untrusted text. The worst a prompt injection can do is *propose* something, because
 the model has no way to approve, no `user_id` parameter, and no tool that runs code or SQL.

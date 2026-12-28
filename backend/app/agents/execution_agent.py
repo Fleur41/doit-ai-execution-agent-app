@@ -6,7 +6,7 @@ import re
 import time
 import uuid
 from collections.abc import Sequence
-from datetime import timedelta
+from datetime import datetime, timedelta
 from typing import Any
 
 from pydantic import TypeAdapter, ValidationError
@@ -22,6 +22,7 @@ from app.agents.tools import (
     PlanRef,
     Proposal,
     SendInAppArgs,
+    SentInAppArgs,
     brief,
     drafts_preview,
     propose_drafts,
@@ -34,14 +35,14 @@ from app.models import AgentExecution, Commitment, Conversation, DailyPlan, Mess
 from app.models.enums import OPEN_STATUSES, ExecutionStatus, MessageRole, PlanStatus
 from app.repositories.base import get_owned
 from app.repositories.tasks import TaskRepository
-from app.schemas.agent import ApproveIn, DraftEdit, MessageIn
+from app.schemas.agent import ApproveIn, DraftEdit, MessageEdit, MessageIn
 from app.schemas.common import Link
 from app.schemas.planner import TaskDraft
 from app.services.ai.basic_planner import basic_drafts, parse_minutes
 from app.services.ai.goal_planner import tidy
 from app.services.ai.links import save_page
 from app.services.ai.photo import InPhoto, read_photo
-from app.services.ai.promises import Promises, days_needed, find_promises
+from app.services.ai.promises import Promises, by_words, days_needed, find_promises, write_message
 from app.services.commitments.service import CommitmentService
 from app.services.google.client import merge
 from app.services.planner.service import PlannerService
@@ -68,10 +69,14 @@ def _redated(before: list[TaskDraft], after: list[TaskDraft]) -> list[TaskDraft]
     known = {t.ref: t.deadline for t in before}
     chosen = [t for t in after if t.deadline != known.get(t.ref)]
     for t in chosen:
-        if t.deadline and t.deadline <= utcnow():
-            message = f"The deadline of “{t.title}” has already passed. Choose a later one."
-            raise AppError(message, code="deadline_passed")
+        _not_passed(t.title, t.deadline)
     return [t.model_copy(update={"due_words": ""}) if t in chosen else t for t in after]
+
+
+def _not_passed(title: str, deadline: datetime | None) -> None:
+    if deadline and deadline <= utcnow():
+        message = f"The deadline of “{title}” has already passed. Choose a later one."
+        raise AppError(message, code="deadline_passed")
 
 
 class ExecutionAgent:
@@ -142,9 +147,10 @@ class ExecutionAgent:
             message = self._in_whatsapp(o.person, o.message)
             promised = message.arguments["promises"] = [p.model_dump(mode="json") for p in o.promises]
             message.preview["dates"] = [
-                {"what": p["what"], "deadline": p["due_at"], "due_words": words}
-                for p, words in zip(promised, o.due_words, strict=True) if words
+                {"what": p["what"], "deadline": p["due_at"], "due_words": words, "by": by}
+                for p, words, by in zip(promised, o.due_words, o.by, strict=True)
             ]
+            message.preview["editable"] = True
             proposals.append(("send_in_app", message))
         return self._start_conversation(f"Get “{recording.title}” done", self._promised(found), proposals)
 
@@ -443,6 +449,40 @@ class ExecutionAgent:
         schedule = schedule_drafts(PlannerService(self.db, self.user, args.busy), args)
         execution.arguments = args.model_dump(mode="json")
         execution.preview = drafts_preview(args, schedule)
+        self.db.commit()
+        return execution
+
+    def edit_message(self, execution_id: uuid.UUID, data: MessageEdit) -> AgentExecution:
+        """The user corrects a message about promises before sending it. With other dates the message is written again,
+        unless they changed the text themselves. The promises that are kept track of get the same dates."""
+        execution = self._pending(execution_id)
+        if execution.tool != "send_in_app" or not (execution.preview or {}).get("editable"):
+            raise AppError("This message cannot be edited.", code="not_editable")
+        before = execution.arguments
+        args = SentInAppArgs.model_validate(before)
+        if len(data.dates) != len(args.promises):
+            raise AppError("Give one date for each promise.", code="dates_missing")
+        tz = zone(self.user)
+        today = utcnow().astimezone(tz).date()
+        promises, dates = [], []
+        for p, shown, due in zip(args.promises, execution.preview["dates"], data.dates, strict=True):
+            if due != p.due_at:
+                _not_passed(p.what, due)
+                p = p.model_copy(update={"due_at": due})
+                by = by_words(due.astimezone(tz) if due else None, today, with_time=True)
+                shown = shown | {"deadline": p.model_dump(mode="json")["due_at"], "due_words": "", "by": by}
+            promises.append(p)
+            dates.append(shown)
+        message = data.message or args.message
+        if data.message is None and promises != args.promises:
+            self.db.commit()  # never hold a transaction open while waiting for the model
+            message = write_message(self.sarvam, self.user, args.to, [(d["what"], d["by"]) for d in dates])
+            execution = self._pending(execution_id)
+            if execution.arguments != before:
+                raise Conflict("This message was changed in the meantime. Please try again.", code="changed")
+        args = args.model_copy(update={"promises": promises, "message": message})
+        execution.arguments = args.model_dump(mode="json")
+        execution.preview = execution.preview | {"message": message, "dates": dates}
         self.db.commit()
         return execution
 

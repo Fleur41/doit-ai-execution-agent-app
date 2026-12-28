@@ -365,12 +365,16 @@ export function useExecution(conversationId: string) {
     mutationFn: ({ id, ...change }: { id: string } & (
       | { action: "approve"; google?: boolean; to?: string }
       | { action: "reject" }
+      | { action: "edit-message"; dates: (string | null)[]; message: string | null }
       | { action: "edit"; tasks: TaskDraft[]; available_minutes: number; project: string }
     )) => {
       const path = `/agent/executions/${id}`;
       if (change.action === "reject") return api.post<Execution>(`${path}/reject`);
       if (change.action === "approve") {
         return api.post<Execution>(`${path}/approve`, change.google ? { google: true, to: change.to ?? "" } : undefined);
+      }
+      if (change.action === "edit-message") {
+        return api.patch<Execution>(`${path}/message`, { dates: change.dates, message: change.message });
       }
       return api.patch<Execution>(path, {
         tasks: change.tasks,

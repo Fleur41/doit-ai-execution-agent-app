@@ -100,7 +100,7 @@ fun ExecutionCard(e: Execution, app: AppModel, zone: ZoneId, workEnd: String, bu
         val sentTo = e.result?.get("to") as? String
         return Receipt(e.status, if (sentTo != null) "Sent to $sentTo: ${e.summary}" else if (preview is Preview.AppMessage) "Opened in ${preview.app}: ${e.summary}" else if (preview is Preview.Email) "Opened in your email app: ${e.summary}" else "Done: ${e.summary}")
     }
-    if (onPhone) return DeviceAction(app, e, zone, busy) { open("meetings") }
+    if (onPhone) return DeviceAction(app, e, zone, workEnd, busy) { open("meetings") }
     if (e.status == ExecutionStatus.Executed) {
         val day = (e.result?.get("plan") as? Map<*, *>)?.get("plan_date") as? String
         val planned = day != null
@@ -197,16 +197,14 @@ private fun DraftEditor(preview: Preview.Drafts, zone: ZoneId, workEnd: String, 
     fun change(ref: String, edit: TaskDraft.() -> TaskDraft) {
         tasks = tasks.map { if (it.ref == ref) it.edit() else it }
     }
-    /** A deadline the user chose that is already over. */
-    fun passed(t: TaskDraft) = t.deadline != null && t.deadline <= Instant.now() && t.deadline != preview.tasks.find { it.ref == t.ref }?.deadline
+    fun passed(t: TaskDraft) = hasPassed(t.deadline, preview.tasks.find { it.ref == t.ref }?.deadline)
     for (t in tasks) Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Field("Task", t.title, { title -> change(t.ref) { copy(title = title.take(200)) } }, Modifier.weight(1f))
             IconBtn(Icons.Rounded.Delete, "Remove ${t.title}", tint = Palette.Red) { tasks = tasks.filter { it.ref != t.ref } }
         }
         Stepper("Time", t.estimatedMinutes, 5..480, 5, ::duration) { change(t.ref) { copy(estimatedMinutes = it) } }
-        DueEditor(t, zone, workEnd) { change(t.ref) { copy(deadline = it) } }
-        if (passed(t)) Txt("This has already passed.", size = 13, color = Palette.Red)
+        DueEditor(t.title, t.deadline, t.dueWords, passed(t), zone, workEnd) { change(t.ref) { copy(deadline = it) } }
     }
     Field("Project", project, { project = it.take(80) }, hint = "Leave empty for no project.")
     Stepper(if (preview.days > 1) "Time I have each day" else "Time I have", available, 15..960, 15, ::duration) { available = it }
@@ -214,20 +212,24 @@ private fun DraftEditor(preview: Preview.Drafts, zone: ZoneId, workEnd: String, 
     Btn("Cancel", onCancel, Modifier.fillMaxWidth(), Kind.Ghost, small = true)
 }
 
+/** A deadline the user chose that is already over. */
+internal fun hasPassed(deadline: Instant?, before: Instant?) = deadline != null && deadline <= Instant.now() && deadline != before
+
 /** The day from a calendar, the time in steps. A new deadline starts at the end of the working day. */
 @Composable
-private fun DueEditor(t: TaskDraft, zone: ZoneId, workEnd: String, onChange: (Instant?) -> Unit) {
+internal fun DueEditor(title: String, deadline: Instant?, words: String, passed: Boolean, zone: ZoneId, workEnd: String, onChange: (Instant?) -> Unit) {
     var picking by remember { mutableStateOf(false) }
-    val due = t.deadline?.atZone(zone)
+    val due = deadline?.atZone(zone)
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         val label = if (due == null) "Add a deadline" else "Due ${due.toLocalDate().show("EEE d MMM")}"
         Btn(label, { picking = true }, Modifier.weight(1f), Kind.Soft, Icons.Rounded.Event, small = true)
-        if (due != null) IconBtn(Icons.Rounded.Close, "No deadline for ${t.title}") { onChange(null) }
+        if (due != null) IconBtn(Icons.Rounded.Close, "No deadline for $title") { onChange(null) }
     }
-    if (due != null) Stepper("Due at", due.hour * 60 + due.minute, 0..1410, 30, { clockTime(t.deadline, zone) }) {
+    if (due != null) Stepper("Due at", due.hour * 60 + due.minute, 0..1410, 30, { clockTime(due.toInstant(), zone) }) {
         onChange(due.toLocalDate().atTime(it / 60, it % 60).atZone(zone).toInstant())
     }
-    if (t.dueWords.isNotEmpty()) Txt("Said: “${t.dueWords}”", size = 13, color = Palette.Muted)
+    if (words.isNotEmpty()) Txt("Said: “$words”", size = 13, color = Palette.Muted)
+    if (passed) Txt("This has already passed.", size = 13, color = Palette.Red)
     if (picking) DayPicker(due?.toLocalDate(), LocalDate.now(zone), { picking = false }) { day ->
         onChange(if (due == null) day.at(workEnd, zone) else day.atTime(due.toLocalTime()).atZone(zone).toInstant())
         picking = false

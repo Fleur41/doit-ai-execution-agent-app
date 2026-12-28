@@ -187,6 +187,12 @@ export interface TaskDraft {
   depends_on: string[];
 }
 
+export interface PromisedDate {
+  what: string;
+  deadline: string | null;
+  due_words: string;
+}
+
 export type Preview =
   | {
       type: "drafts";
@@ -211,7 +217,9 @@ export type Preview =
       group: boolean;
       message: string;
       /** The dates in a message about promises. */
-      dates?: { what: string; deadline: string | null; due_words: string }[];
+      dates?: PromisedDate[];
+      /** A message about promises, whose dates and text can be corrected. */
+      editable?: boolean;
     }
   | { type: "open_app"; app: string }
   | { type: "record"; title: string }

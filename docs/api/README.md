@@ -14,7 +14,7 @@ Base path `/api/v1`. Interactive reference: <http://localhost:8000/docs> (disabl
 | Tasks | `GET·POST /tasks` (filter with `status`, `priority`, `category` and `q`); `GET /tasks/categories`; `GET·PATCH·DELETE /tasks/{id}`; `PATCH /tasks/{id}/steps/{step}`; `GET /tasks/prioritized` |
 | Planner | `GET /planner/day`; `GET /planner/days?start=&end=` (which days have something on them); `POST /planner/proposals`; `POST /planner/recover`; `POST /planner/plans/{id}/approve` or `reject`; `POST /planner/blocks/{id}/missed` |
 | Focus | `GET /focus/active`; `GET·POST /focus/sessions`; `POST /focus/sessions/{id}/pause` `resume` `interruptions` `finish` |
-| Agent | `POST /agent/messages`; `GET /agent/conversations[/{id}/messages]`; `PATCH /agent/executions/{id}`; `POST /agent/executions/{id}/approve` or `reject` |
+| Agent | `POST /agent/messages`; `GET /agent/conversations[/{id}/messages]`; `PATCH /agent/executions/{id}`; `PATCH /agent/executions/{id}/message` (other dates or text for a message about promises); `POST /agent/executions/{id}/approve` or `reject` |
 | Voice | `POST /voice/transcribe` (Saaras); `POST /voice/speak` (Bulbul, returns MP3); `GET /voice/briefing` |
 | Insights | `GET /analytics/summary?days=7`; `GET /reminders`; `POST /reminders/read` |
 | Promises of others | `GET /commitments`; `PATCH·DELETE /commitments/{id}`; `POST /commitments/{id}/nudge` |

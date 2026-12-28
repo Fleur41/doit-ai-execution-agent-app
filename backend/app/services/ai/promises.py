@@ -40,6 +40,7 @@ class Reminder(BaseModel):
     message: str
     promises: list[Owed]
     due_words: list[str]  # for each promise, what its deadline was worked out from
+    by: list[str]  # for each promise, its deadline as the message says it
 
 
 class _Owed(NamedTuple):
@@ -174,7 +175,7 @@ def find_promises(sarvam: SarvamService, user: User, recording: Recording) -> Pr
             due, said = _due(p, days, tz), _said(p, quotes)
             promise = Owed(what=p.title.strip()[:200], quote=said, meeting=recording.title[:200], due_at=due)
             person = p.who.strip()[:100]
-            theirs = _Owed(person, promise, _when(p, sentences), _by(p, due, first))
+            theirs = _Owed(person, promise, _when(p, sentences), by_words(due, first, bool(_clock(p.time))))
             owed.setdefault(person.casefold(), []).append(theirs)
     return Promises(
         mine=tidy([
@@ -408,28 +409,35 @@ def _messages(sarvam: SarvamService, user: User, owed: dict[str, list[_Owed]]) -
     people = [theirs for name, theirs in owed.items() if not name.startswith("speaker")][:5]
 
     def write(theirs: list[_Owed]) -> Reminder:
-        person = theirs[0].person
-        promised = [{"what": _inside(o.promise.what)} | ({"by": o.by} if o.by else {}) for o in theirs]
-        about = {"from": user.full_name, "to": person, "promised": promised}
-        prompt = THANKS_PROMPT.format(language=LANGUAGES.get(user.preferences.language, "English"))
-        messages = [
-            {"role": "system", "content": prompt}, {"role": "user", "content": json.dumps(about, ensure_ascii=False)},
-        ]
-        try:
-            message = sarvam.chat(messages, max_tokens=1200, reason=False).text.strip()
-        except AIUnavailable:
-            message = ""
-        if not message or blanks(message):  # a plain list is better than losing the promise
-            lines = [f"- {o.promise.what}" + (f", by {o.by}" if o.by else "") for o in theirs]
-            hello = f"Hi {person}, thank you for the meeting. This is what you said you would do:"
-            message = "\n".join([hello, *lines])
+        person, by = theirs[0].person, [o.by for o in theirs]
+        message = write_message(sarvam, user, person, [(o.promise.what, o.by) for o in theirs])
         return Reminder(
-            person=person, message=message[:2000], promises=[o.promise for o in theirs],
-            due_words=[o.due_words for o in theirs],
+            person=person, message=message, promises=[o.promise for o in theirs],
+            due_words=[o.due_words for o in theirs], by=by,
         )
 
     with ThreadPoolExecutor(5) as pool:
         return [*pool.map(write, people)]
+
+
+def write_message(sarvam: SarvamService, user: User, person: str, promised: list[tuple[str, str]]) -> str:
+    """From what `person` promised, and by when in words."""
+    about = {
+        "from": user.full_name, "to": person,
+        "promised": [{"what": _inside(what)} | ({"by": by} if by else {}) for what, by in promised],
+    }
+    prompt = THANKS_PROMPT.format(language=LANGUAGES.get(user.preferences.language, "English"))
+    messages = [
+        {"role": "system", "content": prompt}, {"role": "user", "content": json.dumps(about, ensure_ascii=False)},
+    ]
+    try:
+        message = sarvam.chat(messages, max_tokens=1200, reason=False).text.strip()
+    except AIUnavailable:
+        message = ""
+    if not message or blanks(message):  # a plain list is better than losing the promise
+        lines = [f"- {what}" + (f", by {by}" if by else "") for what, by in promised]
+        message = "\n".join([f"Hi {person}, thank you for the meeting. This is what you said you would do:", *lines])
+    return message[:2000].strip()
 
 
 def _inside(title: str) -> str:
@@ -437,11 +445,12 @@ def _inside(title: str) -> str:
     return title[:1].lower() + title[1:] if title[1:2].islower() or title[1:2] == " " else title
 
 
-def _by(p: _Promise, due: datetime | None, meeting: date) -> str:
+def by_words(due: datetime | None, today: date, with_time: bool) -> str:
+    """A deadline as a message says it. The weekday alone is enough for the coming week."""
     if due is None:
         return ""
-    day = f"{due:%A}" if (due.date() - meeting).days < 7 else f"{due:%A}, {due.day} {due:%B}"
-    return f"{day} at {due:%H:%M}" if _clock(p.time) else day
+    day = f"{due:%A}" if (due.date() - today).days < 7 else f"{due:%A}, {due.day} {due:%B}"
+    return f"{day} at {due:%H:%M}" if with_time else day
 
 
 def days_needed(drafts: list[TaskDraft], user: User) -> int:

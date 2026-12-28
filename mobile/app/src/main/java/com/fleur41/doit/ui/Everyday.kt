@@ -53,8 +53,14 @@ fun rememberPermissions(app: AppModel, vararg names: String, then: () -> Unit): 
 
 /** A text, email or meeting that the agent prepared. It goes out only when the user taps the button here. */
 @Composable
-fun DeviceAction(app: AppModel, e: Execution, zone: ZoneId, busy: Boolean, openRecorder: () -> Unit) = Panel(line = Palette.Violet) {
+fun DeviceAction(app: AppModel, e: Execution, zone: ZoneId, workEnd: String, busy: Boolean, openRecorder: () -> Unit) = Panel(line = Palette.Violet) {
+    var editing by remember(e.id) { mutableStateOf(false) }
     Title(e.summary, size = 17)
+    val message = e.preview
+    if (editing && message is Preview.AppMessage) {
+        MessageEditor(message, zone, workEnd, busy, { editing = false }) { dates, text -> app.chat.editMessage(e, dates, text) { editing = false } }
+        return@Panel
+    }
     when (val p = e.preview) {
         is Preview.Text -> {
             val to = recipient(app, p.to, "Phone number", KeyboardType.Phone, { n -> n.count(Char::isDigit) >= 3 && n.none(Char::isLetter) }, app.phone::numbers)
@@ -67,7 +73,7 @@ fun DeviceAction(app: AppModel, e: Execution, zone: ZoneId, busy: Boolean, openR
             val direct = !p.group && p.app.replace(" ", "").startsWith("whatsapp", ignoreCase = true)
             val to = if (direct && p.to.isNotBlank()) recipient(app, p.to, "Phone number", KeyboardType.Phone, { n -> n.count(Char::isDigit) >= 3 && n.none(Char::isLetter) }, app.phone::numbers) else ""
             Quote(p.message)
-            for (d in p.dates) Column {
+            for (d in p.dates) if (d.deadline != null || d.dueWords.isNotEmpty()) Column {
                 Txt(d.what, size = 14, weight = FontWeight.SemiBold)
                 draftDue(d.deadline, d.dueWords, zone)?.let { Txt(it, size = 13, color = Palette.Orange) }
             }
@@ -76,6 +82,7 @@ fun DeviceAction(app: AppModel, e: Execution, zone: ZoneId, busy: Boolean, openR
                 size = 13, color = Palette.Muted,
             )
             Btn("Open in ${p.app}", { app.chat.sendIn(e, p.app, to, p.message) }, Modifier.fillMaxWidth(), icon = Icons.AutoMirrored.Rounded.Send, working = busy)
+            if (p.editable && e.status == ExecutionStatus.Proposed) Btn("Edit", { editing = true }, Modifier.fillMaxWidth(), Kind.Soft, enabled = !busy, small = true)
         }
         is Preview.OpenApp -> Btn("Open ${p.app}", { app.chat.openApp(e, p.app) }, Modifier.fillMaxWidth(), working = busy)
         is Preview.Record -> {
@@ -110,6 +117,32 @@ fun DeviceAction(app: AppModel, e: Execution, zone: ZoneId, busy: Boolean, openR
     }
     if (e.status == ExecutionStatus.Failed) Txt(e.error.orEmpty(), color = Palette.Red)
     if (e.status == ExecutionStatus.Proposed) Btn("No thanks", { app.chat.decide(e, false) }, Modifier.fillMaxWidth(), Kind.Ghost, enabled = !busy, small = true)
+}
+
+/** Corrects a message about promises. The server writes it again for other dates, unless the user changed the text. */
+@Composable
+private fun MessageEditor(p: Preview.AppMessage, zone: ZoneId, workEnd: String, busy: Boolean, onCancel: () -> Unit, onSave: (List<Instant?>, String?) -> Unit) {
+    var dates by remember { mutableStateOf(p.dates.map { it.deadline }) }
+    var text by remember { mutableStateOf(p.message) }
+    val own = text.trim() != p.message.trim()
+    val moved = dates != p.dates.map { it.deadline }
+    fun passed(n: Int) = hasPassed(dates[n], p.dates[n].deadline)
+    p.dates.forEachIndexed { n, d ->
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Txt(d.what, weight = FontWeight.SemiBold)
+            DueEditor(d.what, dates[n], d.dueWords, passed(n), zone, workEnd) { due -> dates = dates.toMutableList().also { it[n] = due } }
+        }
+    }
+    Field("Message", text, { text = it.take(2000) }, hint = messageHint(own, moved), lines = 3)
+    Btn("Update message", { onSave(dates, text.trim().takeIf { own }) }, Modifier.fillMaxWidth(), enabled = !busy && text.isNotBlank() && (own || moved) && dates.indices.none(::passed), working = busy)
+    Btn("Cancel", onCancel, Modifier.fillMaxWidth(), Kind.Ghost, enabled = !busy, small = true)
+}
+
+private fun messageHint(own: Boolean, moved: Boolean) = when {
+    own && moved -> "Your own text is kept, so check that it says the new dates."
+    own -> "Your own text is kept."
+    moved -> "DOIT writes the message again with the new dates."
+    else -> "Change a date, and DOIT writes the message again."
 }
 
 /** Long texts, such as minutes, scroll inside, so that the button below stays in reach. */

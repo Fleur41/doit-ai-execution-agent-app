@@ -10,7 +10,16 @@ from app.core.errors import NotFound
 from app.core.rate_limit import hit
 from app.models import Conversation, Message
 from app.repositories.base import get_owned
-from app.schemas.agent import ApproveIn, ConversationOut, DraftEdit, ExecutionOut, LinkIn, MessageIn, MessageOut
+from app.schemas.agent import (
+    ApproveIn,
+    ConversationOut,
+    DraftEdit,
+    ExecutionOut,
+    LinkIn,
+    MessageEdit,
+    MessageIn,
+    MessageOut,
+)
 from app.schemas.common import Page
 from app.services.ai.photo import MAX_PHOTO_BYTES
 from app.services.sarvam.client import SarvamService, get_sarvam
@@ -69,6 +78,11 @@ def messages(conversation_id: uuid.UUID, db: Db, user: CurrentUser, before: uuid
 @router.patch("/executions/{execution_id}", response_model=ExecutionOut)
 def edit(execution_id: uuid.UUID, data: DraftEdit, agent: Agent):
     return agent.edit(execution_id, data)
+
+
+@router.patch("/executions/{execution_id}/message", response_model=ExecutionOut)
+def edit_message(execution_id: uuid.UUID, data: MessageEdit, agent: Agent):
+    return agent.edit_message(execution_id, data)
 
 
 @router.post("/executions/{execution_id}/approve", response_model=ExecutionOut)
