@@ -66,11 +66,15 @@ function firstWeekday(): number {
   return (locale.getWeekInfo?.() ?? locale.weekInfo)?.firstDay ?? 1;
 }
 
+/** The first day of the week that a day is in. */
+export const weekStart = (day: string, first = firstWeekday()) =>
+  shiftDay(day, -((new Date(`${day}T00:00:00Z`).getUTCDay() - first + 7) % 7));
+
 /** The whole weeks that cover a month, so the first and last row may show days of its neighbours. */
-export function monthGrid(month: string, weekStart = firstWeekday()): string[] {
+export function monthGrid(month: string, startsOn = firstWeekday()): string[] {
   const first = `${month}-01`;
   const next = `${shiftMonth(month, 1)}-01`;
-  const before = (new Date(`${first}T00:00:00Z`).getUTCDay() - weekStart + 7) % 7;
+  const before = (new Date(`${first}T00:00:00Z`).getUTCDay() - startsOn + 7) % 7;
   const days: string[] = [];
   for (let d = shiftDay(first, -before); d < next || days.length % 7; d = shiftDay(d, 1)) days.push(d);
   return days;

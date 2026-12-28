@@ -1,16 +1,17 @@
 "use client";
 
 import { cn } from "cn";
-import { CalendarDays, Rows3 } from "lucide-react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useState } from "react";
 
 import { AlsoOn, MonthCalendar } from "@/components/app/month-calendar";
 import { PageHeader } from "@/components/app/page-header";
 import { LivePlan, ProposalCard, RecoveryBanner, Warnings } from "@/components/app/plan-cards";
+import { WeekView } from "@/components/app/week-view";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Skeleton } from "@/components/ui/skeleton";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useNow } from "@/hooks/use-now";
 import { useUser } from "@/hooks/use-user";
 import { calendarDay, dayKey, duration, fromLocalInput, shiftDay } from "@/lib/format";
@@ -34,6 +35,8 @@ function Planner() {
   const day = requested && /^\d{4}-\d{2}-\d{2}$/.test(requested) ? requested : today;
   const shown = params.get("month"); // the month that is open, if any
   const month = shown && /^\d{4}-(0[1-9]|1[0-2])$/.test(shown) ? shown : null;
+  const weekly = !month && params.get("view") === "week";
+  const showWeek = (d: string) => router.replace(`/planner?day=${d}&view=week`, { scroll: false });
   const show = (d: string, m: string | null) => router.replace(`/planner?day=${d}${m ? `&month=${m}` : ""}`, { scroll: false });
   const { data, isPending } = usePlanDay(day);
   const [asking, setAsking] = useState(false);
@@ -53,13 +56,20 @@ function Planner() {
   return (
     <>
       <PageHeader title="Planner">
-        <Button variant="outline" onClick={() => show(day, month ? null : day.slice(0, 7))}>
-          {month ? <Rows3 /> : <CalendarDays />}
-          {month ? "Week" : "Month"}
-        </Button>
-        {day >= today && <Button onClick={() => setAsking(true)}>{data?.active ? "Plan again" : "Plan this day"}</Button>}
+        <Tabs
+          value={month ? "month" : weekly ? "week" : "day"}
+          onValueChange={(v) => (v === "week" ? showWeek(day) : show(day, v === "month" ? day.slice(0, 7) : null))}
+        >
+          <TabsList aria-label="View">
+            <TabsTrigger value="day">Day</TabsTrigger>
+            <TabsTrigger value="week">Week</TabsTrigger>
+            <TabsTrigger value="month">Month</TabsTrigger>
+          </TabsList>
+        </Tabs>
+        {!weekly && day >= today && <Button onClick={() => setAsking(true)}>{data?.active ? "Plan again" : "Plan this day"}</Button>}
       </PageHeader>
-      {!month && (
+      {weekly && <WeekView day={day} today={today} timezone={timezone} now={now} onPick={(d) => show(d, null)} onMove={showWeek} />}
+      {!month && !weekly && (
         <nav aria-label="Choose a day" className="mb-6 flex gap-2 overflow-x-auto pb-1">
           {week.map((d) => (
             <button
@@ -79,7 +89,7 @@ function Planner() {
         </nav>
       )}
 
-      <div className={cn("grid items-start gap-6", month && "xl:grid-cols-[23rem_minmax(0,1fr)]")}>
+      {!weekly && <div className={cn("grid items-start gap-6", month && "xl:grid-cols-[23rem_minmax(0,1fr)]")}>
         {month && (
           <MonthCalendar
             month={month} today={today} day={day} timezone={timezone}
@@ -109,7 +119,7 @@ function Planner() {
             </>
           )}
         </div>
-      </div>
+      </div>}
 
       <Dialog open={asking} onOpenChange={setAsking}>
         <DialogContent>

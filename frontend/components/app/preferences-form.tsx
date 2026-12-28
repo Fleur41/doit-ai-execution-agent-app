@@ -22,6 +22,8 @@ const schema = z
     work_end: z.string().min(1, "Choose a time."),
     focus_minutes: z.number("Enter a number.").int().min(5, "5 to 180 minutes.").max(180, "5 to 180 minutes."),
     break_minutes: z.number("Enter a number.").int().min(0, "0 to 60 minutes.").max(60, "0 to 60 minutes."),
+    long_break_minutes: z.number("Enter a number.").int().min(0, "0 to 60 minutes.").max(60, "0 to 60 minutes."),
+    auto_rounds: z.boolean(),
     max_daily_reminders: z.number("Enter a number.").int().min(0).max(50, "At most 50."),
     voice_replies: z.boolean(),
     reminders_enabled: z.boolean(),
@@ -92,6 +94,14 @@ export function PreferencesForm({ short, submitLabel, onSaved }: Props) {
       {!short && (
         <>
           <Field
+            id="long_break_minutes"
+            label="Long break (minutes)"
+            hint="After every fourth session."
+            error={errors.long_break_minutes?.message}
+          >
+            <Input id="long_break_minutes" type="number" {...register("long_break_minutes", { valueAsNumber: true })} />
+          </Field>
+          <Field
             id="max_daily_reminders"
             label="Most reminders per day"
             hint="Deadlines are always sent."
@@ -103,7 +113,10 @@ export function PreferencesForm({ short, submitLabel, onSaved }: Props) {
               {...register("max_daily_reminders", { valueAsNumber: true })}
             />
           </Field>
-          <div className="grid content-center gap-3">
+          <div className="grid content-center gap-3 sm:col-span-2">
+            <label className="flex items-center gap-3">
+              <input type="checkbox" className="size-4 accent-primary" {...register("auto_rounds")} /> Start breaks and the next focus session by themselves
+            </label>
             <label className="flex items-center gap-3">
               <input type="checkbox" className="size-4 accent-primary" {...register("reminders_enabled")} /> Send me reminders
             </label>

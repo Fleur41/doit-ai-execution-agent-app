@@ -8,6 +8,10 @@ export interface Preferences {
   work_end: string;
   focus_minutes: number;
   break_minutes: number;
+  /** After every fourth session. */
+  long_break_minutes: number;
+  /** Breaks and the next sessions start by themselves. */
+  auto_rounds: boolean;
   voice_replies: boolean;
   reminders_enabled: boolean;
   max_daily_reminders: number;
@@ -99,6 +103,13 @@ export interface PlanDay {
   missed: Block[];
 }
 
+/** One column of the week. */
+export interface WeekDay {
+  day: string;
+  blocks: Block[];
+  due: (Pick<Task, "id" | "title" | "status" | "priority"> & { deadline: string })[];
+}
+
 /** What a calendar shows about one day. Days with nothing on them are left out. */
 export interface DayMark {
   day: string;
@@ -118,6 +129,8 @@ export interface FocusSession {
   paused_seconds: number;
   ended_at: string | null;
   focused_seconds: number;
+  /** How long the break after it was. */
+  break_seconds: number;
   interruptions: { id: string; reason: string; created_at: string }[];
 }
 
@@ -127,6 +140,7 @@ export interface DayPoint {
   tasks_planned: number;
   completion_rate: number | null;
   focus_minutes: number;
+  break_minutes: number;
   focus_sessions: number;
   interruptions: number;
 }
@@ -159,6 +173,7 @@ export interface Summary {
   /** The same number of days before these. Missing on older servers. */
   previous_completion_rate?: number | null;
   focus_minutes: number;
+  break_minutes: number;
   focus_sessions: number;
   interruptions: number;
   streak_days: number;

@@ -1,6 +1,7 @@
 "use client";
 
 import { cn } from "cn";
+import { Download } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
 
@@ -12,6 +13,7 @@ import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { calendarDay, duration } from "@/lib/format";
+import { downloadDays } from "@/lib/csv";
 import { useSummary } from "@/services/queries";
 import type { DayPoint } from "@/types/api";
 
@@ -35,6 +37,7 @@ export default function AnalyticsPage() {
     ["Still to do", data.tasks_pending],
     ["Completion rate", data.completion_rate === null ? "–" : `${Math.round(data.completion_rate * 100)}%`],
     ["Focus time", duration(data.focus_minutes)],
+    ["Break time", duration(data.break_minutes)],
     ["Streak", `${data.streak_days} ${data.streak_days === 1 ? "day" : "days"}`],
   ] as const;
 
@@ -43,6 +46,9 @@ export default function AnalyticsPage() {
       <PageHeader title="Progress">
         <Button variant="outline" nativeButton={false} render={<Link href="/review" />}>
           Review your week
+        </Button>
+        <Button variant="outline" onClick={() => downloadDays(data.trend)}>
+          <Download /> CSV
         </Button>
         <Tabs value={days} onValueChange={(v) => setDays(Number(v))}>
           <TabsList>
@@ -53,7 +59,7 @@ export default function AnalyticsPage() {
         </Tabs>
       </PageHeader>
       <DayScore today={data.today} yesterday={data.trend.at(-2)} />
-      <dl className="panel grid grid-cols-2 gap-x-4 gap-y-6 p-6 sm:grid-cols-3 lg:grid-cols-5">
+      <dl className="panel grid grid-cols-2 gap-x-4 gap-y-6 p-6 sm:grid-cols-3 lg:grid-cols-6">
         {stats.map(([label, value]) => (
           <div key={label}>
             <dt className="text-sm text-muted-foreground">{label}</dt>

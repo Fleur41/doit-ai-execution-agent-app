@@ -29,6 +29,7 @@ import type {
   TaskDraft,
   Thread,
   User,
+  WeekDay,
 } from "@/types/api";
 
 export interface TaskFilter {
@@ -92,6 +93,18 @@ export const useDayMarks = (start: string, end: string) =>
     queryFn: () => api.get<DayMark[]>(`/planner/days?start=${start}&end=${end}`),
     placeholderData: (previous) => previous,
   });
+
+/** Seven days from `start`. Starts with "plan", so it is refreshed together with the plans. */
+export const usePlannerWeek = (start: string) =>
+  useQuery({
+    queryKey: ["plan", "week", start],
+    queryFn: () => api.get<WeekDay[]>(`/planner/week?start=${start}`),
+    placeholderData: (previous) => previous,
+  });
+
+/** Starts with "tasks", so it follows every change. */
+export const useTask = (id: string | null) =>
+  useQuery({ queryKey: ["tasks", "one", id], queryFn: () => api.get<Task>(`/tasks/${id}`), enabled: id !== null });
 
 export const useActiveFocus = () =>
   useQuery({
@@ -343,7 +356,7 @@ export const useStartFocus = () =>
     api.post<FocusSession>("/focus/sessions", body),
   );
 export const useFocusAction = () =>
-  useWork(({ id, action, body }: { id: string; action: "pause" | "resume" | "interruptions" | "finish"; body?: object }) =>
+  useWork(({ id, action, body }: { id: string; action: "pause" | "resume" | "restart" | "interruptions" | "finish" | "break"; body?: object }) =>
     api.post<FocusSession>(`/focus/sessions/${id}/${action}`, body),
   );
 
