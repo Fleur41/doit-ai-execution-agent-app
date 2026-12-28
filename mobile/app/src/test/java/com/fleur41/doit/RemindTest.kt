@@ -116,6 +116,7 @@ class RemindTest {
         fun kind(title: String, category: String = "General", link: String? = null) = task("a", title = title).copy(category = category, link = link).kind
         assertEquals(TaskKind.Call, kind("Call the bank"))
         assertEquals(TaskKind.Learn, kind("Chapter 4", "Study"))
+        assertEquals("to book is not to read", TaskKind.Travel, kind("Book flights"))
         assertEquals(TaskKind.Link, kind("Something", link = "https://example.com"))
         assertEquals("only whole words count", TaskKind.Other, kind("Recall the runway"))
     }
